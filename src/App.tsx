@@ -2,25 +2,21 @@ import { useEffect, useState } from 'react';
 import { createRequiredPermissionsRuntime } from './application/permissions/runtime';
 import { requiredPermissions } from './platform/tauri/permissions';
 import { RequiredPermissionsGate } from './views/RequiredPermissionsGate';
+import { createAppUpdatesRuntime } from './application/updates/runtime';
+import { appUpdates } from './platform/tauri/updates';
 import { SettingsWindow } from './views/SettingsWindow';
 import ResultWindow from './views/ResultWindow';
 import {
   PinnedImageWindow,
   readPinnedImageLaunch,
 } from './views/PinnedImageWindow';
-import CaptureWorkspace from './views/CaptureWorkspace';
-import {
-  CAPTURE_WINDOW_LABEL,
-  readCaptureLaunch,
-} from './views/CaptureWorkspace/windowMode';
-import { createCaptureWorkspacePlatformRuntime } from './application/capture-workspace/platformRuntime';
 import { createResultWindowPlatformRuntime } from './application/result-window/platformRuntime';
 import { createResultWindowRuntime } from './application/result-window/runtime';
 import { createPinnedImageRuntime } from './application/pinned-image/runtime';
 import { createSettingsRuntime } from './application/settings/runtime';
-import { resolveApplicationTheme } from './application/settings/theme';
+import { useApplicationTheme } from './views/useApplicationTheme';
 import {
-  createResultWindowStatePort,
+  initializeResultWindowStore,
   useResultWindowStore,
 } from './stores/resultWindowStore';
 import {
@@ -30,15 +26,14 @@ import {
   initializeSettingsConfigStore,
   useSettingsConfigStore,
 } from './stores/settingsConfigStore';
+import { useSettingsStore } from './stores/settingsStore';
 import {
   initializeProviderStore,
 } from './stores/providerStore';
 import {
-  initializeHistoryStore,
   useHistoryStore,
 } from './stores/historyStore';
 import {
-  initializeScreenshotFavoritesStore,
   useScreenshotFavoritesStore,
 } from './stores/screenshotFavoritesStore';
 import {
@@ -50,17 +45,14 @@ import {
   isSettingsWindowLaunch,
 } from './appWindowRouting';
 import {
-  captureWorkspaceEvents,
   persistentStateEvents,
   resultWindowEvents,
   settingsWindowEvents,
 } from './platform/tauri/appEvents';
 import {
-  captureWorkspaceCommands,
   currentCaptureResultWindowRequestId,
   takeCaptureResultWindowPayload,
 } from './platform/tauri/capture';
-import { captureWindow } from './platform/tauri/captureWindow';
 import { writeClipboardText } from './platform/tauri/clipboard';
 import * as history from './platform/tauri/history';
 import { libraryIndex } from './platform/tauri/libraryIndex';
@@ -83,7 +75,11 @@ import {
   translateTextWithProvider,
 } from './platform/tauri/translation';
 
+const requiredPermissionsRuntime =
+  createRequiredPermissionsRuntime(requiredPermissions);
 const settingsRuntime = createSettingsRuntime({
+  permissions: requiredPermissionsRuntime,
+  updates: createAppUpdatesRuntime(appUpdates),
   window: settingsWindow,
   windowEvents: settingsWindowEvents,
   configurationEvents: persistentStateEvents,
@@ -99,14 +95,6 @@ const settingsRuntime = createSettingsRuntime({
   libraryIndex,
   favorites,
   screenshotFavorites,
-  clipboard: { writeText: writeClipboardText },
-});
-const requiredPermissionsRuntime =
-  createRequiredPermissionsRuntime(requiredPermissions);
-const captureWorkspaceRuntime = createCaptureWorkspacePlatformRuntime({
-  events: captureWorkspaceEvents,
-  window: captureWindow,
-  commands: captureWorkspaceCommands,
   clipboard: { writeText: writeClipboardText },
 });
 const resultWindowPlatformRuntime = createResultWindowPlatformRuntime({
@@ -160,19 +148,15 @@ const resultWindowRuntime = createResultWindowRuntime({
     load: getLastResultWindowPosition,
     save: durableSettings.updateLastResultWindowPosition,
   },
-  state: createResultWindowStatePort(
-    settingsRuntime.configuration.providers,
-  ),
+  providers: settingsRuntime.configuration.providers,
 });
+initializeResultWindowStore(resultWindowRuntime);
 initializeSettingsConfigStore(settingsRuntime.configuration.settings);
 initializeHotkeyConfigStore(settingsRuntime.configuration.hotkeys);
 initializeProviderStore(settingsRuntime.configuration.providers);
-initializeHistoryStore(settingsRuntime.history);
 initializeFavoritesStore(settingsRuntime.favorites);
-initializeScreenshotFavoritesStore(settingsRuntime.screenshotFavorites);
 
 const currentWindowLabel = getCurrentWindowLabel();
-const captureLaunch = readCaptureLaunch(window.location.search);
 const pinnedImageId = readPinnedImageLaunch(window.location.search);
 const pinnedImageRuntime = pinnedImageId
   ? createPinnedImageRuntime({
@@ -196,12 +180,8 @@ function Application() {
   const resultWindowVisible = useResultWindowStore(
     (state) => state.resultWindowVisible,
   );
-  const applyTranslationDefaults = useResultWindowStore(
-    (state) => state.applyTranslationDefaults,
-  );
+  const { applyTranslationDefaults } = resultWindowRuntime;
   const generalSettings = useSettingsConfigStore((state) => state.general);
-  const isCaptureWindow =
-    currentWindowLabel === CAPTURE_WINDOW_LABEL || captureLaunch !== null;
   const [hasLoadedCaptureResultPayload, setHasLoadedCaptureResultPayload] =
     useState(false);
 
@@ -224,29 +204,7 @@ function Application() {
     };
   }, [applyTranslationDefaults]);
 
-  useEffect(() => {
-    if (!generalSettings) return;
-    const root = document.documentElement;
-    root.lang = generalSettings.language;
-    root.dataset.experimentalGpu = String(
-      generalSettings.experimentalGpuAcceleration ?? false,
-    );
-    root.dataset.themeScope = isSettingsWindow ? 'settings' : 'application';
-    const media = window.matchMedia('(prefers-color-scheme: dark)');
-    const applyTheme = () => {
-      const theme = resolveApplicationTheme({
-        configuredTheme: generalSettings.theme,
-        isSettingsWindow,
-        prefersDark: media.matches,
-      });
-      root.dataset.theme = theme;
-      root.style.colorScheme = theme;
-    };
-    applyTheme();
-    if (!isSettingsWindow || generalSettings.theme !== 'system') return;
-    media.addEventListener('change', applyTheme);
-    return () => media.removeEventListener('change', applyTheme);
-  }, [generalSettings, isSettingsWindow]);
+  useApplicationTheme(generalSettings, isSettingsWindow ? 'settings' : 'application');
 
   useEffect(() => {
     if (!isSettingsWindow) return;
@@ -324,17 +282,6 @@ function Application() {
     resultWindowVisible,
   ]);
 
-  if (isCaptureWindow) {
-    return (
-      <CaptureWorkspace
-        runtime={captureWorkspaceRuntime}
-        initialMode={captureLaunch?.mode}
-        initialSessionId={captureLaunch?.sessionId}
-        onInactive={() => captureWorkspaceRuntime.dismiss()}
-      />
-    );
-  }
-
   if (pinnedImageRuntime) {
     return <PinnedImageWindow runtime={pinnedImageRuntime} />;
   }
@@ -350,7 +297,10 @@ function Application() {
   return (
     <>
       {/* 主设置窗口 */}
-      <SettingsWindow runtime={settingsRuntime} />
+      <RequiredPermissionsGate runtime={requiredPermissionsRuntime}
+        onOpenSettings={() => useSettingsStore.getState().navigate({ tab: 'general', section: 'permissions' })}>
+        <SettingsWindow runtime={settingsRuntime} />
+      </RequiredPermissionsGate>
 
       {/* 翻译结果窗口（浮动） */}
       {resultWindowVisible && <ResultWindow runtime={resultWindowRuntime} />}
@@ -359,11 +309,7 @@ function Application() {
 }
 
 function App() {
-  return (
-    <RequiredPermissionsGate runtime={requiredPermissionsRuntime}>
-      <Application />
-    </RequiredPermissionsGate>
-  );
+  return <Application />;
 }
 
 export default App;

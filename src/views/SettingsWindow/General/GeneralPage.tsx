@@ -6,7 +6,10 @@ import { useSettingsStore } from '../../../stores/settingsStore';
 import { SettingRow, SettingsGroup, SettingsToggle } from '../SettingsControls';
 import { SettingsScrollPage } from '../SettingsScrollPage';
 import { useSettingsRuntime } from '../runtimeContext';
-import { uiText } from '../../../application/settings/uiText';
+import { uiText } from '../uiText';
+import { PermissionControls, useRequiredPermissions } from '../../PermissionControls';
+import { SoftwareUpdateSettings } from './SoftwareUpdateSettings';
+import { ThemePicker } from './ThemePicker';
 
 export function GeneralPage() {
   const t = useUiText();
@@ -20,7 +23,7 @@ export function GeneralPage() {
   );
 
   if (!general) {
-    return <div className="p-12 text-sm text-gray-500">{t('loading')}</div>;
+    return <div className="p-12 text-sm text-muted">{t('loading')}</div>;
   }
 
   const updateGeneral = (input: Partial<typeof general>) => {
@@ -30,7 +33,7 @@ export function GeneralPage() {
   return (
     <SettingsScrollPage
       title={t('general')}
-      description={t('generalDescription')}
+     
       autoSaveLabel={t('autoSave')}
       requestedSectionId={requestedSection}
       onRequestedSectionHandled={consumeRequestedSection}
@@ -38,10 +41,13 @@ export function GeneralPage() {
         {
           id: 'interface',
           label: t('interfaceAndStartup'),
-          description: t('interfaceAndStartupDescription'),
           content: (
-            <SettingsGroup title={t('interface')}>
-              <SettingRow label={t('interfaceLanguage')} description={t('interfaceLanguageDescription')}>
+            <SettingsGroup>
+              <ThemePicker
+                value={general.interfaceTheme ?? 'native'}
+                onChange={(interfaceTheme) => updateGeneralSettings({ interfaceTheme })}
+              />
+              <SettingRow label={t('interfaceLanguage')}>
                 <SelectField
                   value={general.language}
                   options={[
@@ -50,7 +56,7 @@ export function GeneralPage() {
                   onChange={(language) => updateGeneral({ language })}
                 />
               </SettingRow>
-              <SettingRow label={t('theme')} description={t('themeDescription')}>
+              <SettingRow label={t('appearanceMode')}>
                 <SelectField
                   value={general.theme}
                   options={[
@@ -61,7 +67,7 @@ export function GeneralPage() {
                   onChange={(theme) => updateGeneral({ theme })}
                 />
               </SettingRow>
-              <SettingRow label={t('startOnBoot')} description={t('startOnBootDescription')}>
+              <SettingRow label={t('startOnBoot')}>
                 <SettingsToggle
                   label={t('startOnBoot')}
                   checked={general.startOnBoot}
@@ -72,43 +78,54 @@ export function GeneralPage() {
           ),
         },
         {
+          id: 'permissions',
+          label: '系统权限',
+          content: <PermissionSettings />,
+        },
+        {
           id: 'network',
           label: t('network'),
-          description: t('networkDescription'),
           content: <NetworkSettings />,
         },
         {
           id: 'maintenance',
           label: t('logsAndMaintenance'),
-          description: t('logsAndMaintenanceDescription'),
           content: <MaintenanceSettings />,
         },
         {
           id: 'experimental',
           label: t('experimental'),
-          description: t('experimentalDescription'),
           content: <ExperimentalSettings />,
         },
         {
           id: 'about',
           label: t('about'),
-          description: t('aboutDescription'),
           content: (
-            <SettingsGroup title="SnapLingo">
+            <SettingsGroup>
               <SettingRow label={t('currentVersion')}>
                 <AppVersionValue />
               </SettingRow>
               <SettingRow label={t('openSourceLicense')}>
-                <span className="text-xs font-medium text-gray-700">MIT License</span>
+                <span className="text-xs font-medium text-ink">MIT License</span>
               </SettingRow>
-              <SettingRow label={t('softwareUpdate')}>
-                <ActionButton disabled>{t('unavailable')}</ActionButton>
-              </SettingRow>
+              <SoftwareUpdateSettings />
             </SettingsGroup>
           ),
         },
       ]}
     />
+  );
+}
+
+function PermissionSettings() {
+  const runtime = useSettingsRuntime().permissions;
+  const snapshot = useRequiredPermissions(runtime);
+  return (
+    <SettingsGroup>
+      <div className="py-4">
+        <PermissionControls runtime={runtime} snapshot={snapshot} />
+      </div>
+    </SettingsGroup>
   );
 }
 
@@ -133,7 +150,7 @@ export function AppVersionValue() {
     };
   }, [language, runtime]);
 
-  return <span className="text-xs font-medium text-gray-700">{version}</span>;
+  return <span className="text-xs font-medium text-ink">{version}</span>;
 }
 
 function NetworkSettings() {
@@ -148,8 +165,8 @@ function NetworkSettings() {
   };
 
   return (
-    <SettingsGroup title={t('connection')}>
-      <SettingRow label={t('proxy')} description={t('proxyDescription')}>
+    <SettingsGroup>
+      <SettingRow label={t('proxy')}>
         <SelectField
           value={general.proxyMode ?? 'system'}
           options={[
@@ -161,17 +178,17 @@ function NetworkSettings() {
         />
       </SettingRow>
       {(general.proxyMode ?? 'system') === 'manual' && (
-        <SettingRow label={t('proxyAddress')} description={t('proxyAddressDescription')}>
+        <SettingRow label={t('proxyAddress')}>
           <input
             key={general.proxyUrl ?? ''}
             defaultValue={general.proxyUrl ?? ''}
             onBlur={(event) => updateGeneral({ proxyUrl: event.currentTarget.value })}
             placeholder="http://127.0.0.1:7890"
-            className="h-9 w-[230px] rounded-lg border border-gray-200 bg-white px-3 text-xs text-gray-700 outline-none focus:border-primary-400 focus:ring-2 focus:ring-primary-100"
+            className="h-9 w-[230px] rounded-lg border border-line bg-surface px-3 text-xs text-ink outline-none focus:border-accent focus:ring-2 focus:ring-accent-line"
           />
         </SettingRow>
       )}
-      <SettingRow label={t('requestTimeout')} description={t('requestTimeoutDescription')}>
+      <SettingRow label={t('requestTimeout')}>
         <CustomNumberInput
           value={general.requestTimeoutMs ?? 10_000}
           onChange={(requestTimeoutMs) => updateGeneral({ requestTimeoutMs })}
@@ -182,7 +199,7 @@ function NetworkSettings() {
           className="w-[230px]"
         />
       </SettingRow>
-      <SettingRow label={t('retryCount')} description={t('retryCountDescription')}>
+      <SettingRow label={t('retryCount')}>
         <CustomNumberInput
           value={general.retryCount ?? 1}
           onChange={(retryCount) => updateGeneral({ retryCount })}
@@ -216,8 +233,8 @@ function MaintenanceSettings() {
 
   return (
     <>
-      <SettingsGroup title={t('logs')}>
-        <SettingRow label={t('logLevel')} description={t('logLevelDescription')}>
+      <SettingsGroup>
+        <SettingRow label={t('logLevel')}>
           <SelectField
             value={general.logLevel ?? 'info'}
             options={[
@@ -229,7 +246,7 @@ function MaintenanceSettings() {
             onChange={(logLevel) => void updateGeneralSettings({ logLevel: logLevel as 'debug' | 'info' | 'warn' | 'error' })}
           />
         </SettingRow>
-        <SettingRow label={t('logRetentionDays')} description={t('logRetentionDaysDescription')}>
+        <SettingRow label={t('logRetentionDays')}>
           <CustomNumberInput
             value={general.logRetentionDays ?? 7}
             onChange={(logRetentionDays) =>
@@ -242,8 +259,8 @@ function MaintenanceSettings() {
             className="w-[230px]"
           />
         </SettingRow>
-        <SettingRow label={t('logStorage')} description={t('logStorageDescription')}>
-          <span className="text-xs font-medium text-gray-600">
+        <SettingRow label={t('logStorage')}>
+          <span className="text-xs font-medium text-muted">
             {t('recentLogs').replace('{count}', String(logs.length))}
           </span>
         </SettingRow>
@@ -262,7 +279,7 @@ function MaintenanceSettings() {
           </div>
         </SettingRow>
         {logs.length > 0 && (
-          <div className="max-h-40 overflow-auto rounded-lg border border-gray-100 bg-gray-50 px-3 py-2 font-mono text-[10px] leading-5 text-gray-500">
+          <div className="max-h-40 overflow-auto rounded-lg border border-line bg-sunken px-3 py-2 font-mono text-hint leading-5 text-muted">
             {logs.map((entry) => (
               <div key={entry.id} className="truncate">
                 [{entry.level}] {entry.message}
@@ -271,19 +288,19 @@ function MaintenanceSettings() {
           </div>
         )}
       </SettingsGroup>
-      <SettingsGroup title={t('dataMaintenance')}>
+      <SettingsGroup>
         <SettingRow label={t('historyRecords')}>
           <ActionButton
             onClick={() => {
               if (confirm(t('clearHistoryConfirm'))) {
-                void runtime.history.clear();
+                void runtime.library.clearHistory('all');
               }
             }}
           >
             {t('clearAllHistory')}
           </ActionButton>
         </SettingRow>
-        <SettingRow label={t('appSettings')} description={t('resetSettingsDescription')}>
+        <SettingRow label={t('appSettings')}>
           <ActionButton danger disabled>{t('unavailable')}</ActionButton>
         </SettingRow>
       </SettingsGroup>
@@ -300,8 +317,8 @@ function ExperimentalSettings() {
   if (!general) return null;
 
   return (
-    <SettingsGroup title={t('performance')}>
-      <SettingRow label={t('gpuComposition')} description={t('gpuCompositionDescription')}>
+    <SettingsGroup>
+      <SettingRow label={t('gpuComposition')}>
         <SettingsToggle
           label={t('gpuComposition')}
           checked={general.experimentalGpuAcceleration ?? false}
@@ -310,7 +327,7 @@ function ExperimentalSettings() {
           }
         />
       </SettingRow>
-      <SettingRow label={t('performanceMonitoring')} description={t('performanceMonitoringDescription')}>
+      <SettingRow label={t('performanceMonitoring')}>
         <SettingsToggle
           label={t('performanceMonitoring')}
           checked={general.performanceMonitoring ?? false}
@@ -362,10 +379,10 @@ function ActionButton({
       onClick={onClick}
       className={`h-9 min-w-[132px] rounded-lg border px-3 text-xs font-semibold transition-colors ${
         disabled
-          ? 'cursor-not-allowed border-gray-100 bg-gray-50 text-gray-400'
+          ? 'cursor-not-allowed border-line bg-sunken text-faint'
           : danger
           ? 'border-red-200 bg-red-50 text-red-600 hover:bg-red-100'
-          : 'border-gray-200 bg-white text-gray-600 hover:bg-gray-50'
+          : 'border-line bg-surface text-muted hover:bg-sunken'
       }`}
     >
       {children}

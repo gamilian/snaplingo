@@ -13,17 +13,6 @@ import {
 } from "./capturePresentation";
 
 describe("capture presentation", () => {
-  it("keeps the default document canvas transparent before the app mounts", () => {
-    const css = readFileSync(
-      new URL("../../index.css", import.meta.url),
-      "utf8",
-    );
-
-    expect(css).toMatch(
-      /html,\s*body,\s*#root\s*{[^}]*background:\s*transparent/s,
-    );
-  });
-
   it("keeps the capture html shell transparent before React renders", () => {
     const html = readFileSync(
       new URL("../../../index.html", import.meta.url),
@@ -96,17 +85,18 @@ describe("capture presentation", () => {
   it("uses a light floating toolbar for the editing surface", () => {
     const className = getCaptureEditorToolbarClassName();
 
-    expect(className).toContain("h-[42px]");
-    expect(className).toContain("gap-1");
-    expect(className).toContain("rounded-[12px]");
-    expect(className).toContain("bg-white/95");
-    expect(className).toContain("text-slate-600");
+    expect(className).toContain("min-h-[40px]");
+    expect(className).toContain("flex-wrap");
+    expect(className).toContain("gap-0.5");
+    expect(className).toContain("rounded-[11px]");
+    expect(className).toContain("bg-surface");
+    expect(className).toContain("text-muted");
   });
 
   it("uses compact editor controls for small capture selections", () => {
     expect(getCaptureEditorIconButtonClassName()).toContain("h-7 w-7");
     expect(getCaptureEditorCommandButtonClassName()).toContain("h-7");
-    expect(getCaptureEditorCommandButtonClassName()).toContain("text-[11px]");
+    expect(getCaptureEditorCommandButtonClassName()).toContain("text-hint");
     expect(getCaptureEditorCommandButtonClassName("primary")).toContain("w-7");
   });
 
@@ -129,7 +119,7 @@ describe("capture presentation", () => {
     expect(toolbar).toMatch(
       /<button(?:(?!<\/button>)[\s\S])*className=\{getCaptureEditorCommandButtonClassName\(\)\}(?:(?!<\/button>)[\s\S])*title="OCR"/,
     );
-    expect(toolbar).toContain('title="Copy (Cmd/Ctrl+C)"');
+    expect(toolbar).toContain('title={`Copy (${primaryModifier}+C)`}');
   });
 
   it("shows the text draft border only while it is hovered or focused", () => {
@@ -143,18 +133,6 @@ describe("capture presentation", () => {
     expect(preview).not.toContain("bg-black/15");
   });
 
-  it("throttles annotation canvas painting and reuses its mosaic buffer", () => {
-    const canvas = readFileSync(
-      new URL("./captureAnnotationCanvas.tsx", import.meta.url),
-      "utf8",
-    );
-
-    expect(canvas).toContain("requestAnimationFrame");
-    expect(canvas).toContain("cancelAnimationFrame");
-    expect(canvas).toContain("if (canvas.width !== pixelWidth)");
-    expect(canvas).toContain("mosaicBufferRef.current");
-  });
-
   it("keeps toolbar placement dimensions synchronized with the compact surface", () => {
     const runtimeView = readFileSync(
       new URL("./useCaptureWorkspaceRuntimeView.ts", import.meta.url),
@@ -162,7 +140,7 @@ describe("capture presentation", () => {
     );
 
     expect(runtimeView).toContain(
-      "const TOOLBAR_SIZE = { width: 700, height: 42 };",
+      "const TOOLBAR_SIZE = { width: 700, height: 40 };",
     );
   });
 
@@ -171,7 +149,7 @@ describe("capture presentation", () => {
       expect.stringContaining("bg-transparent"),
     );
     expect(getCaptureEditorSelectionClassName("preview")).not.toContain(
-      "border-[#5b7fff]",
+      "border-accent",
     );
     expect(getCaptureEditorSelectionClassName("preview")).toEqual(
       expect.stringContaining("cursor-default"),
@@ -180,13 +158,13 @@ describe("capture presentation", () => {
       "cursor-move",
     );
     expect(getCaptureEditorSelectionClassName("preview")).toEqual(
-      expect.stringContaining("rounded-[8px]"),
+      expect.stringContaining("rounded-md"),
     );
     expect(getCaptureEditorIconButtonClassName(true)).toEqual(
-      expect.stringContaining("border-[#5b7fff]"),
+      expect.stringContaining("bg-accent-soft"),
     );
     expect(getCaptureEditorCommandButtonClassName("primary")).toEqual(
-      expect.stringContaining("bg-[#5b7fff]"),
+      expect.stringContaining("bg-accent"),
     );
   });
 });

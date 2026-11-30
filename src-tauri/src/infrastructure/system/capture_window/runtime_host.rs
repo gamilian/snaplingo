@@ -1,28 +1,105 @@
 use async_trait::async_trait;
-use tauri::AppHandle;
+use tauri::{AppHandle, Manager};
+use tauri_plugin_dialog::{DialogExt, MessageDialogKind};
 
-use crate::application::capture::CaptureSessionRuntimeHost;
-use crate::domain::capture::LogicalRect;
+use crate::application::capture::{CaptureOcrDelivery, CaptureOcrEffects};
+use crate::application::capture::{CaptureOcrStatus, CaptureOcrTarget};
+use crate::application::capture::{CaptureSessionRuntimeHost, CaptureWindowGeometry};
+use crate::domain::capture::CaptureSessionId;
+use crate::domain::ocr::OcrResult;
 use crate::Result;
+use std::sync::Arc;
 
+use super::backend::CAPTURE_WINDOW_LABEL;
+use super::tauri::{
+    bind_capture_window_session, open_capture_window_for_session, prepare_capture_window,
+    set_capture_window_cursor_passthrough, wait_for_capture_window_label_release,
+    CaptureWindowUpdate,
+};
 use super::{
-    begin_capture_presentation, capture_window_bounds, destroy_inactive_capture_window,
-    end_capture_presentation, hide_capture_window, open_capture_window_for_session,
-    prepare_capture_window_for_reveal, restore_capture_snapshot_windows, reveal_capture_window,
+    begin_capture_presentation, destroy_inactive_capture_window, end_capture_presentation,
+    hide_capture_window, prepare_capture_window_for_reveal, restore_capture_snapshot_windows,
+    reveal_capture_window, wait_for_capture_window_ready,
 };
 
 pub(crate) struct TauriCaptureSessionRuntimeHost {
     app: AppHandle,
+    ocr_delivery: Arc<CaptureOcrDelivery>,
 }
 
 impl TauriCaptureSessionRuntimeHost {
-    pub(crate) fn new(app: AppHandle) -> Self {
-        Self { app }
+    pub(crate) fn new(app: AppHandle, ocr_delivery: Arc<CaptureOcrDelivery>) -> Self {
+        Self { app, ocr_delivery }
+    }
+}
+
+pub(crate) struct TauriCaptureOcrEffects(pub(crate) AppHandle);
+
+impl CaptureOcrEffects for TauriCaptureOcrEffects {
+    fn copy_text(&self, text: String) -> Result<()> {
+        let mut clipboard = arboard::Clipboard::new()
+            .map_err(|error| format!("Failed to open clipboard: {error}"))?;
+        clipboard
+            .set_text(text)
+            .map_err(|error| format!("Failed to copy OCR text: {error}").into())
+    }
+
+    fn show_error(&self, error: &str) {
+        self.0
+            .dialog()
+            .message(error)
+            .title("SnapLingo — OCR")
+            .kind(MessageDialogKind::Error)
+            .show(|_| {});
     }
 }
 
 #[async_trait]
 impl CaptureSessionRuntimeHost for TauriCaptureSessionRuntimeHost {
+    fn clipboard_revision(&self) -> u64 {
+        #[cfg(target_os = "macos")]
+        {
+            objc2_app_kit::NSPasteboard::generalPasteboard().changeCount() as u64
+        }
+        #[cfg(target_os = "windows")]
+        {
+            clipboard_win::seq_num().map_or(0, |revision| revision.get() as u64)
+        }
+        #[cfg(not(any(target_os = "macos", target_os = "windows")))]
+        {
+            0
+        }
+    }
+
+    fn reserve_capture_ocr_result(&self, target: CaptureOcrTarget) -> Result<u64> {
+        self.ocr_delivery.reserve_result(target)
+    }
+
+    fn set_capture_ocr_status(&self, status: Option<CaptureOcrStatus>) {
+        crate::app_shell::set_capture_ocr_status(&self.app, status);
+    }
+
+    async fn publish_capture_ocr(
+        &self,
+        target: CaptureOcrTarget,
+        result_id: u64,
+        result: OcrResult,
+        preview: Option<String>,
+    ) -> Result<()> {
+        self.ocr_delivery
+            .publish(target, result_id, result, preview)
+            .await
+    }
+
+    async fn report_capture_ocr_error(
+        &self,
+        target: CaptureOcrTarget,
+        result_id: u64,
+        error: &str,
+    ) {
+        self.ocr_delivery.report_error(target, result_id, error);
+    }
+
     async fn begin_capture_presentation(&self) -> Result<()> {
         run_on_main_thread(&self.app, "begin capture presentation", |app| {
             begin_capture_presentation(&app)
@@ -37,16 +114,35 @@ impl CaptureSessionRuntimeHost for TauriCaptureSessionRuntimeHost {
         .await
     }
 
-    async fn prepare_capture_window_for_reveal(&self) -> Result<()> {
-        run_on_main_thread(&self.app, "prepare capture window for reveal", |app| {
-            prepare_capture_window_for_reveal(&app)
+    async fn prepare_capture_window(&self) -> Result<()> {
+        run_capture_window_update(&self.app, "prepare capture window", |app| {
+            prepare_capture_window(&app)
+        })
+        .await?;
+        wait_for_capture_window_ready().await?;
+        Ok(())
+    }
+
+    async fn prepare_capture_window_for_reveal(
+        &self,
+        session_id: Option<&CaptureSessionId>,
+        geometry: Option<&CaptureWindowGeometry>,
+    ) -> Result<()> {
+        let geometry = geometry.cloned();
+        let session_id = session_id.cloned();
+        run_on_main_thread(&self.app, "prepare capture window for reveal", move |app| {
+            if let Some(session_id) = session_id {
+                bind_capture_window_session(&app, &session_id.0);
+            }
+            prepare_capture_window_for_reveal(&app, geometry.as_ref())
         })
         .await
     }
 
-    async fn reveal_capture_window(&self) -> Result<()> {
-        run_on_main_thread(&self.app, "reveal capture window", |app| {
-            reveal_capture_window(&app)
+    async fn reveal_capture_window(&self, geometry: Option<&CaptureWindowGeometry>) -> Result<()> {
+        let geometry = geometry.cloned();
+        run_on_main_thread(&self.app, "reveal capture window", move |app| {
+            reveal_capture_window(&app, geometry.as_ref())
         })
         .await
     }
@@ -55,6 +151,15 @@ impl CaptureSessionRuntimeHost for TauriCaptureSessionRuntimeHost {
         run_on_main_thread(&self.app, "hide capture window", |app| {
             hide_capture_window(&app)
         })
+        .await
+    }
+
+    async fn set_capture_window_cursor_passthrough(&self, enabled: bool) -> Result<()> {
+        run_on_main_thread(
+            &self.app,
+            "set capture window cursor passthrough",
+            move |app| set_capture_window_cursor_passthrough(&app, enabled),
+        )
         .await
     }
 
@@ -69,14 +174,14 @@ impl CaptureSessionRuntimeHost for TauriCaptureSessionRuntimeHost {
         &self,
         mode: &str,
         session_id: &str,
-        bounds: &LogicalRect,
+        geometry: &CaptureWindowGeometry,
     ) -> Result<()> {
         let mode = mode.to_string();
         let session_id = session_id.to_string();
-        let bounds = bounds.clone();
+        let geometry = geometry.clone();
 
-        run_on_main_thread(&self.app, "open capture window", move |app| {
-            open_capture_window_for_session(&app, &mode, &session_id, &bounds)
+        run_capture_window_update(&self.app, "open capture window", move |app| {
+            open_capture_window_for_session(&app, &mode, &session_id, &geometry)
         })
         .await
     }
@@ -90,12 +195,30 @@ impl CaptureSessionRuntimeHost for TauriCaptureSessionRuntimeHost {
         })
         .await
     }
+}
 
-    fn capture_window_bounds(
-        &self,
-        monitors: &[crate::domain::capture::MonitorSnapshotView],
-    ) -> Option<LogicalRect> {
-        capture_window_bounds(monitors)
+async fn run_capture_window_update<F>(
+    app: &AppHandle,
+    operation_name: &'static str,
+    operation: F,
+) -> Result<()>
+where
+    F: Fn(AppHandle) -> std::result::Result<CaptureWindowUpdate, String> + Send + Sync + 'static,
+{
+    let operation = std::sync::Arc::new(operation);
+    loop {
+        let update = operation.clone();
+        match run_on_main_thread(app, operation_name, move |app| update(app)).await? {
+            CaptureWindowUpdate::Ready => return Ok(()),
+            CaptureWindowUpdate::Closing => {
+                // Destruction is queued on the native event loop. Yield here so
+                // the main thread can release the label before we build again.
+                wait_for_capture_window_label_release(|| {
+                    app.get_webview_window(CAPTURE_WINDOW_LABEL).is_some()
+                })
+                .await?;
+            }
+        }
     }
 }
 

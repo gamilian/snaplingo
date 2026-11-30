@@ -37,6 +37,15 @@ export interface ResultWindowPositionStore {
   save(position: ResultWindowPhysicalPosition): Promise<void>;
 }
 
+export interface ResultWindowProvidersPort {
+  getState(): {
+    activeTranslationProviders: string[];
+    activeOcrProvider: string | null;
+  };
+  loadTranslation(): Promise<unknown>;
+  loadOcr(): Promise<unknown>;
+}
+
 export type ResultWindowOrigin = 'selection' | 'screenshot' | 'input' | 'ocr';
 
 export interface CaptureResultWindowPayload {
@@ -47,6 +56,7 @@ export interface CaptureResultWindowPayload {
   ocrIntent?: 'display-text' | 'file';
   imageBase64?: string;
   confidence?: number;
+  detectedLanguage?: string | null;
 }
 
 export interface ResultWindowCommandsPort {
@@ -89,4 +99,4 @@ export interface ResultWindowClipboardPort {
   writeText(text: string): Promise<void>;
 }
 import type { OcrResult } from '../../domain/capture';
-import type { TranslationResult } from '../../types';
+import type { TranslationResult } from '../../domain/translation';

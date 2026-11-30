@@ -5,11 +5,12 @@ use std::time::{Instant, SystemTime, UNIX_EPOCH};
 
 use base64::Engine;
 
+use super::coordinates::{capture_window_geometry, CaptureWindowGeometry};
 use super::CaptureSessionSource;
 use crate::domain::capture::{
     monitor_snapshot_from_layout, CaptureCandidateView, CaptureSessionId, CaptureSessionView,
     CapturedCursor, CapturedCursorView, ControlCandidate, LogicalPoint, LogicalRect,
-    MonitorSnapshot, MonitorSnapshotView, PhysicalRect, ScreenRegion, WindowCandidate,
+    MonitorSnapshot, MonitorSnapshotView, PhysicalRect, WindowCandidate,
 };
 use crate::error::{AppError, Result};
 
@@ -18,12 +19,27 @@ static NEXT_SESSION_COUNTER: AtomicU64 = AtomicU64::new(1);
 #[derive(Debug, Clone)]
 pub struct CaptureSession {
     pub id: CaptureSessionId,
+    pub selection_monitor_id: Option<String>,
     pub layout_snapshots: Vec<MonitorSnapshot>,
+    pub desktop_scale: Option<f64>,
     pub snapshots: Vec<MonitorSnapshot>,
     pub candidates: Vec<CaptureCandidateView>,
     pub captured_cursor: Option<CapturedCursor>,
     pub hidden_window_labels: Vec<String>,
     pub created_at: SystemTime,
+}
+
+impl CaptureSession {
+    fn selection_snapshots<'a>(&self, snapshots: &'a [MonitorSnapshot]) -> &'a [MonitorSnapshot] {
+        match &self.selection_monitor_id {
+            None => snapshots,
+            Some(id) => snapshots
+                .iter()
+                .position(|monitor| &monitor.id == id)
+                .map(|index| &snapshots[index..=index])
+                .unwrap_or(&[]),
+        }
+    }
 }
 
 pub struct CaptureSessionSnapshotCache {
@@ -86,8 +102,10 @@ impl CaptureSessions {
     ) -> Result<CaptureSessionView> {
         let total_start = Instant::now();
 
+        let selection_monitor_id = self.source.selection_monitor_id()?;
         let snapshots_start = Instant::now();
-        let snapshots = self.source.capture_monitor_snapshots().await?;
+        let mut snapshots = self.source.capture_monitor_snapshots().await?;
+        let desktop_scale = self.source.coordinate_policy().normalize(&mut snapshots);
         let snapshots_ms = elapsed_ms(snapshots_start);
         if snapshots.is_empty() {
             return Err(AppError::System(
@@ -127,11 +145,9 @@ impl CaptureSessions {
         let id = CaptureSessionId(generate_session_id());
         let session = CaptureSession {
             id: id.clone(),
-            layout_snapshots: snapshots
-                .iter()
-                .cloned()
-                .map(snapshot_without_pixels)
-                .collect(),
+            selection_monitor_id,
+            desktop_scale,
+            layout_snapshots: snapshots.iter().map(snapshot_without_pixels).collect(),
             snapshots,
             candidates,
             captured_cursor,
@@ -177,7 +193,8 @@ impl CaptureSessions {
     }
 
     pub async fn capture_session_snapshot_cache(&self) -> Result<CaptureSessionSnapshotCache> {
-        let snapshots = self.source.capture_monitor_snapshots().await?;
+        let mut snapshots = self.source.capture_monitor_snapshots().await?;
+        self.source.coordinate_policy().normalize(&mut snapshots);
         if snapshots.is_empty() {
             return Err(AppError::System(
                 "Cannot cache capture session without monitor snapshots".to_string(),
@@ -220,6 +237,7 @@ impl CaptureSessions {
     ) -> Result<CaptureSessionView> {
         let total_start = Instant::now();
 
+        let selection_monitor_id = self.source.selection_monitor_id()?;
         let layouts_start = Instant::now();
         let layouts = self.source.capture_monitor_layouts().await?;
         let layouts_ms = elapsed_ms(layouts_start);
@@ -229,10 +247,14 @@ impl CaptureSessions {
             ));
         }
 
-        let layout_snapshots = layouts
+        let mut layout_snapshots = layouts
             .into_iter()
             .map(|layout| monitor_snapshot_from_layout(layout, Vec::new()))
             .collect::<Vec<_>>();
+        let desktop_scale = self
+            .source
+            .coordinate_policy()
+            .normalize(&mut layout_snapshots);
 
         let window_candidates_start = Instant::now();
         let window_candidates = self
@@ -254,6 +276,8 @@ impl CaptureSessions {
         let id = CaptureSessionId(generate_session_id());
         let session = CaptureSession {
             id: id.clone(),
+            selection_monitor_id,
+            desktop_scale,
             layout_snapshots: layout_snapshots.clone(),
             snapshots: layout_snapshots,
             candidates,
@@ -299,24 +323,47 @@ impl CaptureSessions {
         id: &CaptureSessionId,
         monitor_id: &str,
     ) -> Result<MonitorSnapshotView> {
-        loop {
-            let notified = self.hydration_notify.notified();
-            if let Some(snapshot) = self.cached_monitor_snapshot(id, monitor_id)? {
-                return Ok(snapshot_to_view(&snapshot));
-            }
+        self.ensure_session_snapshots_hydrated(id).await?;
+        self.cached_monitor_snapshot(id, monitor_id)?
+            .map(|snapshot| snapshot_to_view(&snapshot))
+            .ok_or_else(|| {
+                AppError::System(format!(
+                    "Capture session monitor snapshot is unavailable: {monitor_id}"
+                ))
+            })
+    }
 
-            if self.try_begin_session_hydration(id)? {
-                let result = self
-                    .capture_and_store_monitor_snapshot(id, monitor_id)
-                    .await;
-                self.finish_session_hydration(id)?;
-                self.hydration_notify.notify_waiters();
-                result?;
-                continue;
-            }
+    pub async fn hydrate_session_snapshot_metadata(
+        &self,
+        id: &CaptureSessionId,
+    ) -> Result<CaptureSessionView> {
+        self.ensure_session_snapshots_hydrated(id).await?;
+        self.get_session_view_without_monitor_images(id)
+    }
 
-            notified.await;
-        }
+    pub async fn hydrate_monitor_snapshot_metadata(
+        &self,
+        id: &CaptureSessionId,
+        monitor_id: &str,
+    ) -> Result<MonitorSnapshotView> {
+        self.hydrate_session_snapshot_metadata(id)
+            .await?
+            .monitors
+            .into_iter()
+            .find(|monitor| monitor.id == monitor_id)
+            .ok_or_else(|| {
+                AppError::System(format!("Capture session monitor not found: {monitor_id}"))
+            })
+    }
+
+    pub fn monitor_snapshot_png(&self, id: &CaptureSessionId, monitor_id: &str) -> Result<Vec<u8>> {
+        self.cached_monitor_snapshot(id, monitor_id)?
+            .map(|snapshot| snapshot.png_data)
+            .ok_or_else(|| {
+                AppError::System(format!(
+                    "Capture monitor pixels are unavailable: {monitor_id}"
+                ))
+            })
     }
 
     async fn ensure_session_snapshots_hydrated(&self, id: &CaptureSessionId) -> Result<()> {
@@ -335,41 +382,6 @@ impl CaptureSessions {
 
             notified.await;
         }
-    }
-
-    async fn capture_and_store_monitor_snapshot(
-        &self,
-        id: &CaptureSessionId,
-        monitor_id: &str,
-    ) -> Result<()> {
-        self.get_session(id)?;
-        let snapshot = self.source.capture_monitor_snapshot(monitor_id).await?;
-        if snapshot.id != monitor_id {
-            return Err(AppError::System(format!(
-                "Capture source returned monitor '{}' for requested monitor '{monitor_id}'",
-                snapshot.id
-            )));
-        }
-
-        let mut sessions = self
-            .sessions
-            .lock()
-            .map_err(|_| AppError::System("Capture session lock poisoned".to_string()))?;
-        let session = sessions
-            .get_mut(id)
-            .ok_or_else(|| AppError::System(format!("Capture session not found: {}", id.0)))?;
-        if !session
-            .layout_snapshots
-            .iter()
-            .any(|layout| layout.id == monitor_id)
-        {
-            return Err(AppError::System(format!(
-                "Capture session monitor not found: {monitor_id}"
-            )));
-        }
-        session.snapshots.retain(|cached| cached.id != monitor_id);
-        session.snapshots.push(snapshot);
-        Ok(())
     }
 
     async fn capture_and_store_session_snapshots(&self, id: &CaptureSessionId) -> Result<()> {
@@ -443,25 +455,10 @@ impl CaptureSessions {
         id: &CaptureSessionId,
         rect: &LogicalRect,
     ) -> Result<CaptureSessionView> {
-        let session = self.get_session(id)?;
-        if session_snapshots_cover_rect(&session, rect) {
-            return Ok(session_to_view(&session));
+        if !session_snapshots_cover_rect(&self.get_session(id)?, rect) {
+            self.ensure_session_snapshots_hydrated(id).await?;
         }
-
-        let snapshots = self
-            .capture_selection_snapshots(&session.layout_snapshots, rect)
-            .await?;
-
-        let mut sessions = self
-            .sessions
-            .lock()
-            .map_err(|_| AppError::System("Capture session lock poisoned".to_string()))?;
-        let session = sessions
-            .get_mut(id)
-            .ok_or_else(|| AppError::System(format!("Capture session not found: {}", id.0)))?;
-        session.snapshots = snapshots;
-
-        Ok(session_to_view(session))
+        self.get_session_view(id)
     }
 
     pub fn session_selection_needs_freeze(
@@ -568,16 +565,48 @@ impl CaptureSessions {
         &self,
         id: &CaptureSessionId,
     ) -> Result<CaptureSessionView> {
-        let session = self.get_session(id)?;
-
-        Ok(session_to_view_without_monitor_images(&session))
+        let sessions = self
+            .sessions
+            .lock()
+            .map_err(|_| AppError::System("Capture session lock poisoned".to_string()))?;
+        let session = sessions
+            .get(id)
+            .ok_or_else(|| AppError::System(format!("Capture session not found: {}", id.0)))?;
+        Ok(session_to_view_without_monitor_images(session))
     }
 
     pub fn current_cursor_position(&self, id: &CaptureSessionId) -> Result<Option<LogicalPoint>> {
-        let session = self.get_session(id)?;
+        let layouts = self.session_layout_snapshots(id)?;
+        self.source.current_cursor_position(&layouts)
+    }
 
-        self.source
-            .current_cursor_position(&session.layout_snapshots)
+    fn session_layout_snapshots(&self, id: &CaptureSessionId) -> Result<Vec<MonitorSnapshot>> {
+        let sessions = self
+            .sessions
+            .lock()
+            .map_err(|_| AppError::System("Capture session lock poisoned".to_string()))?;
+        let session = sessions
+            .get(id)
+            .ok_or_else(|| AppError::System(format!("Capture session not found: {}", id.0)))?;
+        // Cursor and element queries need geometry, never the frozen PNG payloads.
+        Ok(session.layout_snapshots.clone())
+    }
+
+    pub fn window_geometry(&self, id: &CaptureSessionId) -> Result<CaptureWindowGeometry> {
+        let sessions = self
+            .sessions
+            .lock()
+            .map_err(|_| AppError::System("Capture session lock poisoned".to_string()))?;
+        let session = sessions
+            .get(id)
+            .ok_or_else(|| AppError::System(format!("Capture session not found: {}", id.0)))?;
+        capture_window_geometry(
+            session.selection_snapshots(&session.layout_snapshots),
+            session.desktop_scale,
+        )
+        .ok_or_else(|| {
+            AppError::System("Cannot open capture window without monitor bounds".to_string())
+        })
     }
 
     pub async fn control_candidate_at(
@@ -585,11 +614,11 @@ impl CaptureSessions {
         id: &CaptureSessionId,
         point: &LogicalPoint,
     ) -> Result<Option<CaptureCandidateView>> {
-        self.get_session(id)?;
+        let layouts = self.session_layout_snapshots(id)?;
 
         Ok(self
             .source
-            .capture_control_candidate(point)
+            .capture_control_candidate(point, &layouts)
             .await?
             .map(control_candidate_to_view))
     }
@@ -606,9 +635,8 @@ impl CaptureSessions {
         id: &CaptureSessionId,
         rect: &LogicalRect,
     ) -> Result<PhysicalRect> {
-        let session = self.get_session(id)?;
-        let snapshot = session
-            .layout_snapshots
+        let layouts = self.session_layout_snapshots(id)?;
+        let snapshot = layouts
             .iter()
             .find(|snapshot| logical_rects_intersect(rect, &snapshot.logical_bounds))
             .ok_or_else(|| {
@@ -617,52 +645,17 @@ impl CaptureSessions {
 
         logical_rect_to_snapshot_physical(rect, snapshot)
     }
-
-    async fn capture_selection_snapshots(
-        &self,
-        layout_snapshots: &[MonitorSnapshot],
-        rect: &LogicalRect,
-    ) -> Result<Vec<MonitorSnapshot>> {
-        let mut snapshots = Vec::new();
-
-        for layout in layout_snapshots {
-            let Some(intersection) = logical_rect_intersection(rect, &layout.logical_bounds) else {
-                continue;
-            };
-            let physical_rect = logical_rect_to_snapshot_physical(&intersection, layout)?;
-            let png_data = self
-                .source
-                .capture_region(ScreenRegion {
-                    x: physical_rect.x,
-                    y: physical_rect.y,
-                    width: physical_rect.width,
-                    height: physical_rect.height,
-                })
-                .await?;
-
-            snapshots.push(MonitorSnapshot {
-                id: layout.id.clone(),
-                logical_bounds: intersection,
-                physical_bounds: physical_rect,
-                scale_factor: layout.scale_factor,
-                png_data,
-            });
-        }
-
-        if snapshots.is_empty() {
-            return Err(AppError::System(
-                "Selection does not intersect any captured monitor".to_string(),
-            ));
-        }
-
-        Ok(snapshots)
-    }
 }
 
 fn session_to_view(session: &CaptureSession) -> CaptureSessionView {
     CaptureSessionView {
         id: session.id.clone(),
-        monitors: session.snapshots.iter().map(snapshot_to_view).collect(),
+        monitors: session
+            .selection_snapshots(&session.snapshots)
+            .iter()
+            .map(snapshot_to_view)
+            .collect(),
+        output_pixel_scale: session.desktop_scale,
         candidates: session.candidates.clone(),
         captured_cursor: session
             .captured_cursor
@@ -675,10 +668,11 @@ fn session_to_view_without_monitor_images(session: &CaptureSession) -> CaptureSe
     CaptureSessionView {
         id: session.id.clone(),
         monitors: session
-            .layout_snapshots
+            .selection_snapshots(&session.layout_snapshots)
             .iter()
             .map(snapshot_to_view)
             .collect(),
+        output_pixel_scale: session.desktop_scale,
         candidates: session.candidates.clone(),
         captured_cursor: session
             .captured_cursor
@@ -732,9 +726,14 @@ fn captured_cursor_to_view(cursor: &CapturedCursor) -> CapturedCursorView {
     }
 }
 
-fn snapshot_without_pixels(mut snapshot: MonitorSnapshot) -> MonitorSnapshot {
-    snapshot.png_data.clear();
-    snapshot
+fn snapshot_without_pixels(snapshot: &MonitorSnapshot) -> MonitorSnapshot {
+    MonitorSnapshot {
+        id: snapshot.id.clone(),
+        logical_bounds: snapshot.logical_bounds.clone(),
+        physical_bounds: snapshot.physical_bounds.clone(),
+        scale_factor: snapshot.scale_factor,
+        png_data: Vec::new(),
+    }
 }
 
 fn session_snapshots_cover_rect(session: &CaptureSession, rect: &LogicalRect) -> bool {
@@ -919,7 +918,9 @@ mod payload_metrics_tests {
     fn capture_session_payload_metrics_counts_snapshot_cursor_and_base64_bytes() {
         let session = CaptureSession {
             id: CaptureSessionId("capture-test".to_string()),
+            selection_monitor_id: None,
             layout_snapshots: Vec::new(),
+            desktop_scale: None,
             snapshots: vec![
                 MonitorSnapshot {
                     id: "primary".to_string(),

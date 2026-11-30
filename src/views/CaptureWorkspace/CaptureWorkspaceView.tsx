@@ -1,23 +1,27 @@
 import {
+  memo,
   useEffect,
   useMemo,
   type PointerEvent,
   type ReactNode,
   type Ref,
+  type RefObject,
   type WheelEvent,
 } from 'react';
+import { flushSync } from 'react-dom';
 
 import type {
   CaptureWorkspacePointerInput,
   CaptureWorkspaceRuntimeActions,
-} from './captureWorkspaceRuntimeTypes';
+} from '../../application/capture-workspace/captureWorkspaceRuntimeTypes';
 import {
   ANNOTATION_COLORS,
   type AnnotationColor,
   type AnnotationStyle,
   type AnnotationTool,
-} from './annotationStyle';
+} from '../../application/capture-workspace/annotationStyle';
 import { CaptureAnnotationCanvas } from './captureAnnotationCanvas';
+import { captureMonitorImageSource } from '../../application/capture-workspace/captureSnapshot';
 import { CaptureEditorToolbar } from './captureEditorToolbar';
 import { CaptureMagnifierOverlay } from './captureMagnifierOverlay';
 import {
@@ -27,7 +31,6 @@ import {
   shouldShowCaptureLoadingMask,
 } from './capturePresentation';
 import {
-  CapturePreviewImage,
   CaptureRenderingOutputBar,
   CaptureSelectedAnnotationBoundsOverlay,
   CaptureSelectionResizeHandles,
@@ -36,16 +39,18 @@ import {
 } from './capturePreviewPresentation';
 import { CaptureSelectionOverlayCanvas } from './captureSelectionOverlayRuntime';
 import { createCapturePointerFrameDispatcher } from './capturePointerFrame';
-import { getCaptureWorkspacePointerPoint } from './captureWorkspacePointer';
+import { getMonitorViewportRect, viewportPointToVirtualPoint } from '../../application/capture-workspace/virtualDesktop';
+import { getCaptureOutputPixelSize } from './captureSelectionOverlay';
 import type {
   ColorSample,
   ColorSampleFormat,
 } from '../../application/image-inspection/colorSampler';
-import type { CaptureCandidateDetectionMode } from './captureWorkspaceState';
-import type { SelectionHandle } from './selection';
-import type { TextAnnotationDraft } from './textAnnotationDraft';
+import type { CaptureCandidateDetectionMode } from '../../application/capture-workspace/captureWorkspaceState';
+import type { SelectionHandle } from '../../application/capture-workspace/selection';
+import type { TextAnnotationDraft } from '../../application/capture-workspace/textAnnotationDraft';
 import type {
   AnnotationCommand,
+  CapturedCursorView,
   LogicalRect,
   MonitorSnapshotView,
   Point,
@@ -62,6 +67,10 @@ export interface CaptureWorkspaceViewRenderState {
   readonly error: string | null;
   readonly viewportBounds: LogicalRect | null;
   readonly selectionBounds: LogicalRect | null;
+  readonly monitors: readonly MonitorSnapshotView[];
+  readonly outputPixelScale: number | null;
+  readonly capturedCursor?: CapturedCursorView | null;
+  readonly includeCapturedCursor?: boolean;
   readonly isRenderingOutput: boolean;
   readonly silentOcrHint: {
     readonly status: 'loading' | 'success';
@@ -70,7 +79,6 @@ export interface CaptureWorkspaceViewRenderState {
   readonly editor: {
     readonly selection: LogicalRect | null;
     readonly selectionViewportRect: LogicalRect | null;
-    readonly previewImageBase64: string | null;
     readonly annotations: AnnotationCommand[];
     readonly draftAnnotation: AnnotationCommand | null;
     readonly textDraft: TextAnnotationDraft | null;
@@ -89,6 +97,8 @@ export interface CaptureWorkspaceViewRenderState {
     readonly canRedo: boolean;
   };
   readonly dom: {
+    readonly desktopRef: RefObject<HTMLDivElement>;
+    readonly toolbarRef?: RefObject<HTMLDivElement>;
     readonly textDraftInputRef: Ref<HTMLTextAreaElement>;
     readonly selectionOverlay: {
       readonly canvasRef: Ref<HTMLCanvasElement>;
@@ -160,6 +170,64 @@ interface CaptureWorkspaceDomPointerEvent {
   stopPropagation(): void;
 }
 
+interface CaptureDesktopLayerProps {
+  desktopRef: RefObject<HTMLDivElement>;
+  monitors: readonly MonitorSnapshotView[];
+  selectionBounds: LogicalRect;
+  capturedCursor?: CapturedCursorView | null;
+}
+
+const CaptureDesktopLayer = memo(function CaptureDesktopLayer({
+  desktopRef,
+  monitors,
+  selectionBounds,
+  capturedCursor,
+}: CaptureDesktopLayerProps) {
+  return (
+    <div
+      ref={desktopRef}
+      className="pointer-events-none absolute inset-0"
+      aria-hidden="true"
+    >
+      {monitors.map((monitor) =>
+        captureMonitorImageSource(monitor) ? (
+          <img
+            key={monitor.id}
+            data-capture-monitor={monitor.id}
+            src={captureMonitorImageSource(monitor)!}
+            crossOrigin="anonymous"
+            alt=""
+            draggable={false}
+            className="absolute max-w-none select-none"
+            style={rectStyle(getMonitorViewportRect(monitor, selectionBounds))}
+          />
+        ) : null,
+      )}
+      {capturedCursor && (
+        <img
+          data-capture-cursor
+          src={`data:image/png;base64,${capturedCursor.image_base64}`}
+          alt=""
+          className="hidden"
+        />
+      )}
+    </div>
+  );
+});
+
+function captureWorkspacePointer(event: CaptureWorkspaceDomPointerEvent) {
+  try {
+    event.currentTarget.setPointerCapture(event.pointerId);
+  } catch (error) {
+    // The full-screen root still receives mouse events if the WebView rejects
+    // pointer capture. Do not let that prevent starting a selection or edit.
+    if (!(error instanceof DOMException) || error.name !== 'NotFoundError') {
+      throw error;
+    }
+    console.warn('[capture-input] Pointer capture rejected; using surface events');
+  }
+}
+
 export function dispatchCaptureWorkspacePreviewPointerDown({
   event,
   selectionBounds,
@@ -171,9 +239,9 @@ export function dispatchCaptureWorkspacePreviewPointerDown({
 }) {
   if (!selectionBounds) return false;
 
-  event.currentTarget.setPointerCapture(event.pointerId);
+  captureWorkspacePointer(event);
   const handled = pointerDown({
-    point: getCaptureWorkspacePointerPoint(event, selectionBounds),
+    point: viewportPointToVirtualPoint({ x: event.clientX, y: event.clientY }, selectionBounds),
     button: event.button,
     detail: event.detail,
     metaKey: event.metaKey,
@@ -205,9 +273,9 @@ export function dispatchCaptureWorkspaceResizePointerDown({
 }) {
   if (!selectionBounds) return false;
 
-  event.currentTarget.setPointerCapture(event.pointerId);
+  captureWorkspacePointer(event);
   const handled = resizePointerDown(handle, {
-    point: getCaptureWorkspacePointerPoint(event, selectionBounds),
+    point: viewportPointToVirtualPoint({ x: event.clientX, y: event.clientY }, selectionBounds),
     button: event.button,
     shiftKey: event.shiftKey,
     source: 'preview',
@@ -230,13 +298,15 @@ export function CaptureWorkspaceView({
       createCapturePointerFrameDispatcher({
         requestFrame: window.requestAnimationFrame.bind(window),
         cancelFrame: window.cancelAnimationFrame.bind(window),
-        move: actions.pointerMove,
+        // Commit the coalesced position before this frame is painted.
+        move: (input) => flushSync(() => actions.pointerMove(input)),
       }),
     [actions.pointerMove],
   );
   useEffect(() => () => pointerFrame.cancel(), [pointerFrame]);
 
   if (renderState.status === 'idle') return null;
+  const selectionBounds = renderState.selectionBounds;
 
   const completeSelection = (
     action: Parameters<CaptureWorkspaceViewActions['completePreviewSelection']>[0],
@@ -255,12 +325,9 @@ export function CaptureWorkspaceView({
     } else {
       pointerFrame.cancel();
     }
-    event.currentTarget.setPointerCapture(event.pointerId);
+    captureWorkspacePointer(event);
     const handled = actions.pointerDown({
-      point: getCaptureWorkspacePointerPoint(
-        event,
-        renderState.selectionBounds,
-      ),
+      point: viewportPointToVirtualPoint({ x: event.clientX, y: event.clientY }, renderState.selectionBounds),
       button: event.button,
       detail: event.detail,
       metaKey: event.metaKey,
@@ -280,10 +347,7 @@ export function CaptureWorkspaceView({
         ? coalescedEvents
         : [event]) {
         actions.pointerMove({
-          point: getCaptureWorkspacePointerPoint(
-            moveEvent,
-            renderState.selectionBounds,
-          ),
+          point: viewportPointToVirtualPoint({ x: moveEvent.clientX, y: moveEvent.clientY }, renderState.selectionBounds),
           button: event.button,
           shiftKey: event.shiftKey,
           source: 'root',
@@ -293,10 +357,7 @@ export function CaptureWorkspaceView({
     }
     const latestEvent = coalescedEvents[coalescedEvents.length - 1] ?? event;
     pointerFrame.schedule({
-      point: getCaptureWorkspacePointerPoint(
-        latestEvent,
-        renderState.selectionBounds,
-      ),
+      point: viewportPointToVirtualPoint({ x: latestEvent.clientX, y: latestEvent.clientY }, renderState.selectionBounds),
       button: event.button,
       shiftKey: event.shiftKey,
       source: 'root',
@@ -310,7 +371,7 @@ export function CaptureWorkspaceView({
       pointerFrame.cancel();
     }
     void actions.pointerUp({
-      point: getCaptureWorkspacePointerPoint(event, renderState.selectionBounds),
+      point: viewportPointToVirtualPoint({ x: event.clientX, y: event.clientY }, renderState.selectionBounds),
       button: event.button,
       detail: event.detail,
       metaKey: event.metaKey,
@@ -356,6 +417,15 @@ export function CaptureWorkspaceView({
       onWheel={handleRootWheel}
       onContextMenu={(event) => event.preventDefault()}
     >
+      {selectionBounds && (
+        <CaptureDesktopLayer
+          desktopRef={renderState.dom.desktopRef}
+          monitors={renderState.monitors}
+          selectionBounds={selectionBounds}
+          capturedCursor={renderState.capturedCursor}
+        />
+      )}
+
       {shouldShowCaptureLoadingMask(renderState.status) && (
         <div className="absolute inset-0 bg-black" aria-label="Loading capture" />
       )}
@@ -374,7 +444,7 @@ export function CaptureWorkspaceView({
               ? 'OCR 识别中'
               : 'OCR 已复制'
           }
-          className="pointer-events-none absolute z-[80] flex items-center gap-2 rounded-lg bg-slate-950/90 px-3 py-2 text-xs font-medium text-white shadow-xl"
+          className="pointer-events-none absolute z-[80] flex items-center gap-2 rounded-lg bg-[#0d0f14]/90 px-3 py-2 text-xs font-medium text-white shadow-xl"
           style={{
             left: renderState.silentOcrHint.point.x + 12,
             top: renderState.silentOcrHint.point.y + 12,
@@ -384,7 +454,7 @@ export function CaptureWorkspaceView({
             className={
               renderState.silentOcrHint.status === 'loading'
                 ? 'h-3.5 w-3.5 animate-spin rounded-full border-2 border-white/40 border-t-white'
-                : 'grid h-3.5 w-3.5 place-items-center rounded-full bg-emerald-500 text-[10px]'
+                : 'grid h-3.5 w-3.5 place-items-center rounded-full bg-emerald-500 text-hint'
             }
           >
             {renderState.silentOcrHint.status === 'success' ? '✓' : ''}
@@ -399,12 +469,16 @@ export function CaptureWorkspaceView({
         renderState.editor.selection &&
         renderState.editor.selectionViewportRect && (
           <>
-            <CapturePreviewImage
-              imageBase64={renderState.editor.previewImageBase64}
-              selectionViewportRect={renderState.editor.selectionViewportRect}
-            />
             <CaptureAnnotationCanvas
-              imageBase64={renderState.editor.previewImageBase64}
+              desktopRef={renderState.dom.desktopRef}
+              monitors={renderState.monitors}
+              outputPixelSize={getCaptureOutputPixelSize(
+                renderState.editor.selection,
+                renderState.monitors,
+                renderState.outputPixelScale,
+              )}
+              capturedCursor={renderState.includeCapturedCursor ? renderState.capturedCursor : null}
+              selection={renderState.editor.selection}
               annotations={renderState.editor.annotations}
               draftAnnotation={renderState.editor.draftAnnotation}
               selectionViewportRect={renderState.editor.selectionViewportRect}
@@ -468,6 +542,7 @@ export function CaptureWorkspaceView({
             />
             {renderState.toolbar.position && renderState.toolbar.isVisible && (
               <CaptureEditorToolbar
+                toolbarRef={renderState.dom.toolbarRef}
                 position={renderState.toolbar.position}
                 width={renderState.toolbar.width}
                 activeAnnotationTool={renderState.editor.activeAnnotationTool}
@@ -499,12 +574,14 @@ export function CaptureWorkspaceView({
                 onFavorite={() => completeSelection('favorite')}
               />
             )}
-            <CaptureRenderingOutputBar
-              isRenderingOutput={renderState.isRenderingOutput}
-              selectionViewportRect={renderState.editor.selectionViewportRect}
-            />
           </>
         )}
+      {renderState.editor.selectionViewportRect && (
+        <CaptureRenderingOutputBar
+          isRenderingOutput={renderState.isRenderingOutput}
+          selectionViewportRect={renderState.editor.selectionViewportRect}
+        />
+      )}
       <CaptureSelectionOverlayCanvas
         canvasRef={renderState.dom.selectionOverlay.canvasRef}
         cssSize={renderState.dom.selectionOverlay.cssSize}
@@ -550,7 +627,7 @@ function CaptureSelectionShortcutHints({
   return (
     <aside
       aria-label="选区快捷键提示"
-      className="pointer-events-none absolute bottom-5 left-5 w-[330px] overflow-hidden rounded-lg border border-white/25 bg-slate-900/[0.55] text-[11px] text-white/90 shadow-lg backdrop-blur-lg"
+      className="pointer-events-none absolute bottom-5 left-5 w-[330px] overflow-hidden rounded-lg border border-white/25 bg-[#161920]/[0.55] text-hint text-white/90 shadow-lg backdrop-blur-lg"
     >
       <HintRow keys={['W', 'A', 'S', 'D']}>
         将鼠标指针移动 1 像素
@@ -593,7 +670,7 @@ function HintRow({
         {keys.map((key, index) => (
           <kbd
             key={`${key}-${index}`}
-            className="grid min-w-5 place-items-center rounded border border-white/30 bg-white/[0.08] px-1 py-0.5 font-mono text-[10px] font-semibold"
+            className="grid min-w-5 place-items-center rounded border border-white/30 bg-white/[0.08] px-1 py-0.5 font-mono text-hint font-semibold"
           >
             {key}
           </kbd>

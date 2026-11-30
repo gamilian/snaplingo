@@ -1,6 +1,8 @@
+import { shouldRequestCaptureMagnifierPixels } from '../../application/capture-workspace/captureMagnifierState';
 import {
   useCallback,
   useEffect,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
@@ -9,27 +11,26 @@ import {
 import {
   createCaptureWorkspaceRuntime,
   type CaptureScreenshotPreferences,
-} from './captureWorkspaceRuntime';
-import type { CaptureWorkspaceRuntime } from './captureWorkspaceRuntimeTypes';
+} from '../../application/capture-workspace/runtime';
+import type { CaptureWorkspaceRuntime } from '../../application/capture-workspace/captureWorkspaceRuntimeTypes';
 import type { OcrSettings } from '../../application/settings/ports';
 import { prepareCaptureSurfaceForReveal } from './captureHostRuntime';
 import {
-  shouldRequestCaptureMagnifierPixels,
   useCaptureMagnifierPixelSource,
 } from './captureMagnifierRuntime';
 import { useCaptureSelectionOverlay } from './captureSelectionOverlayRuntime';
-import { getCaptureWorkspaceDerivedState } from './captureWorkspaceDerived';
-import { ANNOTATION_COLORS, type AnnotationColor } from './annotationStyle';
+import { getCaptureWorkspaceDerivedState } from '../../application/capture-workspace/captureWorkspaceDerived';
+import { ANNOTATION_COLORS, type AnnotationColor } from '../../application/capture-workspace/annotationStyle';
 import type {
   CaptureWorkspaceViewActions,
   CaptureWorkspaceViewRenderState,
 } from './CaptureWorkspaceView';
 import type { CaptureMode, LogicalRect } from './types';
-import { virtualPointToViewportPoint } from './virtualDesktop';
-import { useCaptureWorkspaceRuntime } from './runtimeContext';
+import { virtualPointToViewportPoint } from '../../application/capture-workspace/virtualDesktop';
+import { useCaptureWorkspacePorts } from './runtimeContext';
 
 const TOOLBAR_GAP = 14;
-const TOOLBAR_SIZE = { width: 700, height: 42 };
+const TOOLBAR_SIZE = { width: 700, height: 40 };
 
 interface CaptureWorkspaceRuntimeViewOptions {
   initialMode?: CaptureMode;
@@ -59,7 +60,7 @@ export function useCaptureWorkspaceRuntimeView({
   persistScreenshotDefaults,
   ocrPreferences,
 }: CaptureWorkspaceRuntimeViewOptions): CaptureWorkspaceRuntimeView {
-  const platformRuntime = useCaptureWorkspaceRuntime();
+  const platformPorts = useCaptureWorkspacePorts();
   const onInactiveRef = useRef(onInactive);
   const annotationColorPresetsRef = useRef(annotationColorPresets);
   const screenshotPreferencesRef = useRef(screenshotPreferences);
@@ -67,7 +68,7 @@ export function useCaptureWorkspaceRuntimeView({
   const ocrPreferencesRef = useRef(ocrPreferences);
   const hostBridgeRef = useRef<{
     reset(): void;
-    prepareSurface(): Promise<void>;
+    prepareSurface(windowPrepared: Promise<void>): Promise<void>;
     scheduleSelectionOverlayPaint(): void;
   }>({
     reset: () => undefined,
@@ -80,13 +81,16 @@ export function useCaptureWorkspaceRuntimeView({
   persistScreenshotDefaultsRef.current = persistScreenshotDefaults;
   ocrPreferencesRef.current = ocrPreferences;
 
-  const [runtimeRevision, setRuntimeRevision] = useState(0);
-  const disposedRuntimeRef = useRef<CaptureWorkspaceRuntime | null>(null);
+  const runtimeLifetimeRef = useRef<{ runtime: CaptureWorkspaceRuntime } | null>(null);
   const workflowRuntime = useMemo(
     () =>
       createCaptureWorkspaceRuntime({
-        platform: platformRuntime,
-        onInactive: () => onInactiveRef.current?.(),
+        platform: platformPorts,
+        onInactive: () => (
+          onInactiveRef.current
+            ? onInactiveRef.current()
+            : platformPorts.window.hide()
+        ),
         annotationColorPresets: () =>
           annotationColorPresetsRef.current ?? ANNOTATION_COLORS,
         screenshotPreferences: () => screenshotPreferencesRef.current,
@@ -97,17 +101,56 @@ export function useCaptureWorkspaceRuntimeView({
         host: {
           resetInteraction: () => hostBridgeRef.current.reset(),
           resetSession: () => hostBridgeRef.current.reset(),
-          prepareSurface: () => hostBridgeRef.current.prepareSurface(),
+          prepareSurface: (windowPrepared) => hostBridgeRef.current.prepareSurface(windowPrepared),
           scheduleSelectionOverlayPaint: () =>
             hostBridgeRef.current.scheduleSelectionOverlayPaint(),
         },
-        keyboard: { target: window },
+        keyboard: {
+          target: window,
+          isEditingText: (event) => {
+            const target = event.target;
+            return target instanceof HTMLElement && (
+              target.isContentEditable ||
+              target.closest('input, textarea, select') !== null
+            );
+          },
+        },
       }),
-    [platformRuntime, runtimeRevision],
+    [platformPorts],
   );
   const [runtimeRenderState, setRuntimeRenderState] = useState(
     () => workflowRuntime.renderState,
   );
+  const toolbarRef = useRef<HTMLDivElement | null>(null);
+  const [toolbarHeight, setToolbarHeight] = useState(TOOLBAR_SIZE.height);
+  const [toolbarClientBounds, setToolbarClientBounds] = useState(() => ({
+    x: 0,
+    y: 0,
+    width: document.documentElement.clientWidth,
+    height: document.documentElement.clientHeight,
+  }));
+
+  useLayoutEffect(() => {
+    const updateSize = () => {
+      const { clientWidth: width, clientHeight: height } = document.documentElement;
+      setToolbarClientBounds((previous) =>
+        previous.width === width && previous.height === height
+          ? previous
+          : { x: 0, y: 0, width, height },
+      );
+      const toolbarHeight = toolbarRef.current?.getBoundingClientRect().height;
+      if (toolbarHeight) setToolbarHeight(toolbarHeight);
+    };
+    updateSize();
+    const observer = new ResizeObserver(updateSize);
+    observer.observe(document.documentElement);
+    if (toolbarRef.current) observer.observe(toolbarRef.current);
+    window.addEventListener('resize', updateSize);
+    return () => {
+      observer.disconnect();
+      window.removeEventListener('resize', updateSize);
+    };
+  }, [runtimeRenderState.status, runtimeRenderState.isAnnotationToolbarVisible]);
 
   useEffect(() => {
     setRuntimeRenderState(workflowRuntime.renderState);
@@ -124,9 +167,10 @@ export function useCaptureWorkspaceRuntimeView({
           ? runtimeRenderState.sessionId
           : null,
         toolbarGap: TOOLBAR_GAP,
-        toolbarSize: TOOLBAR_SIZE,
+        toolbarSize: { width: TOOLBAR_SIZE.width, height: toolbarHeight },
+        toolbarClientBounds,
       }),
-    [runtimeRenderState],
+    [runtimeRenderState, toolbarClientBounds, toolbarHeight],
   );
   const draftSelectionRef = useRef<LogicalRect | null>(null);
   const hoverSelectionRef = useRef(runtimeRenderState.hoverSelection);
@@ -139,6 +183,8 @@ export function useCaptureWorkspaceRuntimeView({
   const overlay = useCaptureSelectionOverlay({
     status: runtimeRenderState.status,
     selectionBounds: derived.selectionBounds,
+    monitors: runtimeRenderState.session?.monitors ?? [],
+    outputPixelScale: runtimeRenderState.session?.output_pixel_scale,
     selection:
       runtimeRenderState.status === 'preview'
         ? runtimeRenderState.selection
@@ -161,6 +207,7 @@ export function useCaptureWorkspaceRuntimeView({
   const isMagnifierShown = isMagnifierRequested && derived.isMagnifierShown;
 
   const initialSessionRuntimeRef = useRef<CaptureWorkspaceRuntime | null>(null);
+  const desktopRef = useRef<HTMLDivElement | null>(null);
   useEffect(() => {
     if (!initialMode || initialSessionRuntimeRef.current === workflowRuntime) {
       return;
@@ -169,13 +216,22 @@ export function useCaptureWorkspaceRuntimeView({
     void workflowRuntime.actions.startSession(initialMode, initialSessionId);
   }, [initialMode, initialSessionId, workflowRuntime]);
 
+  useEffect(() => {
+    if (!runtimeRenderState.sessionId) return;
+    void workflowRuntime.actions.hydrateSnapshots().catch(() => undefined);
+  }, [runtimeRenderState.sessionId, workflowRuntime]);
+
   const prepareCaptureSurface = useCallback(
-    () =>
+    (windowPrepared: Promise<void>) =>
       prepareCaptureSurfaceForReveal({
+        windowPrepared,
+        images: runtimeRenderState.status === 'error'
+          ? []
+          : Array.from(desktopRef.current?.querySelectorAll('img') ?? []),
         frame: overlay.getCurrentFrame(),
         paintSelectionOverlayFrame: overlay.paintFrame,
       }),
-    [overlay.getCurrentFrame, overlay.paintFrame],
+    [overlay.getCurrentFrame, overlay.paintFrame, runtimeRenderState.status],
   );
   hostBridgeRef.current = {
     reset: overlay.reset,
@@ -184,15 +240,30 @@ export function useCaptureWorkspaceRuntimeView({
   };
 
   useEffect(() => {
-    if (disposedRuntimeRef.current === workflowRuntime) {
-      setRuntimeRevision((revision) => revision + 1);
-      return;
-    }
-
-    void workflowRuntime.actions.connectHost().catch(() => undefined);
+    const lifetime = { runtime: workflowRuntime };
+    runtimeLifetimeRef.current = lifetime;
+    let closed = false;
+    let disconnect: (() => void) | undefined;
+    void workflowRuntime.actions.connectHost(() =>
+      closed ? undefined : platformPorts.window.signalReady(),
+    ).then((cleanup) => {
+      if (closed) {
+        cleanup();
+        return;
+      }
+      disconnect = cleanup;
+    });
     return () => {
-      disposedRuntimeRef.current = workflowRuntime;
-      workflowRuntime.dispose();
+      closed = true;
+      disconnect?.();
+      // StrictMode immediately reconnects the same view. Only a real unmount
+      // should cancel the native session shared by those effect setups.
+      queueMicrotask(() => {
+        if (
+          runtimeLifetimeRef.current === lifetime ||
+          runtimeLifetimeRef.current?.runtime !== workflowRuntime
+        ) workflowRuntime.dispose();
+      });
     };
   }, [workflowRuntime]);
 
@@ -208,6 +279,7 @@ export function useCaptureWorkspaceRuntimeView({
   ]);
 
   const magnifierSourceImage = useCaptureMagnifierPixelSource({
+    desktopRef,
     session: runtimeRenderState.session,
     isMagnifierRequested,
     isMagnifierShown,
@@ -231,6 +303,10 @@ export function useCaptureWorkspaceRuntimeView({
       error: runtimeRenderState.error,
       viewportBounds: derived.viewportBounds,
       selectionBounds: derived.selectionBounds,
+      monitors: runtimeRenderState.session?.monitors ?? [],
+      outputPixelScale: runtimeRenderState.session?.output_pixel_scale ?? null,
+      capturedCursor: runtimeRenderState.session?.captured_cursor,
+      includeCapturedCursor: runtimeRenderState.includeCapturedCursor,
       isRenderingOutput: runtimeRenderState.isRenderingOutput,
       silentOcrHint:
         runtimeRenderState.silentOcrHint && derived.selectionBounds
@@ -245,7 +321,6 @@ export function useCaptureWorkspaceRuntimeView({
       editor: {
         selection: runtimeRenderState.selection,
         selectionViewportRect: derived.selectionViewportRect,
-        previewImageBase64: runtimeRenderState.previewImageBase64,
         annotations: derived.annotations.filter(
           (_, index) =>
             index !== runtimeRenderState.annotationMoveGesture?.annotationIndex &&
@@ -259,7 +334,7 @@ export function useCaptureWorkspaceRuntimeView({
       },
       toolbar: {
         position: derived.toolbarPosition,
-        width: TOOLBAR_SIZE.width,
+        width: derived.toolbarSize.width,
         isVisible: runtimeRenderState.isAnnotationToolbarVisible,
         textFontSize: runtimeRenderState.textFontSize,
         isTextSizingActive: derived.isTextSizingActive,
@@ -268,6 +343,8 @@ export function useCaptureWorkspaceRuntimeView({
         canRedo: derived.canRedoAnnotation,
       },
       dom: {
+        desktopRef,
+        toolbarRef,
         textDraftInputRef,
         selectionOverlay: {
           canvasRef: overlay.canvasRef,

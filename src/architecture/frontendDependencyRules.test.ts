@@ -153,7 +153,7 @@ function forbiddenPlatformImports(files: SourceFile[]) {
       if (path.startsWith('src/platform/tauri/')) return false;
       if (specifier.startsWith('@tauri-apps/')) return true;
       if (/(?:^|\/)platform(?:\/|$)/.test(specifier)) {
-        return path !== 'src/App.tsx';
+        return path !== 'src/App.tsx' && path !== 'src/CaptureApp.tsx';
       }
       return /(?:^|\/)tauri(?:\/|$)/.test(specifier);
     })
@@ -304,6 +304,49 @@ function unexpectedTauriEventUses(files: SourceFile[]) {
 }
 
 describe('frontend dependency rules', () => {
+  test('Capture workflow implementation stays in Application and uses DOM adapters', () => {
+    const files = productionSourceFiles();
+    const captureFiles = files.filter(({ path }) =>
+      path.startsWith('src/application/capture-workspace/'),
+    );
+    expect(captureFiles.some(({ path }) => path.endsWith('/runtime.ts'))).toBe(true);
+    expect(moduleImports(captureFiles).filter(({ specifier }) =>
+      specifier.includes('/views/') || specifier.includes('/components/') ||
+      specifier === 'react' || specifier.startsWith('react-dom'),
+    )).toEqual([]);
+    expect(captureFiles.filter(({ source }) =>
+      /\b(?:document|HTMLImageElement|HTMLCanvasElement|KeyboardEvent)\b/.test(source),
+    ).map(({ path }) => path)).toEqual([]);
+    expect(files.some(({ path }) =>
+      path === 'src/views/CaptureWorkspace/captureWorkspaceRuntime.ts' ||
+      path === 'src/application/capture-workspace/platformRuntime.ts',
+    )).toBe(false);
+    const runtime = captureFiles.find(({ path }) => path.endsWith('/runtime.ts'))!;
+    expect(runtime.source).toContain('platform.print.printImage(imageBase64)');
+  });
+
+  test('all Application modules keep browser mechanics behind DOM adapters', () => {
+    const forbidden = new Set(['HTMLImageElement', 'HTMLCanvasElement', 'KeyboardEvent', 'MouseEvent', 'PointerEvent', 'WheelEvent', 'document']);
+    const violations: string[] = [];
+    for (const file of productionSourceFiles().filter(({ path }) => path.startsWith('src/application/'))) {
+      const source = parseSourceFile(file);
+      function visit(node: ts.Node) {
+        if (ts.isIdentifier(node) && forbidden.has(node.text)) {
+          violations.push(`${file.path}: ${node.text}`);
+        }
+        ts.forEachChild(node, visit);
+      }
+      visit(source);
+    }
+    expect([...new Set(violations)]).toEqual([]);
+  });
+
+  test('Domain data does not import workflows or adapters', () => {
+    const violations = moduleImports(productionSourceFiles())
+      .filter(({ path, specifier }) => path.startsWith('src/domain/') && /(?:^|\/)(?:application|platform|views|stores)(?:\/|$)|^@tauri-apps\//.test(specifier));
+    expect(violations).toEqual([]);
+  });
+
   test('production Views live under canonical roots and consume Application seams only', () => {
     const productionFiles = productionSourceFiles();
     const paths = productionFiles.map(({ path }) => path);
@@ -358,23 +401,28 @@ describe('frontend dependency rules', () => {
     expect(crossViewRootImports(viewSourceFilesIncludingTests())).toEqual([]);
   });
 
-  test('App composes Platform adapters into Application runtimes', () => {
-    const appFile = productionSourceFiles().find(({ path }) => path === 'src/App.tsx');
+  test.each([
+    ['src/App.tsx', [
+      './application/result-window/platformRuntime',
+      './application/pinned-image/runtime',
+      './application/settings/runtime',
+      './views/ResultWindow',
+      './views/PinnedImageWindow',
+      './views/SettingsWindow',
+    ]],
+    ['src/CaptureApp.tsx', [
+      './application/capture-workspace/ports',
+      './application/settings/configuration',
+      './views/CaptureWorkspace',
+    ]],
+  ])('%s composes Platform adapters into Application runtimes', (entryPoint, expectedImports) => {
+    const appFile = productionSourceFiles().find(({ path }) => path === entryPoint);
     expect(appFile).toBeDefined();
 
     const imports = moduleImports([appFile!]).map(({ specifier }) => specifier);
 
     expect(imports).toEqual(
-      expect.arrayContaining([
-        './application/capture-workspace/platformRuntime',
-        './application/result-window/platformRuntime',
-        './application/pinned-image/runtime',
-        './application/settings/runtime',
-        './views/CaptureWorkspace',
-        './views/ResultWindow',
-        './views/PinnedImageWindow',
-        './views/SettingsWindow',
-      ]),
+      expect.arrayContaining(expectedImports),
     );
     expect(imports.some((specifier) => specifier.startsWith('./platform/tauri/'))).toBe(true);
     expect(imports.some((specifier) => specifier.startsWith('./tauri/'))).toBe(false);
@@ -415,7 +463,7 @@ describe('frontend dependency rules', () => {
     ).toEqual([]);
   });
 
-  test('Result Window consumes one state projection and one state adapter', () => {
+  test('Result Window projects application-owned state and scheduling', () => {
     const productionFiles = productionSourceFiles();
     const appFile = productionFiles.find(({ path }) => path === 'src/App.tsx');
     const viewFile = productionFiles.find(
@@ -424,7 +472,13 @@ describe('frontend dependency rules', () => {
 
     expect(appFile).toBeDefined();
     expect(viewFile).toBeDefined();
-    expect(appFile!.source).toContain('state: createResultWindowStatePort(');
+    expect(appFile!.source).toContain('initializeResultWindowStore(resultWindowRuntime)');
+    expect(viewFile!.source).not.toContain('autoTranslateRequestId');
+    expect(viewFile!.source).not.toContain('incrementalTranslation');
+    const storeFile = productionFiles.find(({ path }) => path === 'src/stores/resultWindowStore.ts');
+    expect(storeFile!.source).toContain('runtime.subscribe(');
+    expect(storeFile!.source).not.toContain('startTranslationSession');
+    expect(storeFile!.source).not.toContain('completeProviderTranslation');
     expect(appFile!.source).not.toContain('useResultWindowStore.getState()');
     expect(viewFile!.source).toContain('useResultWindowProjection()');
     expect(viewFile!.source).not.toContain('\n    setSourceText,');

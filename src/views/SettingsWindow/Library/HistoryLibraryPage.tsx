@@ -30,8 +30,8 @@ const filters: LibraryFilter<LibraryHistoryFilter>[] = [
 export function HistoryLibraryPage() {
   const runtime = useSettingsRuntime();
   const revision = useHistoryStore((state) => state.revision);
-  const favoriteKeys = useFavoritesStore((state) => state.keys);
-  const hydrateFavoriteKeys = useFavoritesStore((state) => state.hydrateKeys);
+  const favoriteRevision = useFavoritesStore((state) => state.revision);
+  const [favoriteKeys, setFavoriteKeys] = useState<ReadonlySet<string>>(new Set());
   const addTranslationFavorite = useFavoritesStore((state) => state.addTranslation);
   const addOcrFavorite = useFavoritesStore((state) => state.addOcr);
   const [filter, setFilter] = useState<LibraryHistoryFilter>('all');
@@ -44,13 +44,6 @@ export function HistoryLibraryPage() {
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
-    void Promise.all([
-      hydrateFavoriteKeys('translation'),
-      hydrateFavoriteKeys('ocr'),
-    ]);
-  }, [hydrateFavoriteKeys]);
-
-  useEffect(() => {
     let cancelled = false;
     setLoading(true);
     void runtime.library
@@ -58,6 +51,7 @@ export function HistoryLibraryPage() {
       .then((result) => {
         if (cancelled) return;
         setItems(result.items);
+        setFavoriteKeys(result.favoriteKeys);
         setTotal(result.total);
         setSelectedKey((current) =>
           result.items.some((item) => item.key === current)
@@ -72,7 +66,7 @@ export function HistoryLibraryPage() {
     return () => {
       cancelled = true;
     };
-  }, [filter, page, refresh, revision, runtime, search]);
+  }, [favoriteRevision, filter, page, refresh, revision, runtime, search]);
 
   const selected = useMemo(
     () => items.find((item) => item.key === selectedKey) ?? null,
@@ -117,7 +111,7 @@ export function HistoryLibraryPage() {
           <button
             type="button"
             onClick={() => void clearVisibleKind()}
-            className="text-gray-400 hover:text-red-600"
+            className="text-faint hover:text-red-600"
           >
             清空记录
           </button>
@@ -206,7 +200,7 @@ function TranslationHistoryDetail({
   onFavorite,
 }: {
   item: Extract<HistoryLibraryItem, { kind: 'translation' }>;
-  favoriteKeys: Set<string>;
+  favoriteKeys: ReadonlySet<string>;
   onCopy: (text: string) => void;
   onDelete: () => void;
   onFavorite: (input: {
@@ -241,16 +235,16 @@ function TranslationHistoryDetail({
           </SmallActionButton>
         }
       >
-        <p className="whitespace-pre-wrap text-sm leading-7 text-gray-800">
+        <p className="whitespace-pre-wrap text-sm leading-7 text-ink">
           {entry.sourceText}
         </p>
       </DetailCard>
-      <div className="mb-3 flex items-center gap-2 text-xs text-gray-500">
-        <span className="rounded-lg bg-white px-3 py-2 shadow-sm">
+      <div className="mb-3 flex items-center gap-2 text-xs text-muted">
+        <span className="rounded-lg bg-surface px-3 py-2 shadow-sm">
           {entry.sourceLang}
         </span>
         <span>→</span>
-        <span className="rounded-lg bg-white px-3 py-2 shadow-sm">
+        <span className="rounded-lg bg-surface px-3 py-2 shadow-sm">
           {entry.targetLang}
         </span>
       </div>
@@ -286,7 +280,7 @@ function TranslationHistoryDetail({
               </>
             }
           >
-            <p className="whitespace-pre-wrap text-sm leading-7 text-gray-800">
+            <p className="whitespace-pre-wrap text-sm leading-7 text-ink">
               {result.translatedText}
             </p>
           </DetailCard>
@@ -338,7 +332,7 @@ function OcrHistoryDetail({
           <img
             src={entry.thumbnailDataUrl}
             alt="OCR 原图"
-            className="max-h-64 w-full rounded-lg bg-gray-50 object-contain"
+            className="max-h-64 w-full rounded-lg bg-sunken object-contain"
           />
         </DetailCard>
       )}
@@ -356,7 +350,7 @@ function OcrHistoryDetail({
           </>
         }
       >
-        <p className="whitespace-pre-wrap text-sm leading-7 text-gray-800">
+        <p className="whitespace-pre-wrap text-sm leading-7 text-ink">
           {entry.recognizedText}
         </p>
       </DetailCard>

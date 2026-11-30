@@ -23,6 +23,7 @@ export interface MonitorSnapshotView {
   physical_bounds: PhysicalRect;
   scale_factor: number;
   image_base64: string;
+  image_url?: string;
 }
 
 export interface CapturedCursorView {
@@ -37,6 +38,7 @@ export interface CapturedCursorView {
 export interface CaptureSessionView {
   id: string;
   monitors: MonitorSnapshotView[];
+  output_pixel_scale?: number | null;
   candidates: CaptureCandidateView[];
   captured_cursor?: CapturedCursorView | null;
 }
@@ -78,6 +80,23 @@ export type ArrowKey = 'ArrowUp' | 'ArrowRight' | 'ArrowDown' | 'ArrowLeft';
 export interface OcrResult {
   text: string;
   confidence: number | null;
+  lines?: OcrLine[];
+  detected_language?: string | null;
+  provider_id?: string | null;
+}
+
+export interface OcrLine {
+  text: string;
+  confidence: number | null;
+  bounding_box: OcrBoundingBox | null;
+}
+
+export interface OcrBoundingBox {
+  /** Normalized coordinates with an origin at the image's lower-left corner. */
+  x: number;
+  y: number;
+  width: number;
+  height: number;
 }
 
 export interface RectangleAnnotationCommand {

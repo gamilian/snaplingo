@@ -251,12 +251,21 @@ impl HotkeyRuntime {
                 continue;
             }
 
-            register_hotkey_action(
+            if let Err(error) = register_hotkey_action(
                 self.registrar.as_ref(),
                 default_hotkey.category,
                 default_hotkey.action,
                 &accelerator,
-            )?;
+            ) {
+                log::warn!(
+                    "Skipping unavailable global shortcut for {}:{} ({}): {}",
+                    default_hotkey.category,
+                    default_hotkey.action,
+                    accelerator,
+                    error
+                );
+                continue;
+            }
             self.set_registration(registration_key, Some(accelerator))?;
         }
 
@@ -629,7 +638,7 @@ mod hotkey_runtime_tests {
             matches!(
                 operation,
                 Operation::Register { accelerator, .. }
-                    if accelerator == "Shift+CmdOrCtrl+KeyR"
+                    if accelerator == "F1"
             )
         }));
     }
@@ -676,6 +685,46 @@ mod hotkey_runtime_tests {
                     timing: HotkeyTriggerTiming::Released,
                 },
                 Operation::Unregister("Alt+KeyD".to_string()),
+            ]
+        );
+    }
+
+    #[test]
+    fn hotkey_runtime_updates_a_combination_to_f1_and_persists_it() {
+        let (runtime, configuration, registrar) = runtime_with_configuration();
+        runtime.register_startup_hotkeys().unwrap();
+        runtime
+            .update_hotkey(
+                SCREENSHOT_CATEGORY.to_string(),
+                SCREENSHOT_ACTION.to_string(),
+                "⇧⌘R".to_string(),
+            )
+            .unwrap();
+        registrar.clear();
+
+        let outcome = runtime
+            .update_hotkey(
+                SCREENSHOT_CATEGORY.to_string(),
+                SCREENSHOT_ACTION.to_string(),
+                "F1".to_string(),
+            )
+            .unwrap();
+
+        assert_eq!(outcome.accelerator.as_deref(), Some("F1"));
+        assert_eq!(
+            configuration.snapshot().unwrap().screenshot[SCREENSHOT_ACTION],
+            "F1"
+        );
+        assert_eq!(
+            registrar.operations(),
+            vec![
+                Operation::Register {
+                    category: SCREENSHOT_CATEGORY.to_string(),
+                    action: SCREENSHOT_ACTION.to_string(),
+                    accelerator: "F1".to_string(),
+                    timing: HotkeyTriggerTiming::Pressed,
+                },
+                Operation::Unregister("Shift+CmdOrCtrl+KeyR".to_string()),
             ]
         );
     }
@@ -820,7 +869,24 @@ mod hotkey_runtime_tests {
             category: TRANSLATION_CATEGORY.to_string(),
             action: SCREENSHOT_TRANSLATE_ACTION.to_string(),
             accelerator: "Shift+Alt+KeyS".to_string(),
-            timing: HotkeyTriggerTiming::Released,
+            timing: HotkeyTriggerTiming::Pressed,
+        }));
+    }
+
+    #[test]
+    fn startup_registration_continues_after_one_shortcut_fails() {
+        let (runtime, _configuration, registrar) = runtime_with_configuration();
+        registrar.fail_register_for("F1");
+
+        runtime.register_startup_hotkeys().unwrap();
+
+        assert!(!registrar.is_registered("F1"));
+        assert!(registrar.is_registered("F3"));
+        assert!(registrar.operations().contains(&Operation::Register {
+            category: SCREENSHOT_CATEGORY.to_string(),
+            action: crate::domain::hotkey_config::PIN_ACTION.to_string(),
+            accelerator: "F3".to_string(),
+            timing: HotkeyTriggerTiming::Pressed,
         }));
     }
 
@@ -867,7 +933,7 @@ mod hotkey_runtime_tests {
     }
 
     #[test]
-    fn hotkey_runtime_registers_release_timing_actions_via_release_path() {
+    fn hotkey_runtime_registers_screenshot_actions_on_press() {
         let (runtime, _configuration, registrar) = runtime_with_configuration();
 
         runtime.register_startup_hotkeys().unwrap();
@@ -875,8 +941,8 @@ mod hotkey_runtime_tests {
         assert!(registrar.operations().contains(&Operation::Register {
             category: SCREENSHOT_CATEGORY.to_string(),
             action: SCREENSHOT_ACTION.to_string(),
-            accelerator: "Shift+CmdOrCtrl+KeyR".to_string(),
-            timing: HotkeyTriggerTiming::Released,
+            accelerator: "F1".to_string(),
+            timing: HotkeyTriggerTiming::Pressed,
         }));
     }
 

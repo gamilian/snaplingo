@@ -267,6 +267,9 @@ function createFixture(overrides: { events?: SettingsConfigurationEventsPort } =
   };
   const providers = createProviderPort();
   const hotkeyPort = {
+    beginHotkeyRecording: vi.fn(async (_id: string) => undefined),
+    endHotkeyRecording: vi.fn(async (_id: string) => undefined),
+    subscribeRecordedHotkey: vi.fn(async (_handler: (event: { recordingId: string; hotkey: string }) => void) => () => undefined),
     getHotkeySnapshot: vi.fn(async () => hotkeys),
     getDefaultHotkeySnapshot: vi.fn(async () => hotkeys),
     updateHotkey: vi.fn(async () => ({
@@ -313,6 +316,7 @@ function createProviderPort() {
     activateTranslation: vi.fn(async () => undefined),
     deactivateTranslation: vi.fn(async () => undefined),
     reorderActiveTranslation: vi.fn(async () => undefined),
+    reorderInactiveTranslation: vi.fn(async () => undefined),
     getTranslationCredentialSchema: vi.fn(async () => []),
     getOcrCredentialSchema: vi.fn(async () => []),
     configureTranslationCredentials: vi.fn(async () => undefined),

@@ -12,35 +12,33 @@ import type {
 
 export type CaptureWorkspaceUnsubscribe = () => void;
 
-export type CaptureWorkspaceRequestHandler = () => void | Promise<void>;
+export interface CaptureWorkspacePrintPort {
+  printImage(imageBase64: string): void | Promise<void>;
+}
+
+export interface CaptureWorkspacePorts {
+  commands: CaptureWorkspaceCommandsPort;
+  clipboard: CaptureWorkspaceClipboardPort;
+  events: CaptureWorkspaceEventsPort;
+  window: CaptureWindowPort;
+  print: CaptureWorkspacePrintPort;
+}
+
 export type CaptureHotkeyHandler = (
   launch: CaptureLaunch,
 ) => void | Promise<void>;
 
 export interface CaptureWorkspaceEventsPort {
-  subscribeCaptureCancel(
-    handler: CaptureWorkspaceRequestHandler,
-  ): Promise<CaptureWorkspaceUnsubscribe>;
-  subscribeCaptureCopy(
-    handler: CaptureWorkspaceRequestHandler,
-  ): Promise<CaptureWorkspaceUnsubscribe>;
-  subscribeCaptureSave(
-    handler: CaptureWorkspaceRequestHandler,
-  ): Promise<CaptureWorkspaceUnsubscribe>;
-  subscribeCaptureUndo(
-    handler: CaptureWorkspaceRequestHandler,
-  ): Promise<CaptureWorkspaceUnsubscribe>;
-  subscribeCaptureRedo(
-    handler: CaptureWorkspaceRequestHandler,
-  ): Promise<CaptureWorkspaceUnsubscribe>;
   subscribeHotkeyTriggered(
     handler: CaptureHotkeyHandler,
   ): Promise<CaptureWorkspaceUnsubscribe>;
 }
 
 export interface CaptureWindowPort {
-  prepareForReveal(): Promise<void>;
-  reveal(): Promise<void>;
+  signalReady(): Promise<void>;
+  // A failed session load can still reveal its error without session geometry.
+  prepareForReveal(sessionId: string | null): Promise<void>;
+  reveal(sessionId: string | null): Promise<void>;
   hide(): Promise<void>;
 }
 
@@ -93,10 +91,23 @@ export interface CaptureWorkspaceCommandsPort {
   defaultCaptureSavePath(options?: CaptureSavePathOptions): Promise<string | null>;
   quickCaptureSavePath(options?: CaptureSavePathOptions): Promise<string>;
   outputCapture(input: OutputCaptureInput): Promise<void>;
+  prepareCaptureOcr(input: PrepareCaptureOcrInput): Promise<void>;
+  completeCaptureOcr(sessionId: string): Promise<void>;
   runCaptureOcr(sessionId: string, rect: LogicalRect, language?: string): Promise<OcrResult>;
   openCaptureOcrResultWindow(text: string, imageBase64?: string, confidence?: number): Promise<void>;
-  openCaptureTranslationResultWindow(text: string): Promise<void>;
+  openCaptureTranslationResultWindow(
+    text: string,
+    detectedLanguage?: string | null,
+  ): Promise<void>;
   copyTextToClipboard(text: string): Promise<void>;
+}
+
+export interface PrepareCaptureOcrInput {
+  sessionId: string;
+  rect: LogicalRect;
+  annotations: AnnotationCommand[];
+  target: 'ocr-window' | 'translation-window' | 'clipboard';
+  language?: string;
 }
 
 export interface CaptureSavePathOptions {

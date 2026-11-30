@@ -83,6 +83,9 @@ struct TauriHotkeyChangeNotifier {
 
 impl HotkeyChangeNotifier for TauriHotkeyChangeNotifier {
     fn hotkeys_changed(&self) {
+        if let Err(error) = crate::app_shell::refresh_menu_bar_shortcuts(&self.app) {
+            log::warn!("Failed to refresh menu bar shortcuts: {}", error);
+        }
         if let Err(error) = self.app.emit("hotkeys-changed", ()) {
             log::warn!("Failed to emit hotkeys-changed: {}", error);
         }
@@ -212,7 +215,13 @@ pub(crate) fn build_app_state(
         ocr_coordinator.clone(),
     ));
 
-    let capture_runtime = build_capture_runtime(app.clone(), ocr_coordinator.clone());
+    let result_window = Arc::new(ResultWindowRuntime::new(
+        Arc::new(TauriResultWindowRuntimeHost::new(app.clone())),
+        Arc::new(TauriResultWindowNotifier::new(app.clone())),
+    ));
+
+    let capture_runtime =
+        build_capture_runtime(app.clone(), ocr_coordinator.clone(), result_window.clone());
     let (screenshot_favorites, screenshot_favorite_capture) = build_screenshot_favorites(
         database.clone(),
         asset_root,
@@ -222,23 +231,32 @@ pub(crate) fn build_app_state(
         app.clone(),
     );
     let selected_text_acquirer = build_selected_text_acquirer(app.clone());
-    let result_window = Arc::new(ResultWindowRuntime::new(
-        Arc::new(TauriResultWindowRuntimeHost::new(app.clone())),
-        Arc::new(TauriResultWindowNotifier::new(app.clone())),
-    ));
 
     hydrate_provider_credentials_in_background(provider_administration.clone());
 
     let settings_application = Arc::new(crate::application::SettingsApplication::new(
         settings_configuration.clone(),
-        Arc::new(crate::infrastructure::system::start_on_boot::TauriStartOnBoot(app)),
+        Arc::new(crate::infrastructure::system::start_on_boot::TauriStartOnBoot(app.clone())),
         history.clone(),
         logs.repository.clone(),
     ));
 
     AppState {
+        updates: Arc::new(crate::application::updates::AppUpdates::new(
+            Arc::new(
+                crate::infrastructure::system::updates::SystemAppUpdateHost::new(
+                    app.clone(),
+                    Arc::new(ReqwestHttpClient::with_settings(
+                        settings_configuration.clone(),
+                    )),
+                ),
+            ),
+            app.package_info().version.to_string(),
+            std::env::consts::OS.into(),
+            crate::infrastructure::system::updates::update_architecture().into(),
+        )),
         permissions: Arc::new(crate::application::RequiredPermissions::new(Arc::new(
-            crate::infrastructure::system::required_permissions::SystemRequiredPermissions,
+            crate::infrastructure::system::required_permissions::SystemRequiredPermissions(app),
         ))),
         settings: Arc::new(SettingsRuntime {
             configuration: settings_configuration.clone(),
@@ -247,6 +265,10 @@ pub(crate) fn build_app_state(
         }),
         providers: Arc::new(ProviderRuntime {
             translation: translation_coordinator,
+            file_ocr: Arc::new(crate::application::providers::ocr::FileOcr::new(
+                Arc::new(crate::infrastructure::system::ocr::FilesystemImageReader),
+                ocr_coordinator.clone(),
+            )),
             ocr: ocr_coordinator,
             administration: provider_administration,
         }),
@@ -274,7 +296,13 @@ pub(crate) fn build_app_state(
         }),
         library_index,
         selection: Arc::new(SelectionRuntime {
-            acquirer: selected_text_acquirer,
+            translation: Arc::new(
+                crate::application::selected_text::SelectionTranslation::new(
+                    settings_configuration.clone(),
+                    selected_text_acquirer,
+                    result_window.clone(),
+                ),
+            ),
         }),
         logs,
         tts: build_tts_runtime(settings_configuration.clone()),

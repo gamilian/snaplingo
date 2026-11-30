@@ -4,7 +4,7 @@ import { act, createElement, type RefObject } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, describe, expect, expectTypeOf, it, vi } from "vitest";
 
-import { DEFAULT_ANNOTATION_STYLE } from "./annotationStyle";
+import { DEFAULT_ANNOTATION_STYLE } from "../../application/capture-workspace/annotationStyle";
 import {
   CaptureWorkspaceView,
   getCaptureShortcutKeyLabels,
@@ -30,6 +30,22 @@ afterEach(() => {
 });
 
 describe("CaptureWorkspaceView runtime seam", () => {
+  it.each(["loading", "preview"] as const)("shows selection processing feedback during %s", async (status) => {
+    const container = document.createElement("div");
+    document.body.append(container);
+    const root = createRoot(container);
+    mountedRoots.push({ container, root });
+    await act(async () => {
+      root.render(createElement(CaptureWorkspaceView, {
+        renderState: { ...createRenderState(), status, isRenderingOutput: true },
+        actions: createActions(),
+      }));
+    });
+    const progress = container.querySelector<HTMLElement>('[role="progressbar"]');
+    expect(progress?.getAttribute('aria-label')).toBe('正在处理选区');
+    expect(progress?.style.width).toBe('160px');
+  });
+
   it("uses platform-specific modifier labels in selection hints", () => {
     expect(getCaptureShortcutKeyLabels("MacIntel")).toEqual({
       primary: "⌘",
@@ -48,6 +64,10 @@ describe("CaptureWorkspaceView runtime seam", () => {
       | "error"
       | "viewportBounds"
       | "selectionBounds"
+      | "monitors"
+      | "outputPixelScale"
+      | "capturedCursor"
+      | "includeCapturedCursor"
       | "isRenderingOutput"
       | "silentOcrHint"
       | "editor"
@@ -86,7 +106,6 @@ describe("CaptureWorkspaceView runtime seam", () => {
     >().toEqualTypeOf<
       | "selection"
       | "selectionViewportRect"
-      | "previewImageBase64"
       | "annotations"
       | "draftAnnotation"
       | "textDraft"
@@ -107,7 +126,7 @@ describe("CaptureWorkspaceView runtime seam", () => {
       | "canRedo"
     >();
     expectTypeOf<keyof CaptureWorkspaceViewRenderState["dom"]>().toEqualTypeOf<
-      "textDraftInputRef" | "selectionOverlay"
+      "desktopRef" | "toolbarRef" | "textDraftInputRef" | "selectionOverlay"
     >();
     expectTypeOf<
       keyof CaptureWorkspaceViewRenderState["dom"]["selectionOverlay"]
@@ -249,7 +268,7 @@ describe("CaptureWorkspaceView runtime seam", () => {
     pointerCapture.mockClear();
     const preview = Array.from(container.querySelectorAll("div")).find(
       (element) =>
-        element.classList.contains("rounded-[8px]") &&
+        element.classList.contains("rounded-md") &&
         element.classList.contains("bg-transparent") &&
         element.style.left === "20px",
     );
@@ -344,6 +363,9 @@ describe("CaptureWorkspaceView runtime seam", () => {
     );
     expect(annotationEastHandle).not.toBeNull();
     expect(annotationEastHandle!.className).toContain("cursor-ew-resize");
+    expect(annotationEastHandle!.className).toContain("h-4");
+    expect(annotationEastHandle!.className).toContain("w-4");
+    expect(annotationEastHandle!.firstElementChild?.className).toContain("h-1.5");
     await act(async () => {
       annotationEastHandle!.dispatchEvent(
         new PointerEvent("pointerdown", {
@@ -360,11 +382,36 @@ describe("CaptureWorkspaceView runtime seam", () => {
       "e",
       expect.objectContaining({ source: "preview" }),
     );
-    const annotationEastEdge = container.querySelector<HTMLButtonElement>(
-      'button[aria-label="Resize annotation edge e"]',
-    );
-    expect(annotationEastEdge).not.toBeNull();
-    expect(annotationEastEdge!.className).toContain("cursor-ew-resize");
+    for (const handle of ["n", "e", "s", "w"] as const) {
+      const annotationEdge = container.querySelector<HTMLButtonElement>(
+        `button[aria-label="Resize annotation edge ${handle}"]`,
+      );
+      expect(annotationEdge).not.toBeNull();
+      expect(annotationEdge!.className).toContain(
+        handle === "n" || handle === "s" ? "cursor-ns-resize" : "cursor-ew-resize",
+      );
+      actions.pointerDown.mockClear();
+      actions.resizePointerDown.mockClear();
+      actions.resizeAnnotationPointerDown.mockClear();
+      pointerCapture.mockClear();
+      const event = new PointerEvent("pointerdown", {
+        bubbles: true,
+        cancelable: true,
+        clientX: 65,
+        clientY: 55,
+        pointerId: 13,
+        button: 0,
+      });
+      await act(async () => annotationEdge!.dispatchEvent(event));
+      expect(actions.resizeAnnotationPointerDown).toHaveBeenCalledExactlyOnceWith(
+        handle,
+        expect.objectContaining({ source: "preview" }),
+      );
+      expect(pointerCapture).toHaveBeenCalledExactlyOnceWith(13);
+      expect(event.defaultPrevented).toBe(true);
+      expect(actions.pointerDown).not.toHaveBeenCalled();
+      expect(actions.resizePointerDown).not.toHaveBeenCalled();
+    }
 
     const undoButton = container.querySelector<HTMLButtonElement>(
       'button[aria-label="Undo annotation"]',
@@ -727,7 +774,7 @@ describe("CaptureWorkspaceView runtime seam", () => {
     });
 
     const hints = container.querySelector('[aria-label="选区快捷键提示"]');
-    expect(hints?.className).toContain("bg-slate-900/[0.55]");
+    expect(hints?.className).toContain("bg-[#161920]/[0.55]");
     expect(hints?.textContent).toContain("WASD将鼠标指针移动 1 像素");
     expect(hints?.textContent).toContain("当前：界面元素");
     expect(hints?.textContent).toContain("设置截屏区域为当前屏幕");
@@ -759,12 +806,13 @@ function createRenderState(): CaptureWorkspaceViewRenderState {
     error: null,
     viewportBounds: { x: 0, y: 0, width: 800, height: 600 },
     selectionBounds: { x: 100, y: 200, width: 800, height: 600 },
+    monitors: [],
+    outputPixelScale: null,
     isRenderingOutput: false,
     silentOcrHint: null,
     editor: {
       selection,
       selectionViewportRect: { x: 20, y: 30, width: 160, height: 90 },
-      previewImageBase64: "preview-image",
       annotations: [],
       draftAnnotation: null,
       textDraft: null,
@@ -783,6 +831,7 @@ function createRenderState(): CaptureWorkspaceViewRenderState {
       canRedo: true,
     },
     dom: {
+      desktopRef: { current: null },
       textDraftInputRef,
       selectionOverlay: {
         canvasRef,

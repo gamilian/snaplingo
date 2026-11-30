@@ -16,10 +16,11 @@ export function TranslationProvidersPage() {
   const removeProvider = useProviderStore((state) => state.removeTranslationProvider);
   const testCustomProvider = useProviderStore((state) => state.testCustomTranslationProvider);
   const reorderProviders = useProviderStore((state) => state.reorderTranslationProviders);
+  const reorderInactiveProviders = useProviderStore((state) => state.reorderInactiveTranslationProviders);
 
   const [configuringProvider, setConfiguringProvider] = useState<string | null>(null);
   const [addingCustomProvider, setAddingCustomProvider] = useState(false);
-  const [draggedId, setDraggedId] = useState<string | null>(null);
+  const [drag, setDrag] = useState<{ id: string; pointerId: number } | null>(null);
   const [dragOverId, setDragOverId] = useState<string | null>(null);
 
   // 加载 providers
@@ -82,41 +83,58 @@ export function TranslationProvidersPage() {
   };
 
   // 拖拽处理
-  const handleDragStart = (e: React.DragEvent, id: string) => {
-    e.dataTransfer.effectAllowed = 'move';
-    e.dataTransfer.setData('text/plain', id);
-    setDraggedId(id);
-  };
-
-  const handleDragOver = (e: React.DragEvent, id: string) => {
+  const handleDragStart = (e: React.PointerEvent, id: string) => {
+    if (e.button !== 0) return;
     e.preventDefault();
-    e.dataTransfer.dropEffect = 'move';
-    if (draggedId && draggedId !== id) {
-      setDragOverId(id);
-    }
+    e.currentTarget.setPointerCapture(e.pointerId);
+    setDrag({ id, pointerId: e.pointerId });
   };
 
-  const handleDragLeave = () => {
+  const providerAtPointer = (e: React.PointerEvent) => {
+    const row = document.elementFromPoint(e.clientX, e.clientY)
+      ?.closest<HTMLElement>('[data-translation-provider-id]');
+    const id = row?.dataset.translationProviderId;
+    return id && providers.some((provider) => provider.id === id) ? id : null;
+  };
+
+  const canDropOn = (sourceId: string, targetId: string) =>
+    activeProviders.includes(sourceId) === activeProviders.includes(targetId);
+
+  const handleDragOver = (e: React.PointerEvent) => {
+    if (!drag || drag.pointerId !== e.pointerId) return;
+    const id = providerAtPointer(e);
+    setDragOverId(
+      id && id !== drag.id && canDropOn(drag.id, id) ? id : null,
+    );
+  };
+
+  const handleDragEnd = (e: React.PointerEvent) => {
+    if (drag?.pointerId !== e.pointerId) return;
+    setDrag(null);
     setDragOverId(null);
   };
 
-  const handleDrop = async (e: React.DragEvent, targetId: string) => {
-    e.preventDefault();
-    setDragOverId(null);
+  const handleDrop = async (e: React.PointerEvent) => {
+    if (!drag || drag.pointerId !== e.pointerId) return;
+    const draggedId = drag.id;
+    const targetId = providerAtPointer(e);
+    handleDragEnd(e);
 
-    if (!draggedId || draggedId === targetId) {
-      setDraggedId(null);
-      return;
-    }
-
-    // 只允许重排 active providers
-    if (!activeProviders.includes(draggedId) || !activeProviders.includes(targetId)) {
-      setDraggedId(null);
+    if (
+      !targetId ||
+      draggedId === targetId ||
+      !canDropOn(draggedId, targetId)
+    ) {
       return;
     }
 
     // 计算新顺序
-    const newOrder = [...activeProviders];
+    const isActive = activeProviders.includes(draggedId);
+    const newOrder = isActive
+      ? [...activeProviders]
+      : providers
+          .filter((provider) => !activeProviders.includes(provider.id))
+          .map((provider) => provider.id);
     const draggedIndex = newOrder.indexOf(draggedId);
     const targetIndex = newOrder.indexOf(targetId);
 
@@ -124,17 +142,14 @@ export function TranslationProvidersPage() {
     newOrder.splice(targetIndex, 0, draggedId);
 
     try {
-      await reorderProviders(newOrder);
+      if (isActive) {
+        await reorderProviders(newOrder);
+      } else {
+        await reorderInactiveProviders(newOrder);
+      }
     } catch (error) {
       alert(`重新排序失败: ${error}`);
     }
-
-    setDraggedId(null);
-  };
-
-  const handleDragEnd = () => {
-    setDraggedId(null);
-    setDragOverId(null);
   };
 
   const currentProvider = providers.find((p) => p.id === configuringProvider);
@@ -175,32 +190,23 @@ export function TranslationProvidersPage() {
     .map((id) => providers.find((p) => p.id === id))
     .filter((p): p is NonNullable<typeof p> => p !== undefined);
 
-  const inactiveProvidersList = providers.filter(
-    (p) => !activeProviders.includes(p.id)
-  );
+  const inactiveProvidersList = providers.filter((p) => !activeProviders.includes(p.id));
   const orderedProviders = [...activeProvidersList, ...inactiveProvidersList];
 
   return (
     <div className="max-w-5xl">
-      <div className="-mx-[22px] divide-y divide-gray-100 overflow-hidden rounded-[11px] border border-gray-200 bg-white shadow-sm">
+      <div className="-mx-[22px] divide-y divide-line overflow-hidden rounded-lg border border-line bg-surface shadow-sm">
         {orderedProviders.map((provider) => {
           const isActive = activeProviders.includes(provider.id);
 
           return (
             <div
               key={provider.id}
-              draggable={isActive}
-              onDragStart={isActive ? (e) => handleDragStart(e, provider.id) : undefined}
-              onDragOver={isActive ? (e) => handleDragOver(e, provider.id) : undefined}
-              onDragLeave={isActive ? handleDragLeave : undefined}
-              onDrop={isActive ? (e) => handleDrop(e, provider.id) : undefined}
-              onDragEnd={isActive ? handleDragEnd : undefined}
+              data-translation-provider-id={provider.id}
               className={`group relative transition-all ${
-                isActive ? 'cursor-grab active:cursor-grabbing' : ''
+                drag?.id === provider.id ? 'opacity-50' : ''
               } ${
-                draggedId === provider.id ? 'opacity-50' : ''
-              } ${
-                dragOverId === provider.id ? 'ring-2 ring-inset ring-primary-300' : ''
+                dragOverId === provider.id ? 'ring-2 ring-inset ring-accent-line' : ''
               }`}
             >
               <ProviderCard
@@ -211,20 +217,26 @@ export function TranslationProvidersPage() {
                 onTest={!provider.isBuiltin ? () => handleTest(provider.id) : undefined}
                 onRemove={() => handleRemove(provider.id)}
                 highlighted={isActive}
-                leadingSlot={isActive ? (
-                  <span
+                leadingSlot={
+                  <button
+                    type="button"
                     aria-label="拖动排序"
                     title="拖动排序"
-                    className="grid grid-cols-2 gap-0.5 opacity-0 transition-opacity group-hover:opacity-100 group-focus-within:opacity-100"
+                    onPointerDown={(e) => handleDragStart(e, provider.id)}
+                    onPointerMove={handleDragOver}
+                    onPointerUp={handleDrop}
+                    onPointerCancel={handleDragEnd}
+                    onLostPointerCapture={handleDragEnd}
+                    className="grid h-8 w-5 touch-none select-none cursor-grab grid-cols-2 content-center justify-items-center gap-0.5 opacity-0 transition-opacity active:cursor-grabbing group-hover:opacity-100 group-focus-within:opacity-100"
                   >
                     {Array.from({ length: 6 }).map((_, index) => (
                       <span
                         key={index}
-                        className="h-1 w-1 rounded-full bg-gray-400"
+                        className="h-1 w-1 rounded-full bg-faint"
                       />
                     ))}
-                  </span>
-                ) : undefined}
+                  </button>
+                }
               />
             </div>
           );
@@ -236,7 +248,7 @@ export function TranslationProvidersPage() {
         title="添加自定义服务"
         aria-label="添加自定义服务"
         onClick={handleAddCustom}
-        className="mt-3 inline-flex h-9 items-center gap-2 rounded-lg border border-gray-200 bg-white px-3.5 text-xs font-semibold text-gray-600 transition-colors hover:border-primary-200 hover:text-primary-600 focus:outline-none focus:ring-2 focus:ring-primary-100"
+        className="mt-3 inline-flex h-9 items-center gap-2 rounded-lg border border-line bg-surface px-3.5 text-xs font-semibold text-muted transition-colors hover:border-accent-line hover:text-accent-text focus:outline-none focus:ring-2 focus:ring-accent-line"
       >
         <PlusIcon />
         <span>添加自定义服务</span>

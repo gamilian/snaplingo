@@ -1,4 +1,5 @@
 import type { SettingsNavigationRequest } from './navigation';
+import type { InterfaceTheme } from './theme';
 
 export interface SettingsWindowPort {
   openSettings(): Promise<void>;
@@ -39,6 +40,7 @@ export interface SettingsTtsPort {
 export interface GeneralSettings {
   language: string;
   theme: string;
+  interfaceTheme?: InterfaceTheme;
   startOnBoot: boolean;
   proxyMode?: 'system' | 'none' | 'manual';
   proxyUrl?: string;
@@ -161,6 +163,7 @@ export interface ProviderInfo {
   requiresApiKey: boolean;
   isActive: boolean;
   isBuiltin: boolean;
+  isLocal?: boolean;
   protocol: string | null;
   endpoint: string | null;
   model: string | null;
@@ -175,6 +178,7 @@ export interface OcrProviderInfo {
   isConfigured: boolean;
   requiresApiKey: boolean;
   isActive: boolean;
+  isLocal?: boolean;
 }
 
 export interface AddCustomTranslationProviderRequest {
@@ -230,6 +234,7 @@ export interface SettingsProvidersPort {
   activateTranslation(providerId: string): Promise<void>;
   deactivateTranslation(providerId: string): Promise<void>;
   reorderActiveTranslation(providerIds: string[]): Promise<void>;
+  reorderInactiveTranslation(providerIds: string[]): Promise<void>;
   getTranslationCredentialSchema(
     providerId: string,
   ): Promise<CredentialField[]>;
@@ -286,6 +291,11 @@ export interface HotkeyUpdateOutcome {
 }
 
 export interface SettingsHotkeysPort {
+  beginHotkeyRecording(recordingId: string): Promise<void>;
+  endHotkeyRecording(recordingId: string): Promise<void>;
+  subscribeRecordedHotkey(
+    handler: (event: { recordingId: string; hotkey: string }) => void,
+  ): Promise<() => void>;
   getHotkeySnapshot(): Promise<HotkeySnapshot>;
   getDefaultHotkeySnapshot(): Promise<HotkeySnapshot>;
   updateHotkey(input: HotkeyUpdateInput): Promise<HotkeyUpdateOutcome>;
@@ -335,6 +345,7 @@ export type HistoryEntry =
 export type HistoryKind = 'translation' | 'ocr';
 
 export interface HistoryQuery {
+  ids?: number[];
   search: string;
   tag?: string;
   limit: number;
@@ -347,6 +358,7 @@ export interface HistoryPage<T> {
 }
 
 export interface ScreenshotFavoriteQuery {
+  ids?: number[];
   search: string;
   limit: number;
   offset: number;
@@ -373,7 +385,6 @@ export type LibraryIndexKind = 'translation' | 'ocr' | 'screenshot';
 export interface LibraryIndexItem {
   id: number;
   kind: LibraryIndexKind;
-  sourceOffset: number;
 }
 
 export interface LibraryIndexQuery {
@@ -461,6 +472,7 @@ export interface OcrFavoriteItem {
 export type FavoriteItem = TranslationFavoriteItem | OcrFavoriteItem;
 
 export interface FavoriteQuery {
+  ids?: number[];
   kind?: FavoriteKind;
   search?: string;
   tag?: string;
@@ -477,6 +489,7 @@ export interface SettingsFavoritesPort {
   addTranslationFavorite(input: TranslationFavoriteInput): Promise<number>;
   addOcrFavorite(input: OcrFavoriteInput): Promise<number>;
   queryFavorites(query: FavoriteQuery): Promise<FavoritePage>;
+  queryFavoriteKeys(keys: string[]): Promise<string[]>;
   updateFavoriteMetadata(
     id: number,
     note: string | null,

@@ -11,6 +11,8 @@ import { afterEach, describe, expect, it } from 'vitest';
 
 import {
   assertUnifiedReleaseVersion,
+  assertMatchingReleaseTag,
+  releaseAssetName,
   releaseArtifactContract,
   verifyReleaseArtifacts,
 } from './release-verification.mjs';
@@ -53,9 +55,45 @@ describe('release version contract', () => {
       }),
     ).toThrow(/Release versions must match/);
   });
+
+  it('requires a tag to match the unified release version', () => {
+    expect(() => assertMatchingReleaseTag('0.2.0', {
+      GITHUB_REF_TYPE: 'tag',
+      GITHUB_REF_NAME: 'v0.2.0',
+    })).not.toThrow();
+    expect(() => assertMatchingReleaseTag('0.2.0', {
+      GITHUB_REF_TYPE: 'tag',
+      GITHUB_REF_NAME: 'v0.2.1',
+    })).toThrow(/must match version v0.2.0/);
+    expect(() => assertMatchingReleaseTag('0.2.0', {
+      GITHUB_REF_TYPE: 'branch',
+      GITHUB_REF_NAME: 'master',
+    })).not.toThrow();
+  });
 });
 
 describe('release artifact contract', () => {
+  it('uses consistent, release-friendly names for distributed assets', () => {
+    expect(releaseAssetName({
+      projectName: 'snaplingo',
+      version: '0.2.0',
+      target: 'macos-aarch64',
+      kind: 'macOS disk image',
+    })).toBe('snaplingo-v0.2.0-macos-aarch64.dmg');
+    expect(releaseAssetName({
+      projectName: 'snaplingo',
+      version: '0.2.0',
+      target: 'windows-x86_64-offline',
+      kind: 'Windows NSIS installer',
+    })).toBe('snaplingo-v0.2.0-windows-x86_64-offline-setup.exe');
+    expect(releaseAssetName({
+      projectName: 'snaplingo',
+      version: '0.2.0',
+      target: 'windows-x86_64',
+      kind: 'Windows MSI installer',
+    })).toBe('snaplingo-v0.2.0-windows-x86_64.msi');
+  });
+
   it('verifies macOS application and disk image output', () => {
     const bundleDirectory = temporaryBundleDirectory();
     writeArtifact(
@@ -142,6 +180,15 @@ describe('release artifact contract', () => {
         version: '0.2.0',
       }),
     ).toThrow(/Windows MSI installer was not found/);
+  });
+
+  it('does not mistake version 10.2.0 for 0.2.0', () => {
+    const bundleDirectory = temporaryBundleDirectory();
+    writeArtifact(join(bundleDirectory, 'msi', 'SnapLingo_10.2.0_x64_en-US.msi'));
+    writeArtifact(join(bundleDirectory, 'nsis', 'SnapLingo_10.2.0_x64-setup.exe'));
+    expect(() => verifyReleaseArtifacts({
+      platform: 'win32', bundleDirectory, productName: 'SnapLingo', version: '0.2.0',
+    })).toThrow(/Windows MSI installer was not found/);
   });
 
   it('rejects unsupported release platforms', () => {

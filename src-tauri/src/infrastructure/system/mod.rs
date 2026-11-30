@@ -1,6 +1,7 @@
 pub mod capture_cursor;
 pub(crate) mod capture_output;
 pub mod capture_window;
+pub(crate) mod clipboard_text;
 pub mod ocr;
 pub mod paths;
 pub mod pinned_window;
@@ -12,6 +13,7 @@ pub mod selection;
 pub mod shortcut;
 pub mod start_on_boot;
 pub mod tts;
+pub mod updates;
 
 pub use paths::{get_app_data_dir, get_database_path};
 pub(crate) use shortcut::TauriHotkeyRegistrar;

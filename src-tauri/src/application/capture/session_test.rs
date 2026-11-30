@@ -10,8 +10,8 @@ mod tests {
         output_capture_selection, recognize_capture_selection_text, render_capture_png_base64,
     };
     use crate::application::capture::{
-        CaptureImageComposer, CaptureOutput, CaptureSessionOutput, CaptureSessionRuntime,
-        CaptureSessionSource, CaptureSessions,
+        CaptureCoordinatePolicy, CaptureImageComposer, CaptureOutput, CaptureSessionOutput,
+        CaptureSessionRuntime, CaptureSessionSource, CaptureSessions,
     };
     use crate::application::providers::common::Provider;
     use crate::application::providers::ocr::{OcrCoordinator, OcrProvider};
@@ -24,7 +24,11 @@ mod tests {
     use crate::infrastructure::storage::SqliteConfigStore;
 
     struct MockCaptureSessionSource {
+        selection_monitor_id: Arc<Mutex<Option<String>>>,
+        coordinate_policy: CaptureCoordinatePolicy,
+        observed_coordinates: Arc<Mutex<Vec<Vec<MonitorSnapshot>>>>,
         snapshots: Vec<MonitorSnapshot>,
+        snapshots_after_first_capture: Option<Vec<MonitorSnapshot>>,
         monitor_layouts: Vec<MonitorLayout>,
         window_candidates: Vec<WindowCandidate>,
         captured_cursor: Option<CapturedCursor>,
@@ -67,15 +71,33 @@ mod tests {
             Ok(OcrResult {
                 text: "recorded".to_string(),
                 confidence: Some(1.0),
+                lines: Vec::new(),
+                detected_language: None,
+                provider_id: None,
             })
         }
     }
 
     #[async_trait::async_trait]
     impl CaptureSessionSource for MockCaptureSessionSource {
+        fn selection_monitor_id(&self) -> Result<Option<String>, AppError> {
+            Ok(self.selection_monitor_id.lock().unwrap().clone())
+        }
+
+        fn coordinate_policy(&self) -> CaptureCoordinatePolicy {
+            self.coordinate_policy
+        }
         async fn capture_monitor_snapshots(&self) -> Result<Vec<MonitorSnapshot>, AppError> {
-            *self.capture_monitor_snapshots_calls.lock().unwrap() += 1;
-            Ok(self.snapshots.clone())
+            let mut calls = self.capture_monitor_snapshots_calls.lock().unwrap();
+            *calls += 1;
+            Ok(if *calls > 1 {
+                self.snapshots_after_first_capture
+                    .as_ref()
+                    .unwrap_or(&self.snapshots)
+            } else {
+                &self.snapshots
+            }
+            .clone())
         }
 
         async fn capture_monitor_snapshot(
@@ -115,14 +137,23 @@ mod tests {
         async fn capture_control_candidate(
             &self,
             _point: &LogicalPoint,
+            monitors: &[MonitorSnapshot],
         ) -> Result<Option<ControlCandidate>, AppError> {
+            self.observed_coordinates
+                .lock()
+                .unwrap()
+                .push(monitors.to_vec());
             Ok(self.control_candidate.clone())
         }
 
         fn current_cursor_position(
             &self,
-            _monitors: &[MonitorSnapshot],
+            monitors: &[MonitorSnapshot],
         ) -> Result<Option<LogicalPoint>, AppError> {
+            self.observed_coordinates
+                .lock()
+                .unwrap()
+                .push(monitors.to_vec());
             Ok(self.current_cursor_position.clone())
         }
 
@@ -155,8 +186,12 @@ mod tests {
             png_data: vec![1, 2, 3],
         }];
         MockCaptureSessionSource {
+            selection_monitor_id: Arc::new(Mutex::new(None)),
+            coordinate_policy: CaptureCoordinatePolicy::NativeLogical,
+            observed_coordinates: Arc::new(Mutex::new(Vec::new())),
             monitor_layouts: snapshots.iter().map(monitor_layout_from_snapshot).collect(),
             snapshots,
+            snapshots_after_first_capture: None,
             window_candidates: Vec::new(),
             captured_cursor: None,
             current_cursor_position: None,
@@ -207,8 +242,12 @@ mod tests {
             },
         ];
         MockCaptureSessionSource {
+            selection_monitor_id: Arc::new(Mutex::new(None)),
+            coordinate_policy: CaptureCoordinatePolicy::NativeLogical,
+            observed_coordinates: Arc::new(Mutex::new(Vec::new())),
             monitor_layouts: snapshots.iter().map(monitor_layout_from_snapshot).collect(),
             snapshots,
+            snapshots_after_first_capture: None,
             window_candidates: Vec::new(),
             captured_cursor: None,
             current_cursor_position: None,
@@ -219,6 +258,76 @@ mod tests {
             captured_regions: Arc::new(Mutex::new(Vec::new())),
             region_png_data: vec![1, 2, 3],
         }
+    }
+
+    #[tokio::test]
+    async fn selection_window_and_frozen_view_stay_on_the_trigger_monitor() {
+        for monitor_id in ["primary", "left"] {
+            let backend = make_multi_monitor_backend();
+            let expected = backend
+                .snapshots
+                .iter()
+                .find(|s| s.id == monitor_id)
+                .unwrap()
+                .clone();
+            let selection_monitor = backend.selection_monitor_id.clone();
+            *selection_monitor.lock().unwrap() = Some(monitor_id.to_string());
+            let sessions = CaptureSessions::new(Arc::new(backend));
+            let view = sessions
+                .create_session_without_monitor_images()
+                .await
+                .unwrap();
+
+            // Moving the mouse after the trigger must not retarget the window or hydration.
+            *selection_monitor.lock().unwrap() = Some(
+                if monitor_id == "primary" {
+                    "left"
+                } else {
+                    "primary"
+                }
+                .to_string(),
+            );
+            assert_eq!(
+                sessions.window_geometry(&view.id).unwrap().bounds,
+                expected.logical_bounds
+            );
+            assert_eq!(view.monitors.len(), 1);
+            assert_eq!(view.monitors[0].id, monitor_id);
+            let hydrated = sessions.hydrate_session_snapshots(&view.id).await.unwrap();
+            assert_eq!(hydrated.monitors.len(), 1);
+            assert_eq!(hydrated.monitors[0].logical_bounds, expected.logical_bounds);
+            assert_eq!(
+                hydrated.monitors[0].image_base64,
+                base64::engine::general_purpose::STANDARD.encode(&expected.png_data)
+            );
+            assert_eq!(
+                sessions
+                    .get_session(&view.id)
+                    .unwrap()
+                    .layout_snapshots
+                    .len(),
+                2
+            );
+            assert_eq!(
+                sessions.window_geometry(&view.id).unwrap().bounds,
+                expected.logical_bounds
+            );
+        }
+    }
+
+    #[tokio::test]
+    async fn layout_session_keeps_the_trigger_monitor_when_pixels_are_hydrated() {
+        let backend = make_multi_monitor_backend();
+        *backend.selection_monitor_id.lock().unwrap() = Some("left".to_string());
+        let expected = backend.snapshots[1].logical_bounds.clone();
+        let sessions = CaptureSessions::new(Arc::new(backend));
+        let view = sessions.create_layout_session().await.unwrap();
+        assert_eq!(view.monitors.len(), 1);
+        assert_eq!(view.monitors[0].id, "left");
+        assert_eq!(sessions.window_geometry(&view.id).unwrap().bounds, expected);
+        let hydrated = sessions.hydrate_session_snapshots(&view.id).await.unwrap();
+        assert_eq!(hydrated.monitors.len(), 1);
+        assert_eq!(hydrated.monitors[0].logical_bounds, expected);
     }
 
     fn make_backend_with_window_candidate() -> MockCaptureSessionSource {
@@ -415,7 +524,6 @@ mod tests {
     async fn hydrate_monitor_snapshot_returns_only_the_requested_monitor_view() {
         let backend = make_backend();
         let snapshot_calls = backend.capture_monitor_snapshots_calls.clone();
-        let monitor_snapshot_calls = backend.capture_monitor_snapshot_calls.clone();
         let sessions = CaptureSessions::new(Arc::new(backend));
         let view = sessions.create_layout_session().await.unwrap();
 
@@ -424,11 +532,7 @@ mod tests {
             .await
             .unwrap();
 
-        assert_eq!(*snapshot_calls.lock().unwrap(), 0);
-        assert_eq!(
-            monitor_snapshot_calls.lock().unwrap().as_slice(),
-            &["primary".to_string()]
-        );
+        assert_eq!(*snapshot_calls.lock().unwrap(), 1);
         assert_eq!(monitor.id, "primary");
         assert_eq!(monitor.image_base64, "AQID");
     }
@@ -508,10 +612,10 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn freeze_session_selection_captures_only_selected_region() {
-        let mut backend = make_backend_with_renderable_png();
-        backend.region_png_data = make_solid_png(2, 3, [40, 50, 60, 255]);
+    async fn freeze_session_selection_hydrates_the_full_session_snapshot() {
+        let backend = make_backend_with_renderable_png();
         let captured_regions = backend.captured_regions.clone();
+        let snapshot_calls = backend.capture_monitor_snapshots_calls.clone();
         let sessions = CaptureSessions::new(Arc::new(backend));
         let view = sessions.create_layout_session().await.unwrap();
 
@@ -528,18 +632,14 @@ mod tests {
             .await
             .unwrap();
 
-        let regions = captured_regions.lock().unwrap();
-        assert_eq!(regions.len(), 1);
-        assert_eq!(regions[0].x, 1);
-        assert_eq!(regions[0].y, 1);
-        assert_eq!(regions[0].width, 2);
-        assert_eq!(regions[0].height, 3);
+        assert!(captured_regions.lock().unwrap().is_empty());
+        assert_eq!(*snapshot_calls.lock().unwrap(), 1);
         assert_eq!(
             frozen_view.monitors[0].image_base64,
             base64::engine::general_purpose::STANDARD.encode(make_solid_png(
-                2,
-                3,
-                [40, 50, 60, 255]
+                4,
+                4,
+                [10, 20, 30, 255]
             ))
         );
         assert!(!sessions
@@ -842,6 +942,36 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn freezing_a_cross_monitor_selection_hydrates_all_monitors_once() {
+        let backend = make_multi_monitor_backend();
+        let snapshot_calls = backend.capture_monitor_snapshots_calls.clone();
+        let captured_regions = backend.captured_regions.clone();
+        let sessions = CaptureSessions::new(Arc::new(backend));
+        let view = sessions.create_layout_session().await.unwrap();
+
+        let frozen = sessions
+            .freeze_session_selection(
+                &view.id,
+                &LogicalRect {
+                    x: -20.0,
+                    y: 10.0,
+                    width: 40.0,
+                    height: 20.0,
+                },
+            )
+            .await
+            .unwrap();
+
+        assert_eq!(*snapshot_calls.lock().unwrap(), 1);
+        assert!(captured_regions.lock().unwrap().is_empty());
+        assert_eq!(frozen.monitors.len(), 2);
+        assert!(frozen
+            .monitors
+            .iter()
+            .all(|monitor| !monitor.image_base64.is_empty()));
+    }
+
+    #[tokio::test]
     async fn recognize_selection_text_expands_tight_selection_png_for_ocr() {
         let observed_request = Arc::new(Mutex::new(None));
         let ocr = OcrCoordinator::new(Arc::new(SqliteConfigStore::new_temp()));
@@ -967,6 +1097,203 @@ mod tests {
         assert!(decoded.pixels().all(|pixel| pixel.0 == [10, 20, 30, 255]));
 
         let _ = std::fs::remove_file(path);
+    }
+
+    #[tokio::test]
+    async fn frozen_coordinates_survive_live_layout_changes_for_window_cursor_controls_and_pixels()
+    {
+        let mut backend = make_backend_with_renderable_png();
+        backend.coordinate_policy = CaptureCoordinatePolicy::PrimaryMonitorScale;
+        backend.snapshots[0].scale_factor = 2.0;
+        let mut secondary = backend.snapshots[0].clone();
+        secondary.id = "negative".into();
+        secondary.physical_bounds.x = -4;
+        secondary.physical_bounds.y = -4;
+        secondary.scale_factor = 1.25;
+        secondary.png_data = make_solid_png(4, 4, [90, 80, 70, 255]);
+        backend.snapshots.push(secondary);
+        backend.monitor_layouts = backend
+            .snapshots
+            .iter()
+            .map(monitor_layout_from_snapshot)
+            .collect();
+        let mut changed = backend.snapshots.clone();
+        changed[0].scale_factor = 1.0;
+        changed[0].physical_bounds.x = 20;
+        changed[0].png_data = make_solid_png(4, 4, [0, 0, 0, 255]);
+        backend.snapshots_after_first_capture = Some(changed);
+        let observed = backend.observed_coordinates.clone();
+        let calls = backend.capture_monitor_snapshots_calls.clone();
+        let sessions = CaptureSessions::new(Arc::new(backend));
+        let frozen = sessions
+            .create_session_without_monitor_images()
+            .await
+            .unwrap();
+        assert_eq!(frozen.output_pixel_scale, Some(2.0));
+        let original_geometry = sessions.window_geometry(&frozen.id).unwrap();
+        let layout = sessions.create_layout_session().await.unwrap();
+        assert_eq!(
+            sessions.window_geometry(&layout.id).unwrap(),
+            original_geometry
+        );
+        let changed = sessions.create_session().await.unwrap();
+        assert_eq!(
+            sessions.window_geometry(&changed.id).unwrap().desktop_scale,
+            Some(1.0)
+        );
+        assert_eq!(
+            sessions.window_geometry(&frozen.id).unwrap(),
+            original_geometry
+        );
+        assert_eq!(original_geometry.desktop_scale, Some(2.0));
+        assert_eq!(
+            original_geometry.bounds,
+            LogicalRect {
+                x: -2.0,
+                y: -2.0,
+                width: 4.0,
+                height: 4.0
+            }
+        );
+
+        sessions.current_cursor_position(&frozen.id).unwrap();
+        sessions
+            .control_candidate_at(&frozen.id, &LogicalPoint { x: -1.5, y: -1.5 })
+            .await
+            .unwrap();
+        let coordinates = observed.lock().unwrap();
+        assert_eq!(coordinates.len(), 2);
+        for monitors in coordinates.iter() {
+            assert!(monitors.iter().all(|monitor| monitor.scale_factor == 2.0));
+            assert_eq!(monitors[0].physical_bounds.x, 0);
+            assert_eq!(monitors[1].logical_bounds.x, -2.0);
+        }
+        drop(coordinates);
+
+        let selection = LogicalRect {
+            x: -1.5,
+            y: -1.5,
+            width: 1.0,
+            height: 1.0,
+        };
+        let physical = sessions
+            .logical_rect_to_physical(&frozen.id, &selection)
+            .unwrap();
+        assert_eq!(
+            (physical.x, physical.y, physical.width, physical.height),
+            (-3, -3, 2, 2)
+        );
+        let encoded = render_capture_png_base64(
+            &sessions,
+            &CaptureImageComposer::new(),
+            &frozen.id,
+            &selection,
+            &[],
+            false,
+        )
+        .unwrap();
+        let png = base64::engine::general_purpose::STANDARD
+            .decode(encoded)
+            .unwrap();
+        let image = image::load_from_memory(&png).unwrap().to_rgba8();
+        assert_eq!(image.dimensions(), (2, 2));
+        assert!(image.pixels().all(|pixel| pixel.0 == [90, 80, 70, 255]));
+        assert_eq!(*calls.lock().unwrap(), 2);
+    }
+
+    #[tokio::test]
+    async fn frozen_preview_and_output_keep_visible_pixels_when_desktop_changes() {
+        let mut backend = make_backend_with_renderable_png();
+        let mut underlying = backend.snapshots.clone();
+        underlying[0].png_data = make_solid_png(4, 4, [200, 100, 0, 255]);
+        backend.region_png_data = underlying[0].png_data.clone();
+        backend.snapshots_after_first_capture = Some(underlying);
+        let snapshot_calls = backend.capture_monitor_snapshots_calls.clone();
+        let sessions = CaptureSessions::new(Arc::new(backend));
+        let view = sessions
+            .create_session_without_monitor_images()
+            .await
+            .unwrap();
+        let hydrated = sessions.hydrate_session_snapshots(&view.id).await.unwrap();
+        let visible_png = base64::engine::general_purpose::STANDARD
+            .decode(&hydrated.monitors[0].image_base64)
+            .unwrap();
+
+        let preview = render_capture_png_base64(
+            &sessions,
+            &CaptureImageComposer::new(),
+            &view.id,
+            &LogicalRect {
+                x: 0.0,
+                y: 0.0,
+                width: 4.0,
+                height: 4.0,
+            },
+            &[],
+            false,
+        )
+        .unwrap();
+        assert_eq!(preview, hydrated.monitors[0].image_base64);
+        let output = output_capture_selection(
+            &sessions,
+            &CaptureImageComposer::new(),
+            &CaptureOutput::new(),
+            &view.id,
+            &LogicalRect {
+                x: 0.0,
+                y: 0.0,
+                width: 4.0,
+                height: 4.0,
+            },
+            &[],
+            false,
+            CaptureOutputAction::Pin,
+        )
+        .await
+        .unwrap();
+        let CaptureSessionOutput::Pin(output_png) = output else {
+            panic!("expected pin output");
+        };
+        assert_eq!(
+            image::load_from_memory(&output_png).unwrap().to_rgba8(),
+            image::load_from_memory(&visible_png).unwrap().to_rgba8(),
+        );
+        assert_eq!(*snapshot_calls.lock().unwrap(), 1);
+    }
+
+    #[tokio::test]
+    async fn frozen_png_transport_keeps_pixels_out_of_metadata_and_expires_on_cancel() {
+        let backend = make_backend_with_renderable_png();
+        let expected = backend.snapshots[0].png_data.clone();
+        let captures = backend.capture_monitor_snapshots_calls.clone();
+        let sessions = CaptureSessions::new(Arc::new(backend));
+        let session = sessions
+            .create_session_without_monitor_images()
+            .await
+            .unwrap();
+        let metadata = sessions
+            .hydrate_session_snapshot_metadata(&session.id)
+            .await
+            .unwrap();
+        let monitor_id = &metadata.monitors[0].id;
+        assert!(metadata
+            .monitors
+            .iter()
+            .all(|monitor| monitor.image_base64.is_empty()));
+        assert_eq!(
+            sessions
+                .monitor_snapshot_png(&session.id, monitor_id)
+                .unwrap(),
+            expected
+        );
+        assert_eq!(*captures.lock().unwrap(), 1);
+        assert!(sessions
+            .monitor_snapshot_png(&session.id, "absent-monitor")
+            .is_err());
+        sessions.cancel_session(&session.id).unwrap();
+        assert!(sessions
+            .monitor_snapshot_png(&session.id, monitor_id)
+            .is_err());
     }
 
     #[tokio::test]

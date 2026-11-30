@@ -4,37 +4,21 @@ use objc2::MainThreadMarker;
 use objc2_app_kit::{
     NSApplicationActivationOptions, NSCursor, NSRunningApplication, NSScreen,
     NSScreenSaverWindowLevel, NSView, NSWindow, NSWindowAnimationBehavior,
-    NSWindowCollectionBehavior, NSWindowStyleMask, NSWorkspace,
+    NSWindowCollectionBehavior, NSWindowSharingType, NSWindowStyleMask, NSWorkspace,
 };
 use objc2_foundation::{NSPoint, NSRect, NSSize};
-use tauri::{AppHandle, Emitter, Manager, WebviewWindow};
+use tauri::{AppHandle, Manager, WebviewWindow};
 
 use crate::domain::capture::LogicalRect;
-use crate::infrastructure::system::shortcut;
 
 use super::backend::CAPTURE_WINDOW_LABEL;
 
 static CAPTURE_PRESENTATION_DEPTH: AtomicUsize = AtomicUsize::new(0);
 static CAPTURE_WINDOW_ACTIVATION_SUPPRESSED: AtomicBool = AtomicBool::new(false);
-static CAPTURE_CANCEL_SHORTCUT_REGISTERED: AtomicBool = AtomicBool::new(false);
-static CAPTURE_COPY_SHORTCUT_REGISTERED: AtomicBool = AtomicBool::new(false);
-static CAPTURE_SAVE_SHORTCUT_REGISTERED: AtomicBool = AtomicBool::new(false);
-static CAPTURE_UNDO_SHORTCUT_REGISTERED: AtomicBool = AtomicBool::new(false);
-static CAPTURE_REDO_SHORTCUT_REGISTERED: AtomicBool = AtomicBool::new(false);
 static CAPTURE_CROSSHAIR_CURSOR_PUSHED: AtomicBool = AtomicBool::new(false);
 static PREVIOUS_FRONTMOST_APP_PID: AtomicI32 = AtomicI32::new(NO_PREVIOUS_FRONTMOST_APP_PID);
 
 const NO_PREVIOUS_FRONTMOST_APP_PID: i32 = -1;
-const CAPTURE_CANCEL_SHORTCUT_ACCELERATOR: &str = "Escape";
-const CAPTURE_COPY_SHORTCUT_ACCELERATOR: &str = "CmdOrCtrl+KeyC";
-const CAPTURE_SAVE_SHORTCUT_ACCELERATOR: &str = "CmdOrCtrl+KeyS";
-const CAPTURE_UNDO_SHORTCUT_ACCELERATOR: &str = "CmdOrCtrl+KeyZ";
-const CAPTURE_REDO_SHORTCUT_ACCELERATOR: &str = "CmdOrCtrl+KeyY";
-const CAPTURE_CANCEL_REQUESTED_EVENT: &str = "capture-cancel-requested";
-const CAPTURE_COPY_REQUESTED_EVENT: &str = "capture-copy-requested";
-const CAPTURE_SAVE_REQUESTED_EVENT: &str = "capture-save-requested";
-const CAPTURE_UNDO_REQUESTED_EVENT: &str = "capture-undo-requested";
-const CAPTURE_REDO_REQUESTED_EVENT: &str = "capture-redo-requested";
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum RestorePreviousFrontmostDisposition {
@@ -46,35 +30,12 @@ pub(super) fn begin_capture_presentation(app: &AppHandle) -> Result<(), String> 
     let previous_depth = CAPTURE_PRESENTATION_DEPTH.fetch_add(1, Ordering::SeqCst);
 
     if previous_depth == 0 {
+        // Editing shortcuts belong to the focused WebView, never the global registrar.
         remember_previous_frontmost_application();
-        hide_settings_window_before_capture_snapshot_if_backgrounded(app);
         if let Some(activation_policy) = capture_presentation_activation_policy() {
             if let Err(err) = app.set_activation_policy(activation_policy) {
                 CAPTURE_PRESENTATION_DEPTH.fetch_sub(1, Ordering::SeqCst);
                 return Err(err.to_string());
-            }
-        }
-        if capture_overlay_uses_global_cancel_shortcut() {
-            if let Err(err) = register_capture_cancel_shortcut(app) {
-                log::warn!("Failed to register capture cancel shortcut: {}", err);
-            }
-        }
-        if capture_overlay_uses_global_copy_shortcut() {
-            if let Err(err) = register_capture_copy_shortcut(app) {
-                log::warn!("Failed to register capture copy shortcut: {}", err);
-            }
-        }
-        if capture_overlay_uses_global_save_shortcut() {
-            if let Err(err) = register_capture_save_shortcut(app) {
-                log::warn!("Failed to register capture save shortcut: {}", err);
-            }
-        }
-        if capture_overlay_uses_global_undo_shortcuts() {
-            if let Err(err) = register_capture_undo_shortcut(app) {
-                log::warn!("Failed to register capture undo shortcut: {}", err);
-            }
-            if let Err(err) = register_capture_redo_shortcut(app) {
-                log::warn!("Failed to register capture redo shortcut: {}", err);
             }
         }
     }
@@ -89,19 +50,6 @@ pub(super) fn end_capture_presentation(app: &AppHandle) -> Result<(), String> {
         let has_key_non_capture_window = has_key_non_capture_window(app);
         let activation_suppressed = take_capture_window_activation_suppressed();
         restore_native_crosshair_cursor();
-        if capture_overlay_uses_global_cancel_shortcut() {
-            unregister_capture_cancel_shortcut(app);
-        }
-        if capture_overlay_uses_global_copy_shortcut() {
-            unregister_capture_copy_shortcut(app);
-        }
-        if capture_overlay_uses_global_save_shortcut() {
-            unregister_capture_save_shortcut(app);
-        }
-        if capture_overlay_uses_global_undo_shortcuts() {
-            unregister_capture_undo_shortcut(app);
-            unregister_capture_redo_shortcut(app);
-        }
         let activation_policy_result = if activation_suppressed {
             crate::app_shell::apply_resting_activation_policy(app)
         } else {
@@ -158,6 +106,7 @@ pub(super) fn configure_capture_window_for_current_space(
     ns_window.setCollectionBehavior(capture_overlay_collection_behavior(
         ns_window.collectionBehavior(),
     ));
+    ns_window.setSharingType(capture_overlay_sharing_type());
     ns_window.setLevel(NSScreenSaverWindowLevel);
     ns_window.setCanHide(false);
     ns_window.setHidesOnDeactivate(false);
@@ -187,14 +136,18 @@ pub(super) fn set_capture_window_frame(
         .map(|screen| screen.frame().size.height)
         .ok_or_else(|| "Capture window has no primary NSScreen".to_string())?;
     ns_window.setFrame_display(capture_overlay_frame(bounds, primary_screen_height), false);
+    log::info!(
+        "[capture-input] frame requested={:?} native_frame={:?}",
+        bounds,
+        ns_window.frame(),
+    );
     Ok(())
 }
 
 pub(super) fn reveal_capture_window_for_current_space(
     window: &WebviewWindow,
 ) -> Result<(), String> {
-    configure_capture_window_for_current_space(window)?;
-
+    // Native style, level, cursor, and transparency are prepared while hidden.
     let ns_window = window.ns_window().map_err(|e| e.to_string())?;
     if ns_window.is_null() {
         return Err("Capture window has no native NSWindow".to_string());
@@ -231,6 +184,14 @@ pub(super) fn reveal_capture_window_for_current_space(
         }
     }
     push_native_crosshair_cursor();
+    log::info!(
+        "[capture-input] revealed key={} active={} ignores_mouse={} native_frame={:?} sharing={:?}",
+        ns_window.isKeyWindow(),
+        NSRunningApplication::currentApplication().isActive(),
+        ns_window.ignoresMouseEvents(),
+        ns_window.frame(),
+        ns_window.sharingType(),
+    );
 
     Ok(())
 }
@@ -247,6 +208,16 @@ pub(super) fn prepare_capture_window_for_reveal(window: &WebviewWindow) -> Resul
     ns_window.setAlphaValue(0.0);
 
     Ok(())
+}
+
+pub(super) fn capture_window_is_on_active_space(window: &WebviewWindow) -> Result<bool, String> {
+    let ns_window = window.ns_window().map_err(|e| e.to_string())?;
+    if ns_window.is_null() {
+        return Err("Capture window has no native NSWindow".to_string());
+    }
+
+    let ns_window: &NSWindow = unsafe { &*ns_window.cast() };
+    Ok(ns_window.isOnActiveSpace())
 }
 
 pub(super) fn hide_capture_window_for_current_space(window: &WebviewWindow) -> Result<(), String> {
@@ -313,6 +284,12 @@ fn capture_overlay_frame_for_desktop_height(bounds: &LogicalRect, desktop_height
 
 fn capture_overlay_style_mask(base: NSWindowStyleMask) -> NSWindowStyleMask {
     base & !NSWindowStyleMask::NonactivatingPanel
+}
+
+fn capture_overlay_sharing_type() -> NSWindowSharingType {
+    // Remote desktop clients need to capture the selection UI. Our own output
+    // uses snapshots frozen before this window is shown.
+    NSWindowSharingType::ReadOnly
 }
 
 fn capture_presentation_activation_policy() -> Option<tauri::ActivationPolicy> {
@@ -478,46 +455,6 @@ fn activate_current_application() {
         .activateWithOptions(NSApplicationActivationOptions::empty());
 }
 
-fn capture_cancel_shortcut_accelerator() -> &'static str {
-    CAPTURE_CANCEL_SHORTCUT_ACCELERATOR
-}
-
-fn capture_copy_shortcut_accelerator() -> &'static str {
-    CAPTURE_COPY_SHORTCUT_ACCELERATOR
-}
-
-fn capture_save_shortcut_accelerator() -> &'static str {
-    CAPTURE_SAVE_SHORTCUT_ACCELERATOR
-}
-
-fn capture_undo_shortcut_accelerator() -> &'static str {
-    CAPTURE_UNDO_SHORTCUT_ACCELERATOR
-}
-
-fn capture_redo_shortcut_accelerator() -> &'static str {
-    CAPTURE_REDO_SHORTCUT_ACCELERATOR
-}
-
-fn capture_cancel_requested_event_name() -> &'static str {
-    CAPTURE_CANCEL_REQUESTED_EVENT
-}
-
-fn capture_copy_requested_event_name() -> &'static str {
-    CAPTURE_COPY_REQUESTED_EVENT
-}
-
-fn capture_save_requested_event_name() -> &'static str {
-    CAPTURE_SAVE_REQUESTED_EVENT
-}
-
-fn capture_undo_requested_event_name() -> &'static str {
-    CAPTURE_UNDO_REQUESTED_EVENT
-}
-
-fn capture_redo_requested_event_name() -> &'static str {
-    CAPTURE_REDO_REQUESTED_EVENT
-}
-
 fn capture_overlay_disables_window_animation() -> bool {
     true
 }
@@ -526,232 +463,12 @@ fn capture_overlay_uses_order_front_regardless() -> bool {
     false
 }
 
-fn capture_overlay_uses_global_cancel_shortcut() -> bool {
-    true
-}
-
-fn capture_overlay_uses_global_copy_shortcut() -> bool {
-    true
-}
-
-fn capture_overlay_uses_global_save_shortcut() -> bool {
-    true
-}
-
-fn capture_overlay_uses_global_undo_shortcuts() -> bool {
-    true
-}
-
 fn capture_overlay_focuses_webview_on_reveal() -> bool {
     true
 }
 
 fn capture_overlay_requires_first_responder_for_reveal() -> bool {
     false
-}
-
-fn register_capture_cancel_shortcut(app: &AppHandle) -> Result<(), String> {
-    if CAPTURE_CANCEL_SHORTCUT_REGISTERED.swap(true, Ordering::SeqCst) {
-        return Ok(());
-    }
-
-    let app_clone = app.clone();
-    shortcut::register_shortcut(app, capture_cancel_shortcut_accelerator(), move || {
-        emit_capture_cancel_requested(&app_clone);
-    })
-    .map_err(|e| {
-        CAPTURE_CANCEL_SHORTCUT_REGISTERED.store(false, Ordering::SeqCst);
-        e.to_string()
-    })
-}
-
-fn register_capture_copy_shortcut(app: &AppHandle) -> Result<(), String> {
-    if CAPTURE_COPY_SHORTCUT_REGISTERED.swap(true, Ordering::SeqCst) {
-        return Ok(());
-    }
-
-    let app_clone = app.clone();
-    shortcut::register_shortcut(app, capture_copy_shortcut_accelerator(), move || {
-        emit_capture_copy_requested(&app_clone);
-    })
-    .map_err(|e| {
-        CAPTURE_COPY_SHORTCUT_REGISTERED.store(false, Ordering::SeqCst);
-        e.to_string()
-    })
-}
-
-fn register_capture_save_shortcut(app: &AppHandle) -> Result<(), String> {
-    if CAPTURE_SAVE_SHORTCUT_REGISTERED.swap(true, Ordering::SeqCst) {
-        return Ok(());
-    }
-
-    let app_clone = app.clone();
-    shortcut::register_shortcut(app, capture_save_shortcut_accelerator(), move || {
-        emit_capture_save_requested(&app_clone);
-    })
-    .map_err(|e| {
-        CAPTURE_SAVE_SHORTCUT_REGISTERED.store(false, Ordering::SeqCst);
-        e.to_string()
-    })
-}
-
-fn register_capture_undo_shortcut(app: &AppHandle) -> Result<(), String> {
-    if CAPTURE_UNDO_SHORTCUT_REGISTERED.swap(true, Ordering::SeqCst) {
-        return Ok(());
-    }
-
-    let app_clone = app.clone();
-    shortcut::register_shortcut(app, capture_undo_shortcut_accelerator(), move || {
-        emit_capture_undo_requested(&app_clone);
-    })
-    .map_err(|e| {
-        CAPTURE_UNDO_SHORTCUT_REGISTERED.store(false, Ordering::SeqCst);
-        e.to_string()
-    })
-}
-
-fn register_capture_redo_shortcut(app: &AppHandle) -> Result<(), String> {
-    if CAPTURE_REDO_SHORTCUT_REGISTERED.swap(true, Ordering::SeqCst) {
-        return Ok(());
-    }
-
-    let app_clone = app.clone();
-    shortcut::register_shortcut(app, capture_redo_shortcut_accelerator(), move || {
-        emit_capture_redo_requested(&app_clone);
-    })
-    .map_err(|e| {
-        CAPTURE_REDO_SHORTCUT_REGISTERED.store(false, Ordering::SeqCst);
-        e.to_string()
-    })
-}
-
-fn unregister_capture_cancel_shortcut(app: &AppHandle) {
-    if !CAPTURE_CANCEL_SHORTCUT_REGISTERED.swap(false, Ordering::SeqCst) {
-        return;
-    }
-
-    if let Err(err) = shortcut::unregister_shortcut(app, capture_cancel_shortcut_accelerator()) {
-        log::warn!("Failed to unregister capture cancel shortcut: {}", err);
-    }
-}
-
-fn unregister_capture_copy_shortcut(app: &AppHandle) {
-    if !CAPTURE_COPY_SHORTCUT_REGISTERED.swap(false, Ordering::SeqCst) {
-        return;
-    }
-
-    if let Err(err) = shortcut::unregister_shortcut(app, capture_copy_shortcut_accelerator()) {
-        log::warn!("Failed to unregister capture copy shortcut: {}", err);
-    }
-}
-
-fn unregister_capture_save_shortcut(app: &AppHandle) {
-    if !CAPTURE_SAVE_SHORTCUT_REGISTERED.swap(false, Ordering::SeqCst) {
-        return;
-    }
-
-    if let Err(err) = shortcut::unregister_shortcut(app, capture_save_shortcut_accelerator()) {
-        log::warn!("Failed to unregister capture save shortcut: {}", err);
-    }
-}
-
-fn unregister_capture_undo_shortcut(app: &AppHandle) {
-    if !CAPTURE_UNDO_SHORTCUT_REGISTERED.swap(false, Ordering::SeqCst) {
-        return;
-    }
-
-    if let Err(err) = shortcut::unregister_shortcut(app, capture_undo_shortcut_accelerator()) {
-        log::warn!("Failed to unregister capture undo shortcut: {}", err);
-    }
-}
-
-fn unregister_capture_redo_shortcut(app: &AppHandle) {
-    if !CAPTURE_REDO_SHORTCUT_REGISTERED.swap(false, Ordering::SeqCst) {
-        return;
-    }
-
-    if let Err(err) = shortcut::unregister_shortcut(app, capture_redo_shortcut_accelerator()) {
-        log::warn!("Failed to unregister capture redo shortcut: {}", err);
-    }
-}
-
-fn emit_capture_cancel_requested(app: &AppHandle) {
-    let Some(window) = app.get_webview_window(CAPTURE_WINDOW_LABEL) else {
-        return;
-    };
-
-    if let Err(err) = window.emit(capture_cancel_requested_event_name(), ()) {
-        log::warn!("Failed to emit capture cancel request: {}", err);
-    }
-}
-
-fn emit_capture_copy_requested(app: &AppHandle) {
-    let Some(window) = app.get_webview_window(CAPTURE_WINDOW_LABEL) else {
-        return;
-    };
-
-    if let Err(err) = window.emit(capture_copy_requested_event_name(), ()) {
-        log::warn!("Failed to emit capture copy request: {}", err);
-    }
-}
-
-fn emit_capture_save_requested(app: &AppHandle) {
-    let Some(window) = app.get_webview_window(CAPTURE_WINDOW_LABEL) else {
-        return;
-    };
-
-    if let Err(err) = window.emit(capture_save_requested_event_name(), ()) {
-        log::warn!("Failed to emit capture save request: {}", err);
-    }
-}
-
-fn emit_capture_undo_requested(app: &AppHandle) {
-    let Some(window) = app.get_webview_window(CAPTURE_WINDOW_LABEL) else {
-        return;
-    };
-
-    if let Err(err) = window.emit(capture_undo_requested_event_name(), ()) {
-        log::warn!("Failed to emit capture undo request: {}", err);
-    }
-}
-
-fn emit_capture_redo_requested(app: &AppHandle) {
-    let Some(window) = app.get_webview_window(CAPTURE_WINDOW_LABEL) else {
-        return;
-    };
-
-    if let Err(err) = window.emit(capture_redo_requested_event_name(), ()) {
-        log::warn!("Failed to emit capture redo request: {}", err);
-    }
-}
-
-// The desktop snapshot is a full-display capture (CGDisplayCreateImage via
-// xcap), so any visible SnapLingo window — including the settings window — would
-// be baked into the frozen image the overlay shows. When SnapLingo is not the
-// frontmost app, the settings window is not what the user is looking at, so hide
-// it before the snapshot is taken. It stays hidden after capture ends.
-fn should_hide_settings_window_before_capture_snapshot(
-    current_pid: i32,
-    frontmost_pid: Option<i32>,
-) -> bool {
-    frontmost_pid != Some(current_pid)
-}
-
-fn hide_settings_window_before_capture_snapshot_if_backgrounded(app: &AppHandle) {
-    if !should_hide_settings_window_before_capture_snapshot(
-        current_application_pid(),
-        frontmost_application_pid(),
-    ) {
-        return;
-    }
-
-    if let Some(window) = app.get_webview_window(crate::settings_window::SETTINGS_WINDOW_LABEL) {
-        if window.is_visible().unwrap_or(false) {
-            if let Err(err) = window.hide() {
-                log::warn!("Failed to hide settings window before capture snapshot: {}", err);
-            }
-        }
-    }
 }
 
 fn remember_previous_frontmost_application() {
@@ -947,21 +664,11 @@ mod tests {
     }
 
     #[test]
-    fn hides_settings_window_before_snapshot_only_when_snaplingo_is_backgrounded() {
-        // Another app is frontmost => settings isn't what the user is looking
-        // at, so keep it out of the frozen desktop snapshot.
-        assert!(should_hide_settings_window_before_capture_snapshot(
-            9000,
-            Some(4242),
-        ));
-        // SnapLingo (e.g. the settings window) is frontmost => the user is
-        // looking at it, so leave it in the snapshot.
-        assert!(!should_hide_settings_window_before_capture_snapshot(
-            9000,
-            Some(9000),
-        ));
-        // No known frontmost app => err toward hiding (backgrounded).
-        assert!(should_hide_settings_window_before_capture_snapshot(9000, None));
+    fn capture_overlay_is_visible_to_remote_screen_capture_clients() {
+        assert_eq!(
+            capture_overlay_sharing_type(),
+            NSWindowSharingType::ReadOnly
+        );
     }
 
     #[test]
@@ -1015,60 +722,9 @@ mod tests {
     }
 
     #[test]
-    fn capture_keyboard_input_keeps_completion_shortcuts_available() {
-        assert!(capture_overlay_uses_global_cancel_shortcut());
-        assert!(capture_overlay_uses_global_copy_shortcut());
-        assert!(capture_overlay_uses_global_save_shortcut());
+    fn capture_keyboard_input_uses_the_focused_webview() {
         assert!(capture_overlay_focuses_webview_on_reveal());
         assert!(!capture_overlay_requires_first_responder_for_reveal());
-    }
-
-    #[test]
-    fn capture_cancel_shortcut_uses_escape() {
-        assert_eq!(capture_cancel_shortcut_accelerator(), "Escape");
-    }
-
-    #[test]
-    fn capture_cancel_event_matches_frontend_listener() {
-        assert_eq!(
-            capture_cancel_requested_event_name(),
-            "capture-cancel-requested"
-        );
-    }
-
-    #[test]
-    fn capture_copy_shortcut_uses_primary_copy_accelerator() {
-        assert_eq!(capture_copy_shortcut_accelerator(), "CmdOrCtrl+KeyC");
-        assert!(capture_overlay_uses_global_copy_shortcut());
-    }
-
-    #[test]
-    fn capture_save_shortcut_uses_primary_save_accelerator() {
-        assert_eq!(capture_save_shortcut_accelerator(), "CmdOrCtrl+KeyS");
-        assert!(capture_overlay_uses_global_save_shortcut());
-    }
-
-    #[test]
-    fn capture_undo_and_redo_shortcuts_use_primary_accelerators() {
-        assert_eq!(capture_undo_shortcut_accelerator(), "CmdOrCtrl+KeyZ");
-        assert_eq!(capture_redo_shortcut_accelerator(), "CmdOrCtrl+KeyY");
-        assert!(capture_overlay_uses_global_undo_shortcuts());
-    }
-
-    #[test]
-    fn capture_copy_event_matches_frontend_listener() {
-        assert_eq!(
-            capture_copy_requested_event_name(),
-            "capture-copy-requested"
-        );
-    }
-
-    #[test]
-    fn capture_save_event_matches_frontend_listener() {
-        assert_eq!(
-            capture_save_requested_event_name(),
-            "capture-save-requested"
-        );
     }
 
     #[test]

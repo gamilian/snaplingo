@@ -1,11 +1,16 @@
 import { spawnSync } from "node:child_process";
 import {
   existsSync,
+  mkdirSync,
+  copyFileSync,
+  writeFileSync,
   readFileSync,
   readdirSync,
   rmSync,
   statSync,
 } from "node:fs";
+import { createHash } from "node:crypto";
+import { verifyMacOSApplication } from "./macos-release-verification.mjs";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -34,6 +39,17 @@ export function assertUnifiedReleaseVersion(versions) {
   return expected;
 }
 
+export function assertMatchingReleaseTag(version, environment = process.env) {
+  if (
+    environment.GITHUB_REF_TYPE === "tag" &&
+    environment.GITHUB_REF_NAME !== `v${version}`
+  ) {
+    throw new Error(
+      `Release tag ${environment.GITHUB_REF_NAME} must match version v${version}`,
+    );
+  }
+}
+
 export function verifyReleaseArtifacts({
   platform,
   bundleDirectory,
@@ -44,8 +60,20 @@ export function verifyReleaseArtifacts({
   return contract.map((artifact) => verifyArtifact(bundleDirectory, artifact));
 }
 
+export function releaseAssetName({ projectName, version, target, kind }) {
+  const extension = {
+    "macOS disk image": ".dmg",
+    "Linux AppImage": ".AppImage",
+    "Debian package": ".deb",
+    "Windows MSI installer": ".msi",
+    "Windows NSIS installer": "-setup.exe",
+  }[kind];
+  if (!extension) throw new Error(`Unsupported release artifact kind: ${kind}`);
+  return `${projectName}-v${version}-${target}${extension}`;
+}
+
 export function releaseArtifactContract(platform, productName, version) {
-  const isCurrentVersion = (name) => !version || name.includes(version);
+  const isCurrentVersion = (name) => !version || name.includes(`_${version}_`);
   switch (platform) {
     case "darwin":
       return [
@@ -158,7 +186,7 @@ function validateNonEmptyFile(path) {
 
 function validateExecutableFile(path) {
   const size = validateNonEmptyFile(path);
-  if ((statSync(path).mode & 0o111) === 0) {
+  if (process.platform !== "win32" && (statSync(path).mode & 0o111) === 0) {
     throw new Error(`Release executable is not executable: ${path}`);
   }
   return size;
@@ -166,6 +194,27 @@ function validateExecutableFile(path) {
 
 function readJson(path) {
   return JSON.parse(readFileSync(path, "utf8"));
+}
+
+function readCargoLockPackageVersion(path, packageName) {
+  let currentPackage = null;
+  for (const line of readFileSync(path, "utf8").split("\n")) {
+    if (line === "[[package]]") {
+      currentPackage = {};
+      continue;
+    }
+    const name = line.match(/^name = "([^"]+)"$/)?.[1];
+    if (name) {
+      currentPackage = { ...currentPackage, name };
+      continue;
+    }
+    const version = line.match(/^version = "([^"]+)"$/)?.[1];
+    if (version && currentPackage?.name === packageName) {
+      return version;
+    }
+  }
+
+  throw new Error(`Cargo.lock package ${packageName} was not found`);
 }
 
 function run(command, args, options = {}) {
@@ -196,6 +245,7 @@ function loadReleaseContext() {
       "--no-deps",
       "--format-version",
       "1",
+      "--locked",
       "--manifest-path",
       "src-tauri/Cargo.toml",
     ]),
@@ -207,14 +257,27 @@ function loadReleaseContext() {
     throw new Error(`Cargo package ${packageManifest.name} was not found`);
   }
 
+  const packageLock = readJson(join(repositoryRoot, "package-lock.json"));
+  const packageLockRoot = packageLock.packages?.[""];
+  const cargoLockVersion = readCargoLockPackageVersion(
+    join(repositoryRoot, "Cargo.lock"),
+    packageManifest.name,
+  );
+
   const version = assertUnifiedReleaseVersion({
     "package.json": packageManifest.version,
+    "package-lock.json": packageLock.version,
+    "package-lock.json packages['']": packageLockRoot?.version,
     "Cargo.toml": cargoPackage.version,
+    "Cargo.lock": cargoLockVersion,
     "tauri.conf.json": tauriConfig.version,
   });
+  assertMatchingReleaseTag(version);
 
   return {
     version,
+    packageName: packageManifest.name,
+    config: tauriConfig,
     productName: tauriConfig.productName ?? packageManifest.name,
     targetDirectory: cargoMetadata.target_directory,
     bundleDirectory: join(cargoMetadata.target_directory, "release", "bundle"),
@@ -226,17 +289,80 @@ function cleanReleaseOutputs(targetDirectory) {
   rmSync(join(targetDirectory, "release"), { recursive: true, force: true });
 }
 
-function buildRelease() {
+function buildRelease(context, args) {
+  // Remove stale bundles without discarding Cargo incremental compilation.
+  rmSync(context.bundleDirectory, { recursive: true, force: true });
   run(
     process.execPath,
-    [join(repositoryRoot, "script", "run-tauri-build.mjs")],
+    [join(repositoryRoot, "script", "run-tauri-build.mjs"), ...args],
     { stdio: "inherit" },
   );
   run(
     process.execPath,
-    [join(repositoryRoot, "script", "fix-macos-release-signing.mjs")],
+    [join(repositoryRoot, "script", "fix-macos-release-signing.mjs"),
+      join(context.bundleDirectory, "macos", `${context.productName}.app`)],
     { stdio: "inherit" },
   );
+}
+
+function verifyNativeMacOSArtifacts(context, artifacts) {
+  const options = { allowAdhoc: process.env.SNAPLINGO_SIGNING_MODE === "adhoc" };
+  const app = artifacts.find(artifact => artifact.kind === "macOS application");
+  const signature = verifyMacOSApplication(app.path, context.config, options);
+  const dmg = artifacts.find(artifact => artifact.kind === "macOS disk image");
+  run("/usr/bin/codesign", ["--verify", "--strict", dmg.path]);
+  run("/usr/bin/hdiutil", ["verify", dmg.path]);
+  const mountOutput = run("/usr/bin/hdiutil", ["attach", dmg.path, "-nobrowse", "-readonly"]);
+  const mount = mountOutput.split("\n").map(line => line.split(/\t+/).at(-1)?.trim())
+    .find(part => part?.startsWith("/Volumes/"));
+  if (!mount) throw new Error("Could not locate mounted release DMG");
+  try {
+    const mounted = verifyMacOSApplication(join(mount, `${context.productName}.app`), context.config, options);
+    if (!options.allowAdhoc && mounted.requirement !== signature.requirement) {
+      throw new Error("DMG signing identity differs from app");
+    }
+    if (!existsSync(join(mount, "Applications"))) throw new Error("DMG has no Applications link");
+  } finally {
+    run("/usr/bin/hdiutil", ["detach", mount]);
+  }
+  const assessment = spawnSync("/usr/sbin/spctl", ["--assess", "--type", "execute", "--verbose=4", app.path], { encoding: "utf8" });
+  console.log(`[release] Gatekeeper (unnotarized beta rejection is expected): ${assessment.stderr?.trim()}`);
+}
+
+function collectArtifacts(context, artifacts) {
+  const output = join(repositoryRoot, "release-assets");
+  mkdirSync(output, { recursive: true });
+  const checksums = [];
+  const suffix = process.env.SNAPLINGO_ARTIFACT_SUFFIX ?? "";
+  if (suffix && !/^[a-z0-9-]+$/.test(suffix)) throw new Error("Invalid artifact suffix");
+  const target = process.env.SNAPLINGO_RELEASE_TARGET ?? releaseTarget();
+  for (const artifact of artifacts) {
+    if (statSync(artifact.path).isDirectory()) continue;
+    const name = releaseAssetName({
+      projectName: context.packageName,
+      version: context.version,
+      target: `${target}${suffix ? `-${suffix}` : ""}`,
+      kind: artifact.kind,
+    });
+    copyFileSync(artifact.path, join(output, name));
+    const hash = createHash("sha256").update(readFileSync(artifact.path)).digest("hex");
+    checksums.push(`${hash}  ${name}`);
+  }
+  const label = `${target}${suffix ? `-${suffix}` : ""}`;
+  const assetPrefix = `${context.packageName}-v${context.version}-${label}`;
+  writeFileSync(join(output, `${assetPrefix}.SHA256SUMS.txt`), `${checksums.join("\n")}\n`);
+  writeFileSync(join(output, `${assetPrefix}.build.json`), JSON.stringify({
+    version: context.version, commit: process.env.GITHUB_SHA ?? run("git", ["rev-parse", "HEAD"]).trim(),
+    platform: process.platform, architecture: process.arch,
+    signing: process.platform === "darwin" ? (process.env.SNAPLINGO_SIGNING_MODE ?? "self-signed") : "unsigned",
+    certificateSha1: process.env.SNAPLINGO_CERTIFICATE_SHA1 ?? null,
+  }, null, 2) + "\n");
+}
+
+function releaseTarget() {
+  const platform = process.platform === "darwin" ? "macos" : process.platform;
+  const architecture = process.arch === "arm64" ? "aarch64" : process.arch === "x64" ? "x86_64" : process.arch;
+  return `${platform}-${architecture}`;
 }
 
 function formatBytes(bytes) {
@@ -252,7 +378,12 @@ function formatBytes(bytes) {
 
 async function main(args) {
   const command = args[0] ?? "build";
-  if (command !== "build" && command !== "verify") {
+  if (
+    command !== "build" &&
+    command !== "verify" &&
+    command !== "collect" &&
+    command !== "preflight"
+  ) {
     throw new Error(`Unknown release command: ${command}`);
   }
 
@@ -260,12 +391,17 @@ async function main(args) {
   console.log(`[release] Version ${context.version}`);
   console.log(`[release] Target directory: ${context.targetDirectory}`);
 
+  if (command === "preflight") {
+    console.log("[release] Version and release tag checks passed");
+    return;
+  }
+
   if (command === "build") {
     if (args.includes("--clean")) {
       cleanReleaseOutputs(context.targetDirectory);
       console.log("[release] Removed previous frontend and release outputs");
     }
-    buildRelease();
+    buildRelease(context, args.slice(1).filter(arg => arg !== "--clean" && arg !== "--"));
   }
 
   const artifacts = verifyReleaseArtifacts({
@@ -274,6 +410,10 @@ async function main(args) {
     productName: context.productName,
     version: context.version,
   });
+  if (process.platform === "darwin") {
+    verifyNativeMacOSArtifacts(context, artifacts);
+  }
+  if (command === "collect") collectArtifacts(context, artifacts);
   for (const artifact of artifacts) {
     console.log(
       `[release] ${artifact.kind}: ${artifact.path} (${formatBytes(artifact.size)})`,

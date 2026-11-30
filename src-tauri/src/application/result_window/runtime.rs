@@ -38,6 +38,18 @@ impl ResultWindowRuntime {
 
     pub(crate) async fn open(&self, request: ResultWindowOpenRequest) -> crate::Result<()> {
         let request_id = self.next_request_id()?;
+        self.open_reserved(request_id, request).await
+    }
+
+    pub(crate) fn reserve_request(&self) -> crate::Result<ResultWindowRequestId> {
+        self.next_request_id()
+    }
+
+    pub(crate) async fn open_reserved(
+        &self,
+        request_id: ResultWindowRequestId,
+        request: ResultWindowOpenRequest,
+    ) -> crate::Result<()> {
         let payload = self.payload_for(request);
 
         if !self.store_if_current(request_id, payload)? {
@@ -100,12 +112,14 @@ impl ResultWindowRuntime {
                 text,
                 auto_translate,
                 origin,
-            } => translation_payload(text, auto_translate, origin),
+                detected_language,
+            } => translation_payload(text, auto_translate, origin, detected_language),
             ResultWindowOpenRequest::Ocr {
                 text,
                 intent,
                 image_base64,
                 confidence,
+                detected_language,
             } => ResultWindowPayload {
                 mode: ResultWindowMode::Ocr,
                 origin: super::ResultWindowOrigin::Ocr,
@@ -114,6 +128,7 @@ impl ResultWindowRuntime {
                 ocr_intent: Some(intent),
                 image_base64,
                 confidence,
+                detected_language,
             },
         }
     }
@@ -147,7 +162,7 @@ impl ResultWindowRuntime {
         Ok(())
     }
 
-    fn is_current(&self, request_id: ResultWindowRequestId) -> crate::Result<bool> {
+    pub(crate) fn is_current(&self, request_id: ResultWindowRequestId) -> crate::Result<bool> {
         let state = self.lock_state()?;
         Ok(state.latest_request_id == request_id.0)
     }
@@ -163,6 +178,7 @@ fn translation_payload(
     text: String,
     auto_translate: bool,
     origin: super::ResultWindowOrigin,
+    detected_language: Option<String>,
 ) -> ResultWindowPayload {
     ResultWindowPayload {
         mode: ResultWindowMode::Translation,
@@ -172,5 +188,6 @@ fn translation_payload(
         ocr_intent: None,
         image_base64: None,
         confidence: None,
+        detected_language,
     }
 }

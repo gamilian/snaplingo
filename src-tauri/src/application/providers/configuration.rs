@@ -57,6 +57,7 @@ pub struct ProviderInfo {
     pub requires_api_key: bool,
     pub is_active: bool,
     pub is_builtin: bool,
+    pub is_local: bool,
     pub protocol: Option<String>,
     pub endpoint: Option<String>,
     pub model: Option<String>,
@@ -1160,6 +1161,7 @@ impl ProviderConfiguration {
                     requires_api_key: provider.requires_api_key(),
                     is_active: active_ids.contains(&id),
                     is_builtin,
+                    is_local: provider.is_local(),
                     protocol: custom_def.map(|def| def.protocol.as_str().to_string()),
                     endpoint: custom_def.map(|def| def.endpoint.clone()),
                     model: custom_def.map(|def| def.model.clone()),
@@ -1285,6 +1287,44 @@ impl ProviderConfiguration {
             .map_err(|e| AppError::Other(format!("Failed to reorder active providers: {}", e)))?;
         self.notify_changed();
         Ok(())
+    }
+
+    /// Reorder inactive translation providers without changing their active state.
+    pub fn reorder_inactive_providers(&self, ordered_ids: Vec<String>) -> crate::Result<()> {
+        let _guard = self.lock_provider_state()?;
+        let active_ids = self
+            .translation_coordinator
+            .get_active()
+            .iter()
+            .map(|provider| provider.read().id().to_string())
+            .collect::<Vec<_>>();
+        let mut expected_ids = self
+            .translation_coordinator
+            .list_all()
+            .iter()
+            .map(|provider| provider.read().id().to_string())
+            .filter(|id| !active_ids.contains(id))
+            .collect::<Vec<_>>();
+        let mut received_ids = ordered_ids.clone();
+        expected_ids.sort();
+        received_ids.sort();
+        if expected_ids != received_ids {
+            return Err(AppError::Other(format!(
+                "Inactive provider reorder validation failed: expected {:?}, got {:?}",
+                expected_ids, received_ids
+            )));
+        }
+
+        self.config_store
+            .save_inactive_translation_providers(&ordered_ids)?;
+        self.notify_changed();
+        Ok(())
+    }
+
+    pub fn inactive_provider_order(&self) -> Vec<String> {
+        self.config_store
+            .load_inactive_translation_providers()
+            .unwrap_or_default()
     }
 
     /// Test a custom translation provider by ID.

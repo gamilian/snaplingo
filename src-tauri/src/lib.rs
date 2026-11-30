@@ -41,6 +41,11 @@ pub fn run() {
     let app_database = database.clone();
     let app_database_path = database_path.clone();
     tauri::Builder::default()
+        .manage(HotkeyRecording::default())
+        .register_uri_scheme_protocol(
+            "capture-image",
+            infrastructure::system::capture_window::image_protocol::respond,
+        )
         .plugin(tauri_plugin_shell::init())
         .plugin(tauri_plugin_global_shortcut::Builder::new().build())
         .plugin(tauri_plugin_dialog::init())
@@ -67,6 +72,20 @@ pub fn run() {
         .on_window_event(|window, event| {
             if !settings_window::should_hide_settings_window_instead_of_close(window.label()) {
                 return;
+            }
+
+            if matches!(
+                event,
+                tauri::WindowEvent::Focused(false)
+                    | tauri::WindowEvent::Destroyed
+                    | tauri::WindowEvent::CloseRequested { .. }
+            ) {
+                if let Some(recording) = window
+                    .app_handle()
+                    .try_state::<application::hotkeys::HotkeyRecording>()
+                {
+                    recording.cancel_for_window(window.label());
+                }
             }
 
             if let tauri::WindowEvent::CloseRequested { api, .. } = event {
@@ -100,7 +119,7 @@ pub fn run() {
             }
             let hotkey_runtime = app_state.settings.hotkeys.clone();
             let permissions = app_state.permissions.clone();
-            let permissions_granted = permissions.status().all_granted();
+            let permissions_granted = permissions.status().screen_recording;
             let log_settings = app_state.settings.configuration.clone();
             let scheduled_log_repository = app_state.logs.repository.clone();
 
@@ -115,18 +134,20 @@ pub fn run() {
                 log::warn!("Failed to apply resting activation policy: {}", err);
             }
 
-            let app_handle = app.handle().clone();
+            let prewarm_app_handle = app.handle().clone();
             tauri::async_runtime::spawn(async move {
-                while !permissions.status().all_granted() {
+                while !permissions.status().screen_recording {
                     tokio::time::sleep(tokio::time::Duration::from_millis(500)).await;
                 }
+                if let Err(err) = infrastructure::system::capture_window::prewarm_capture_window(
+                    &prewarm_app_handle,
+                ) {
+                    log::warn!("Failed to prewarm capture window: {}", err);
+                }
+            });
+            tauri::async_runtime::spawn(async move {
                 if let Err(err) = hotkey_runtime.register_startup_hotkeys() {
                     log::error!("Failed to register startup hotkeys: {}", err);
-                }
-                if let Err(err) =
-                    infrastructure::system::capture_window::prewarm_capture_window(&app_handle)
-                {
-                    log::warn!("Failed to prewarm capture window: {}", err);
                 }
             });
 
@@ -151,15 +172,24 @@ pub fn run() {
             commands::current_capture_result_window_request_id,
             commands::take_capture_result_window_payload,
             commands::open_selection_translation_window,
+            infrastructure::system::result_window::drag::start_result_window_drag,
             commands::copy_text_to_clipboard,
             commands::get_hotkey_snapshot,
             commands::get_default_hotkey_snapshot,
+            commands::begin_hotkey_recording,
+            commands::end_hotkey_recording,
             commands::update_hotkey,
             commands::reset_hotkey,
             commands::reset_hotkey_category,
             commands::get_settings_snapshot,
             commands::get_required_permissions_status,
-            commands::request_required_permissions,
+            commands::get_required_permissions_context,
+            commands::request_required_permission,
+            commands::reset_required_permission,
+            commands::restart_after_permission_change,
+            commands::check_app_update,
+            commands::download_app_update,
+            commands::open_app_release_page,
             commands::trigger_screenshot,
             commands::update_general_settings,
             commands::update_last_result_window_position,
@@ -180,6 +210,7 @@ pub fn run() {
             commands::activate_translation_provider,
             commands::deactivate_translation_provider,
             commands::reorder_active_translation_providers,
+            commands::reorder_inactive_translation_providers,
             commands::get_provider_credential_schema,
             commands::configure_translation_provider_credentials,
             commands::add_custom_translation_provider,
@@ -232,6 +263,8 @@ pub fn run() {
             commands::hide_pinned_image_group,
             commands::destroy_pinned_image_group,
             commands::run_capture_ocr,
+            commands::prepare_capture_ocr,
+            commands::complete_capture_ocr,
             commands::get_translation_history,
             commands::get_ocr_history,
             commands::query_translation_history,
@@ -243,6 +276,7 @@ pub fn run() {
             commands::favorite_translation_result,
             commands::favorite_ocr_result,
             commands::query_favorites,
+            commands::query_favorite_keys,
             commands::update_favorite_metadata,
             commands::delete_favorite,
             commands::rerun_ocr_favorite,

@@ -1,10 +1,10 @@
+import { annotationColorToCss } from '../../components/common/annotationColorPresentation';
 import type { PointerEvent, Ref } from 'react';
 import {
-  annotationColorToCss,
   type AnnotationStyle,
-} from './annotationStyle';
-import type { SelectionHandle } from './selection';
-import type { TextAnnotationDraft } from './textAnnotationDraft';
+} from '../../application/capture-workspace/annotationStyle';
+import type { SelectionHandle } from '../../application/capture-workspace/selection';
+import type { TextAnnotationDraft } from '../../application/capture-workspace/textAnnotationDraft';
 import type { LogicalRect } from './types';
 
 const SELECTION_HANDLES: SelectionHandle[] = ['nw', 'n', 'ne', 'e', 'se', 's', 'sw', 'w'];
@@ -46,27 +46,6 @@ export function annotationRectToViewportRect(
     width: rect.width,
     height: rect.height,
   };
-}
-
-interface CapturePreviewImageProps {
-  imageBase64: string | null;
-  selectionViewportRect: LogicalRect;
-}
-
-export function CapturePreviewImage({
-  imageBase64,
-  selectionViewportRect,
-}: CapturePreviewImageProps) {
-  if (!imageBase64) return null;
-
-  return (
-    <img
-      src={`data:image/png;base64,${imageBase64}`}
-      className="absolute object-fill"
-      style={rectStyle(selectionViewportRect)}
-      draggable={false}
-    />
-  );
 }
 
 interface CaptureSelectedAnnotationBoundsOverlayProps {
@@ -111,10 +90,12 @@ export function CaptureSelectedAnnotationBoundsOverlay({
         <button
           key={handle}
           type="button"
-          className={`pointer-events-auto absolute z-[3] h-1.5 w-1.5 rounded-full border border-white/80 bg-slate-700/55 p-0 shadow-[0_0_0_1px_rgba(0,0,0,0.3)] ${resizeHandleClassNames[handle]}`}
+          className={`pointer-events-auto absolute z-[3] flex h-4 w-4 items-center justify-center border-0 bg-transparent p-0 ${resizeHandleClassNames[handle]}`}
           aria-label={`Resize annotation ${handle}`}
           onPointerDown={(event) => onResizeHandlePointerDown(handle, event)}
-        />
+        >
+          <span className="pointer-events-none h-1.5 w-1.5 rounded-full border border-white/80 bg-slate-700/55 shadow-[0_0_0_1px_rgba(0,0,0,0.3)]" />
+        </button>
       ))}
     </div>
   );
@@ -199,14 +180,18 @@ export function CaptureRenderingOutputBar({
 
   return (
     <div
-      className="absolute h-1 bg-white/80"
+      role="progressbar"
+      aria-label="正在处理选区"
+      className="capture-output-progress absolute overflow-hidden bg-white/25"
       style={{
         left: `${selectionViewportRect.x}px`,
         top: `${selectionViewportRect.y + selectionViewportRect.height}px`,
         width: `${selectionViewportRect.width}px`,
         zIndex: 2,
       }}
-    />
+    >
+      <span />
+    </div>
   );
 }
 
@@ -243,7 +228,7 @@ export function CaptureSelectionResizeHandles({
           aria-label={`Resize selection ${handle}`}
           onPointerDown={(event) => onResizeHandlePointerDown(handle, event)}
         >
-          <span className="pointer-events-none h-2 w-2 rounded-full border border-[#5b7fff] bg-white shadow-[0_1px_3px_rgba(15,23,42,0.3)]" />
+          <span className="pointer-events-none h-2 w-2 rounded-full border border-accent bg-surface shadow-[0_1px_3px_rgba(15,23,42,0.3)]" />
         </button>
       ))}
     </div>

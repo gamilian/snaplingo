@@ -199,6 +199,7 @@ fn translation_request(text: &str) -> ResultWindowOpenRequest {
         text: text.to_string(),
         auto_translate: false,
         origin: ResultWindowOrigin::Input,
+        detected_language: None,
     }
 }
 
@@ -211,6 +212,7 @@ fn translation_payload(text: &str, auto_translate: bool) -> ResultWindowPayload 
         ocr_intent: None,
         image_base64: None,
         confidence: None,
+        detected_language: None,
     }
 }
 
@@ -227,6 +229,7 @@ fn ocr_payload(
         ocr_intent: Some(intent),
         image_base64: image_base64.map(str::to_string),
         confidence: None,
+        detected_language: None,
     }
 }
 
@@ -244,6 +247,27 @@ fn make_runtime(
     let runtime = Arc::new(ResultWindowRuntime::new(window.clone(), notifier.clone()));
 
     (runtime, window, notifier)
+}
+
+#[tokio::test]
+async fn an_ocr_reservation_cannot_replace_a_newer_manual_result() {
+    let (runtime, window, notifier) = make_runtime([], []);
+    let pending_ocr = runtime.reserve_request().unwrap();
+    runtime
+        .open(translation_request("newer manual query"))
+        .await
+        .unwrap();
+    let current = runtime.current_request_id().unwrap().unwrap();
+    runtime
+        .open_reserved(pending_ocr, translation_request("stale OCR"))
+        .await
+        .unwrap();
+    assert_eq!(window.open_calls(), 1);
+    assert_eq!(notifier.notification_ids(), vec![current]);
+    assert_eq!(
+        runtime.take_if_current(current).unwrap().unwrap().text,
+        "newer manual query"
+    );
 }
 
 #[tokio::test]
@@ -309,12 +333,17 @@ async fn ocr_open_requests_preserve_each_intent_and_source_image() {
                 intent: ResultWindowOcrIntent::DisplayText,
                 image_base64: Some("source-image".to_string()),
                 confidence: None,
+                detected_language: Some("en-US".to_string()),
             },
-            ocr_payload(
-                "recognized text",
-                ResultWindowOcrIntent::DisplayText,
-                Some("source-image"),
-            ),
+            {
+                let mut payload = ocr_payload(
+                    "recognized text",
+                    ResultWindowOcrIntent::DisplayText,
+                    Some("source-image"),
+                );
+                payload.detected_language = Some("en-US".to_string());
+                payload
+            },
         ),
         (
             ResultWindowOpenRequest::Ocr {
@@ -322,6 +351,7 @@ async fn ocr_open_requests_preserve_each_intent_and_source_image() {
                 intent: ResultWindowOcrIntent::File,
                 image_base64: None,
                 confidence: None,
+                detected_language: None,
             },
             ocr_payload("", ResultWindowOcrIntent::File, None),
         ),

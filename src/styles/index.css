@@ -1,129 +1,72 @@
+@import './themes.css';
+
 @tailwind base;
 @tailwind components;
 @tailwind utilities;
 
+/* ── Design tokens ──────────────────────────────────────────────────────────
+   One palette per theme, expressed as space-separated RGB channels so Tailwind
+   can apply opacity modifiers (`bg-surface/95`). Components never reference a
+   literal colour; they use the semantic names mapped in tailwind.config.js.
+   Dark mode is therefore a variable swap, not a per-class override. */
+
+:root {
+  --canvas: 248 249 252;
+  --surface: 255 255 255;
+  --sidebar: 241 244 248;
+  --sunken: 245 247 250;
+  --raised: 237 241 247;
+  --line: 229 233 240;
+  --line-strong: 212 220 231;
+  --ink: 41 53 71;
+  --muted: 109 120 137;
+  --faint: 138 148 163;
+  --accent: 57 117 220;
+  --accent-hover: 41 100 200;
+  --accent-text: 57 117 220;
+  --accent-soft: 234 241 253;
+  --accent-on: 255 255 255;
+  --good: 60 135 107;
+  --good-soft: 234 245 239;
+  --warn: 160 117 50;
+  --warn-soft: 251 242 227;
+  --danger: 200 98 97;
+  --accent-line: 196 214 244;
+  --danger-soft: 248 236 236;
+  --shadow-color: 34 48 60;
+  color-scheme: light;
+}
+
+:root[data-theme='dark'] {
+  --canvas: 32 39 49;
+  --surface: 41 50 62;
+  --sidebar: 29 37 47;
+  --sunken: 48 59 73;
+  --raised: 58 70 85;
+  --line: 59 70 83;
+  --line-strong: 77 91 107;
+  --ink: 227 233 241;
+  --muted: 160 174 192;
+  --faint: 134 147 165;
+  --accent: 129 171 239;
+  --accent-hover: 153 191 250;
+  --accent-text: 129 171 239;
+  --accent-soft: 48 63 85;
+  --accent-on: 27 44 69;
+  --good: 138 189 164;
+  --good-soft: 44 64 56;
+  --warn: 217 178 129;
+  --warn-soft: 73 63 50;
+  --danger: 225 145 141;
+  --accent-line: 67 86 115;
+  --danger-soft: 63 61 71;
+  --shadow-color: 0 0 0;
+  color-scheme: dark;
+}
+
 :root[data-experimental-gpu='true'] canvas {
   transform: translateZ(0);
   backface-visibility: hidden;
-}
-
-:root[data-theme-scope='settings'][data-theme='dark'] {
-  --gray-50: #111827;
-  --gray-100: #1f2937;
-  --gray-200: #374151;
-  --gray-300: #4b5563;
-  --gray-400: #9ca3af;
-  --gray-500: #cbd5e1;
-  --gray-600: #d1d5db;
-  --gray-700: #e5e7eb;
-  --gray-800: #f3f4f6;
-  --gray-900: #f9fafb;
-}
-
-:root[data-theme-scope='settings'][data-theme='dark'] body,
-:root[data-theme-scope='settings'][data-theme='dark'] .bg-\[\#f4f5f7\],
-:root[data-theme-scope='settings'][data-theme='dark'] .bg-\[\#f5f5f7\],
-:root[data-theme-scope='settings'][data-theme='dark'] .bg-\[\#f5f6f8\],
-:root[data-theme-scope='settings'][data-theme='dark'] .bg-gray-50,
-:root[data-theme-scope='settings'][data-theme='dark'] [class*='bg-gray-50/'] {
-  background-color: #111827 !important;
-}
-
-:root[data-theme-scope='settings'][data-theme='dark'] .bg-white,
-:root[data-theme-scope='settings'][data-theme='dark'] [class*='bg-white/'] {
-  background-color: #1f2937 !important;
-}
-
-:root[data-theme-scope='settings'][data-theme='dark'] .bg-gray-100,
-:root[data-theme-scope='settings'][data-theme='dark'] [class*='bg-gray-100/'] {
-  background-color: #374151 !important;
-}
-
-:root[data-theme-scope='settings'][data-theme='dark'] .border-gray-100,
-:root[data-theme-scope='settings'][data-theme='dark'] .border-gray-200,
-:root[data-theme-scope='settings'][data-theme='dark'] .border-slate-100,
-:root[data-theme-scope='settings'][data-theme='dark'] .border-slate-200,
-:root[data-theme-scope='settings'][data-theme='dark'] .border-slate-300 {
-  border-color: #4b5563 !important;
-}
-
-:root[data-theme-scope='settings'][data-theme='dark'] .text-gray-950,
-:root[data-theme-scope='settings'][data-theme='dark'] .text-gray-900,
-:root[data-theme-scope='settings'][data-theme='dark'] .text-gray-800,
-:root[data-theme-scope='settings'][data-theme='dark'] .text-gray-700,
-:root[data-theme-scope='settings'][data-theme='dark'] .text-gray-600,
-:root[data-theme-scope='settings'][data-theme='dark'] .text-slate-950,
-:root[data-theme-scope='settings'][data-theme='dark'] .text-slate-900,
-:root[data-theme-scope='settings'][data-theme='dark'] .text-slate-800,
-:root[data-theme-scope='settings'][data-theme='dark'] .text-slate-700,
-:root[data-theme-scope='settings'][data-theme='dark'] .text-slate-600 {
-  color: #f3f4f6 !important;
-}
-
-:root[data-theme-scope='settings'][data-theme='dark'] .text-gray-500,
-:root[data-theme-scope='settings'][data-theme='dark'] .text-gray-400,
-:root[data-theme-scope='settings'][data-theme='dark'] .text-slate-500,
-:root[data-theme-scope='settings'][data-theme='dark'] .text-slate-400 {
-  color: #cbd5e1 !important;
-}
-
-:root {
-  /* 品牌色 - 自定义蓝紫色系 */
-  --primary-50: #f0f4ff;
-  --primary-100: #e0e7ff;
-  --primary-500: #5b7fff;
-  --primary-600: #4a6fe8;
-  --primary-700: #3a5fd1;
-
-  /* 中性色 */
-  --gray-50: #fafbfc;
-  --gray-100: #f4f6f8;
-  --gray-200: #e8ecf0;
-  --gray-300: #dde2e8;
-  --gray-400: #9ca3af;
-  --gray-500: #6b7280;
-  --gray-600: #4b5563;
-  --gray-700: #374151;
-  --gray-800: #1f2937;
-  --gray-900: #111827;
-
-  /* 语义色 */
-  --success: #10b981;
-  --warning: #f59e0b;
-  --danger: #ef4444;
-
-  /* Provider品牌色 */
-  --google: #4285f4;
-  --deeplx: #0f2b46;
-  --baidu: #2932e1;
-  --openai: #10a37f;
-
-  /* 间距系统 */
-  --space-1: 4px;
-  --space-2: 8px;
-  --space-3: 12px;
-  --space-4: 16px;
-  --space-6: 24px;
-  --space-8: 32px;
-  --space-12: 48px;
-
-  /* 圆角系统 */
-  --radius-sm: 6px;
-  --radius-md: 10px;
-  --radius-lg: 14px;
-  --radius-xl: 18px;
-  --radius-2xl: 24px;
-
-  /* 阴影系统 */
-  --shadow-xs: 0 1px 2px rgba(0, 0, 0, 0.04);
-  --shadow-sm: 0 2px 4px rgba(0, 0, 0, 0.06);
-  --shadow-md: 0 4px 12px rgba(0, 0, 0, 0.08);
-  --shadow-lg: 0 8px 24px rgba(0, 0, 0, 0.12);
-  --shadow-xl: 0 12px 40px rgba(0, 0, 0, 0.16);
-
-  /* 过渡 */
-  --transition-fast: 150ms cubic-bezier(0.4, 0, 0.2, 1);
-  --transition-base: 200ms cubic-bezier(0.4, 0, 0.2, 1);
 }
 
 * {
@@ -136,8 +79,81 @@ body {
   font-family: -apple-system, BlinkMacSystemFont, "Inter", "SF Pro", "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
-  background: var(--gray-50);
-  color: var(--gray-900);
+  background: rgb(var(--canvas));
+  color: rgb(var(--ink));
+}
+
+:root[data-platform='windows'] body {
+  font-family: "Segoe UI Variable Text", "Segoe UI", "Microsoft YaHei UI", "Microsoft YaHei", Arial, sans-serif;
+  -webkit-font-smoothing: auto;
+}
+
+/* YaHei UI has no semibold face; 600 falls back to a heavy bold in WebView2. */
+:root[data-platform='windows'] .settings-shell .font-semibold,
+:root[data-platform='windows'] .result-panel .font-semibold {
+  font-weight: 500;
+}
+
+:root[data-platform='windows'][data-interface-theme='native'] .settings-page-header h1 {
+  font-size: 24px;
+  font-weight: 500;
+  letter-spacing: 0;
+}
+
+:root[data-platform='windows'] .settings-shell {
+  line-height: 1.5;
+}
+
+:root[data-platform='windows'] .settings-page-header {
+  backdrop-filter: none;
+  background: rgb(var(--canvas));
+}
+
+:root[data-platform='windows'] .settings-brand-name {
+  font-weight: 600;
+  letter-spacing: 0;
+}
+
+:root[data-platform='windows'][data-interface-theme='native'] .settings-card {
+  border-radius: 8px;
+  box-shadow: 0 1px 2px rgb(var(--shadow-color) / .04);
+}
+
+:root[data-platform='windows'][data-interface-theme='native'] .settings-card-heading {
+  border-radius: 8px 8px 0 0;
+  padding-top: 14px;
+  padding-bottom: 14px;
+}
+
+.windows-hotkey-key {
+  font-family: "Segoe UI Variable Text", "Segoe UI", sans-serif;
+  font-style: normal;
+  letter-spacing: .01em;
+}
+:root[data-platform='windows'] .windows-hotkey-key.text-ink { font-size: 11px; font-weight: 500; }
+.windows-hotkey-separator { color: rgb(var(--faint)); font-size: 10px; font-weight: 400; }
+.windows-hotkey-prompt { display: flex; align-items: center; gap: 8px; color: rgb(var(--accent-text)); font-size: 12px; white-space: nowrap; }
+.windows-hotkey-prompt > span { color: rgb(var(--muted)); font-size: 10px; }
+
+.capture-editor-toolbar { animation: capture-toolbar-enter 110ms ease-out; }
+.capture-output-progress { height: 2px; }
+.capture-output-progress > span {
+  display: block;
+  width: 35%;
+  height: 100%;
+  background: white;
+  animation: capture-processing 900ms linear infinite;
+}
+@keyframes capture-toolbar-enter { from { opacity: 0; } to { opacity: 1; } }
+@keyframes capture-processing { from { transform: translateX(-100%); } to { transform: translateX(300%); } }
+
+@media (max-width: 800px) {
+  :root[data-platform='windows'] .settings-hotkey-row { flex-wrap: wrap; gap: 8px; }
+}
+
+:root[data-result-window='true'],
+:root[data-result-window='true'] body {
+  background: transparent;
 }
 
 /* 自定义滚动条 */
@@ -151,12 +167,12 @@ body {
 }
 
 ::-webkit-scrollbar-thumb {
-  background: var(--gray-300);
+  background: rgb(var(--line-strong));
   border-radius: 4px;
 }
 
 ::-webkit-scrollbar-thumb:hover {
-  background: var(--gray-400);
+  background: rgb(var(--faint));
 }
 
 .result-window-scrollbar {

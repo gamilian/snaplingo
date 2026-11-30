@@ -34,6 +34,7 @@ export interface Provider {
   type: 'ocr' | 'translation';
   status: 'active' | 'inactive' | 'unconfigured';
   isBuiltin: boolean;
+  isLocal?: boolean;
   description?: string;
   requiresApiKey: boolean;
   config?: Record<string, unknown>;
@@ -119,7 +120,7 @@ function createProjection<T>(initialState: T) {
   };
 }
 
-function createDurableSettingsConfiguration(port: DurableSettingsPort) {
+export function createDurableSettingsConfiguration(port: DurableSettingsPort) {
   const projection = createProjection<DurableSettingsConfigurationState>({
     hydrated: false,
     snapshot: null,
@@ -236,6 +237,7 @@ function toTranslationProvider(info: ProviderInfo): Provider {
     type: 'translation',
     status: providerStatus(info.isConfigured, info.isActive),
     isBuiltin: info.isBuiltin,
+    isLocal: info.isLocal ?? false,
     requiresApiKey: info.requiresApiKey,
     protocol: info.protocol ?? undefined,
     endpoint: info.endpoint ?? undefined,
@@ -253,6 +255,7 @@ function toOcrProvider(info: OcrProviderInfo): Provider {
     type: 'ocr',
     status: providerStatus(info.isConfigured, info.isActive),
     isBuiltin: true,
+    isLocal: info.isLocal ?? false,
     requiresApiKey: info.requiresApiKey,
   };
 }
@@ -396,6 +399,17 @@ function createProviderConfiguration(port: SettingsProvidersPort) {
         port.reorderActiveTranslation(reorderedActiveIds),
       );
     },
+    async reorderInactiveTranslation(providerIds: string[]) {
+      const { translationProviders, activeTranslationProviders } = projection.getState();
+      const inactiveIds = translationProviders
+        .map((provider) => provider.id)
+        .filter((id) => !activeTranslationProviders.includes(id));
+      const reorderedInactiveIds = providerIds.filter((id) => inactiveIds.includes(id));
+      if (reorderedInactiveIds.length !== inactiveIds.length) return;
+      await mutateTranslation(() =>
+        port.reorderInactiveTranslation(reorderedInactiveIds),
+      );
+    },
     activateOcr: (providerId: string) =>
       mutateOcr(() => port.activateOcr(providerId)),
     configureOcr(providerId: string, credentials: Record<string, string>) {
@@ -487,6 +501,10 @@ function createHotkeyConfiguration(port: SettingsHotkeysPort) {
     subscribe: projection.subscribe,
     hydrate,
     refresh: () => applyLatestSnapshot(() => port.getHotkeySnapshot()),
+    beginRecording: (recordingId: string) => port.beginHotkeyRecording(recordingId),
+    endRecording: (recordingId: string) => port.endHotkeyRecording(recordingId),
+    subscribeRecordedHotkey: (handler: (event: { recordingId: string; hotkey: string }) => void) =>
+      port.subscribeRecordedHotkey(handler),
     update(category: HotkeyCategory, action: string, hotkey: string) {
       return enqueueUpdate(() =>
         applyLatestSnapshot(() =>

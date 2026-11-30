@@ -1,51 +1,12 @@
-import { useEffect, useRef, useState } from 'react';
-import {
-  sampleImageColor,
-  type ColorSample,
-} from '../../application/image-inspection/colorSampler';
-import {
-  shouldAutoShowCaptureMagnifier,
-  shouldShowMagnifier,
-  shouldTrackCaptureCursorForMagnifier,
-} from '../../application/image-inspection/magnifier';
-import { getMonitorAtVirtualPoint } from './virtualDesktop';
-import type {
-  CaptureSessionView,
-  LogicalRect,
-  MonitorSnapshotView,
-  Point,
-} from './types';
-
-interface CaptureMagnifierHydrationState {
-  hasSession: boolean;
-  hasCursorMonitorPixelSource: boolean;
-  isMagnifierRequested: boolean;
-}
-
-interface CaptureMagnifierRequestState {
-  enabled: boolean;
-  requested: boolean;
-  status: 'idle' | 'loading' | 'selecting' | 'preview' | 'error';
-}
-
-interface CaptureMagnifierRuntimeStateOptions {
-  session: CaptureSessionView | null;
-  status: 'idle' | 'loading' | 'selecting' | 'preview' | 'error';
-  cursorPoint: Point | null;
-  cursorViewportPoint: Point | null;
-  viewportBounds: LogicalRect | null;
-  isMagnifierRequested: boolean;
-}
-
-export interface CaptureMagnifierRuntimeState {
-  hasHydratedPixelSource: boolean;
-  cursorMonitor: MonitorSnapshotView | null;
-  cursorInMonitorPoint: Point | null;
-  shouldTrackMagnifierCursor: boolean;
-  isMagnifierShown: boolean;
-}
+import { useEffect, useRef, useState, type RefObject } from 'react';
+import type { ColorSample } from '../../application/image-inspection/colorSampler';
+import { sampleImageColor } from '../shared/imageSampling';
+import { shouldHydrateCaptureMagnifierPixels } from '../../application/capture-workspace/captureMagnifierState';
+import { captureMonitorImageSource } from '../../application/capture-workspace/captureSnapshot';
+import type { CaptureSessionView, MonitorSnapshotView, Point } from './types';
 
 interface UseCaptureMagnifierPixelSourceOptions {
+  desktopRef: RefObject<HTMLDivElement>;
   session: CaptureSessionView | null;
   isMagnifierRequested: boolean;
   isMagnifierShown: boolean;
@@ -58,71 +19,8 @@ interface UseCaptureMagnifierPixelSourceOptions {
   ) => Promise<unknown>;
 }
 
-export function shouldHydrateCaptureMagnifierPixels({
-  hasCursorMonitorPixelSource,
-  hasSession,
-  isMagnifierRequested,
-}: CaptureMagnifierHydrationState) {
-  return hasSession && !hasCursorMonitorPixelSource && isMagnifierRequested;
-}
-
-export function shouldRequestCaptureMagnifierPixels({
-  enabled,
-  requested,
-  status,
-}: CaptureMagnifierRequestState) {
-  return requested || (enabled && status === 'selecting');
-}
-
-export function getCaptureMagnifierRuntimeState({
-  cursorPoint,
-  cursorViewportPoint,
-  isMagnifierRequested,
-  session,
-  status,
-  viewportBounds,
-}: CaptureMagnifierRuntimeStateOptions): CaptureMagnifierRuntimeState {
-  const hasHydratedPixelSource = Boolean(
-    session?.monitors.some((monitor) => monitor.image_base64),
-  );
-  const cursorMonitor =
-    session && cursorPoint
-      ? getMonitorAtVirtualPoint(session.monitors, cursorPoint)
-      : null;
-  const cursorInMonitorPoint =
-    cursorPoint && cursorMonitor
-      ? {
-          x: cursorPoint.x - cursorMonitor.logical_bounds.x,
-          y: cursorPoint.y - cursorMonitor.logical_bounds.y,
-        }
-      : null;
-  const hasMagnifierPixelSource = Boolean(cursorMonitor?.image_base64);
-  const isMagnifierAutoRequested = shouldAutoShowCaptureMagnifier({
-    status,
-    hasHydratedPixels: hasMagnifierPixelSource,
-  });
-
-  return {
-    hasHydratedPixelSource,
-    cursorMonitor,
-    cursorInMonitorPoint,
-    shouldTrackMagnifierCursor: shouldTrackCaptureCursorForMagnifier({
-      status,
-      requested: isMagnifierRequested,
-      hasHydratedPixels: hasHydratedPixelSource,
-    }),
-    isMagnifierShown: shouldShowMagnifier({
-      requested: isMagnifierRequested,
-      automatic: isMagnifierAutoRequested,
-      hasCursorMonitor: hasMagnifierPixelSource,
-      hasViewportCursor: Boolean(cursorViewportPoint),
-      hasImageCursor: Boolean(cursorInMonitorPoint),
-      hasViewportBounds: Boolean(viewportBounds),
-    }),
-  };
-}
-
 export function useCaptureMagnifierPixelSource({
+  desktopRef,
   cursorInMonitorPoint,
   cursorMonitor,
   ensureCaptureMonitorHydrated,
@@ -148,7 +46,7 @@ export function useCaptureMagnifierPixelSource({
       !cursorMonitor ||
       !shouldHydrateCaptureMagnifierPixels({
         hasSession: true,
-        hasCursorMonitorPixelSource: Boolean(cursorMonitor.image_base64),
+        hasCursorMonitorPixelSource: Boolean(captureMonitorImageSource(cursorMonitor)),
         isMagnifierRequested,
       })
     ) {
@@ -166,14 +64,17 @@ export function useCaptureMagnifierPixelSource({
   ]);
 
   useEffect(() => {
-    if (!isMagnifierShown || !cursorMonitor?.image_base64) return;
+    const source = captureMonitorImageSource(cursorMonitor);
+    if (!isMagnifierShown || !cursorMonitor || !source) return;
     if (sampleSourceByMonitorRef.current.has(cursorMonitor.id)) return;
 
     let disposed = false;
     const monitorId = cursorMonitor.id;
-    const image = new Image();
-    image.decoding = 'async';
-    image.onload = () => {
+    const image = Array.from(
+      desktopRef.current?.querySelectorAll<HTMLImageElement>('[data-capture-monitor]') ?? [],
+    ).find((image) => image.dataset.captureMonitor === monitorId);
+    if (!image) return;
+    void image.decode().then(() => {
       if (disposed) return;
 
       const canvas = document.createElement('canvas');
@@ -181,13 +82,12 @@ export function useCaptureMagnifierPixelSource({
       canvas.height = 1;
       sampleSourceByMonitorRef.current.set(monitorId, { image, canvas });
       setSampleSourceVersion((version) => version + 1);
-    };
-    image.src = `data:image/png;base64,${cursorMonitor.image_base64}`;
+    }).catch(() => undefined);
 
     return () => {
       disposed = true;
     };
-  }, [cursorMonitor?.id, cursorMonitor?.image_base64, isMagnifierShown]);
+  }, [desktopRef, cursorMonitor?.id, cursorMonitor?.image_base64, cursorMonitor?.image_url, isMagnifierShown]);
 
   useEffect(() => {
     if (!isMagnifierShown || !cursorInMonitorPoint || !cursorMonitor) {

@@ -1,5 +1,5 @@
 use crate::application::result_window::{ResultWindowOpenRequest, ResultWindowRuntime};
-use crate::application::SelectionTextMode;
+use crate::application::SystemPermission;
 use crate::{commands, settings_window, AppState};
 use tauri::Manager;
 
@@ -40,15 +40,27 @@ pub(crate) enum AppAction {
 }
 
 pub(crate) fn dispatch_app_action(app: tauri::AppHandle, action: AppAction) {
-    if action_requires_permissions(action) {
-        let state = app.state::<AppState>();
-        if !state.permissions.status().all_granted() {
-            if let Err(err) = settings_window::show_settings_window(&app) {
-                log::error!("Failed to show required permissions window: {}", err);
+    let state = app.state::<AppState>();
+    if !action_permissions_granted(action, state.permissions.status()) {
+        let permission = match action {
+            AppAction::OpenCapture(_) => Some(SystemPermission::ScreenRecording),
+            AppAction::TranslateSelection => Some(SystemPermission::Accessibility),
+            _ => None,
+        };
+        if let Some(permission) = permission {
+            if let Err(error) = state.permissions.request(permission) {
+                log::warn!("Failed to request permission: {}", error);
             }
-            return;
         }
+        if let Err(err) = settings_window::show_settings_window_at(
+            &app,
+            Some(settings_window::SettingsWindowRoute::Permissions),
+        ) {
+            log::error!("Failed to show required permissions window: {}", err);
+        }
+        return;
     }
+    drop(state);
 
     match action {
         AppAction::OpenCapture(mode) => {
@@ -60,28 +72,7 @@ pub(crate) fn dispatch_app_action(app: tauri::AppHandle, action: AppAction) {
         AppAction::TranslateSelection => {
             tauri::async_runtime::spawn(async move {
                 let state = app.state::<AppState>();
-                let mode = match state.settings.configuration.snapshot() {
-                    Ok(settings) => {
-                        SelectionTextMode::from_setting(&settings.translation.selection_text_mode)
-                    }
-                    Err(err) => {
-                        log::error!("Failed to load selection translation settings: {}", err);
-                        return;
-                    }
-                };
-                let snapshot = match state.selection.acquirer.acquire_with_mode(mode).await {
-                    Ok(snapshot) => snapshot,
-                    Err(err) => {
-                        log::error!("Failed to acquire selected text: {}", err);
-                        return;
-                    }
-                };
-                if let Err(err) = open_result_window_request(
-                    &state.result_window,
-                    ResultWindowOpenRequest::selection_translation(snapshot.text),
-                )
-                .await
-                {
+                if let Err(err) = state.selection.translation.open().await {
                     log::error!("Failed to open selection translation window: {}", err);
                 }
             });
@@ -156,11 +147,15 @@ pub(crate) fn dispatch_app_action(app: tauri::AppHandle, action: AppAction) {
     }
 }
 
-fn action_requires_permissions(action: AppAction) -> bool {
-    !matches!(
-        action,
-        AppAction::OpenSettings | AppAction::OpenHistory | AppAction::OpenAbout | AppAction::Quit
-    )
+fn action_permissions_granted(
+    action: AppAction,
+    status: crate::application::RequiredPermissionsStatus,
+) -> bool {
+    match action {
+        AppAction::OpenCapture(_) => status.screen_recording,
+        AppAction::TranslateSelection => status.accessibility,
+        _ => true,
+    }
 }
 
 fn dispatch_result_window_open(app: tauri::AppHandle, request: ResultWindowOpenRequest) {
@@ -194,7 +189,7 @@ mod tests {
     };
 
     use super::{
-        action_requires_permissions, open_result_window_request, AppAction, CaptureLaunchMode,
+        action_permissions_granted, open_result_window_request, AppAction, CaptureLaunchMode,
     };
 
     #[test]
@@ -216,12 +211,41 @@ mod tests {
     }
 
     #[test]
-    fn blocks_feature_actions_until_required_permissions_are_granted() {
-        assert!(action_requires_permissions(AppAction::OpenCapture(
-            CaptureLaunchMode::Screenshot
-        )));
-        assert!(!action_requires_permissions(AppAction::OpenSettings));
-        assert!(!action_requires_permissions(AppAction::Quit));
+    fn each_action_requires_only_the_permissions_it_uses() {
+        use crate::application::RequiredPermissionsStatus;
+        let none = RequiredPermissionsStatus {
+            screen_recording: false,
+            accessibility: false,
+        };
+        let screen = RequiredPermissionsStatus {
+            screen_recording: true,
+            ..none
+        };
+        let accessibility = RequiredPermissionsStatus {
+            accessibility: true,
+            ..none
+        };
+        let capture = AppAction::OpenCapture(CaptureLaunchMode::Screenshot);
+        assert!(!action_permissions_granted(capture, none));
+        assert!(action_permissions_granted(capture, screen));
+        assert!(!action_permissions_granted(capture, accessibility));
+        assert!(action_permissions_granted(
+            AppAction::TranslateSelection,
+            accessibility
+        ));
+        assert!(!action_permissions_granted(
+            AppAction::TranslateSelection,
+            screen
+        ));
+        for action in [
+            AppAction::OpenTranslationWindow,
+            AppAction::RunFileOcr,
+            AppAction::PinClipboardImage,
+            AppAction::OpenSettings,
+            AppAction::Quit,
+        ] {
+            assert!(action_permissions_granted(action, none));
+        }
     }
 
     struct Window;

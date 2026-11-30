@@ -7,8 +7,8 @@ use crate::application::result_window::ResultWindowRuntime;
 use crate::application::{
     CaptureCursorMover, CaptureOutput, CaptureSessionRuntime, CaptureSessions, Favorites, History,
     HotkeyRuntime, LibraryIndex, OcrHistoryReplay, PinnedImageRuntime, RequiredPermissions,
-    ScreenshotFavoriteCapture, ScreenshotFavorites, SelectedTextAcquirer, SettingsApplication,
-    SettingsConfiguration, TtsRuntime,
+    ScreenshotFavoriteCapture, ScreenshotFavorites, SettingsApplication, SettingsConfiguration,
+    TtsRuntime,
 };
 use crate::infrastructure::events::EventBus;
 use crate::infrastructure::storage::SqliteAppLogRepository;
@@ -23,6 +23,7 @@ pub struct SettingsRuntime {
 pub struct ProviderRuntime {
     pub translation: Arc<TranslationCoordinator>,
     pub ocr: Arc<OcrCoordinator>,
+    pub(crate) file_ocr: Arc<crate::application::providers::ocr::FileOcr>,
     pub administration: Arc<ProviderAdministration>,
 }
 
@@ -51,7 +52,7 @@ pub struct FavoritesRuntime {
 }
 
 pub struct SelectionRuntime {
-    pub acquirer: Arc<SelectedTextAcquirer>,
+    pub(crate) translation: Arc<crate::application::selected_text::SelectionTranslation>,
 }
 
 pub struct LogsRuntime {
@@ -59,6 +60,7 @@ pub struct LogsRuntime {
 }
 
 pub struct AppState {
+    pub updates: Arc<crate::application::updates::AppUpdates>,
     pub permissions: Arc<RequiredPermissions>,
     pub settings: Arc<SettingsRuntime>,
     pub providers: Arc<ProviderRuntime>,
@@ -70,7 +72,6 @@ pub struct AppState {
     pub selection: Arc<SelectionRuntime>,
     pub logs: Arc<LogsRuntime>,
     pub tts: Arc<TtsRuntime>,
-    #[allow(dead_code)] // Wired in Task 3; commands consume it in the following Task 4.
     pub(crate) result_window: Arc<ResultWindowRuntime>,
 }
 
@@ -78,6 +79,7 @@ impl AppState {
     /// Gracefully shutdown the application, waiting for pending events to complete
     pub async fn shutdown(&self) -> Result<()> {
         log::info!("Starting graceful shutdown...");
+        self.capture.runtime.cancel_background_ocr();
 
         // Wait for all pending events to complete (max 5 seconds)
         let drained = self

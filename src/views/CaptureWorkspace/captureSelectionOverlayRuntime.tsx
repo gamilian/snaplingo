@@ -1,6 +1,7 @@
 import {
+  memo,
   useCallback,
-  useEffect,
+  useLayoutEffect,
   useMemo,
   useRef,
   type Ref,
@@ -10,6 +11,7 @@ import { getCaptureSelectionOverlayCanvasClassName } from './capturePresentation
 import {
   drawCaptureSelectionOverlayFrame,
   getCaptureSelectionOverlayFrame,
+  type CaptureSelectionOverlayFrameInput,
   type CaptureSelectionOverlayFrame,
 } from './captureSelectionOverlay';
 import type { LogicalRect } from './types';
@@ -34,6 +36,8 @@ interface UseCaptureSelectionOverlayOptions {
   status: CaptureSelectionOverlayStatus;
   selectionBounds: LogicalRect | null;
   selection: LogicalRect | null;
+  monitors: CaptureSelectionOverlayFrameInput['monitors'];
+  outputPixelScale: number | null | undefined;
   viewportBounds: LogicalRect | null;
   draftSelectionRef: RefObject<LogicalRect | null>;
   hoverSelectionRef: RefObject<LogicalRect | null>;
@@ -67,7 +71,7 @@ export function getSelectionOverlayCanvasSize(
   };
 }
 
-export function CaptureSelectionOverlayCanvas({
+export const CaptureSelectionOverlayCanvas = memo(function CaptureSelectionOverlayCanvas({
   canvasRef,
   cssSize,
   pixelRatio,
@@ -87,7 +91,7 @@ export function CaptureSelectionOverlayCanvas({
       aria-hidden="true"
     />
   );
-}
+});
 
 export function useCaptureSelectionOverlay({
   draftSelectionRef,
@@ -98,11 +102,12 @@ export function useCaptureSelectionOverlay({
   selectionMaskColor,
   selection,
   selectionBounds,
+  monitors,
+  outputPixelScale,
   status,
   viewportBounds,
 }: UseCaptureSelectionOverlayOptions) {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
-  const animationFrameRef = useRef<number | null>(null);
   const frameRef = useRef<CaptureSelectionOverlayFrame | null>(null);
   const cssSize = useMemo(
     () => getSelectionOverlayCanvasSize(viewportBounds),
@@ -151,19 +156,20 @@ export function useCaptureSelectionOverlay({
         selection: activeSelection,
         draftSelection,
         hoverSelection,
+        monitors,
+        outputPixelScale,
         showSelectionSize,
       });
 
-      if (animationFrameRef.current !== null) return;
-
-      animationFrameRef.current = window.requestAnimationFrame(() => {
-        animationFrameRef.current = null;
-        paintFrame(frameRef.current);
-      });
+      // Pointer input is already coalesced per frame. Paint during this commit
+      // instead of queuing a second frame behind the latest pointer position.
+      paintFrame(frameRef.current);
     },
     [
       draftSelectionRef,
       hoverSelectionRef,
+      monitors,
+      outputPixelScale,
       paintFrame,
       selection,
       selectionBounds,
@@ -179,17 +185,11 @@ export function useCaptureSelectionOverlay({
 
   const getCurrentFrame = useCallback(() => frameRef.current, []);
 
-  useEffect(() => {
+  const draftSelection = draftSelectionRef.current;
+  const hoverSelection = hoverSelectionRef.current;
+  useLayoutEffect(() => {
     schedulePaint();
-  }, [schedulePaint, selection, viewportBounds]);
-
-  useEffect(() => {
-    return () => {
-      if (animationFrameRef.current !== null) {
-        window.cancelAnimationFrame(animationFrameRef.current);
-      }
-    };
-  }, []);
+  }, [schedulePaint, selection, draftSelection, hoverSelection, viewportBounds]);
 
   return {
     canvasRef,

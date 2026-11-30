@@ -4659,6 +4659,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "bfc194758a2d5d7540b1ad283bfb9ca318ec608991892326e95b428230b2689b"
 dependencies = [
  "objc2",
+ "objc2-core-foundation",
  "objc2-foundation",
 ]
 
@@ -6126,6 +6127,7 @@ dependencies = [
  "async-trait",
  "base64 0.21.7",
  "chrono",
+ "clipboard-win",
  "core-foundation 0.9.4",
  "core-graphics 0.23.2",
  "dirs 5.0.1",
@@ -6142,10 +6144,13 @@ dependencies = [
  "objc2-foundation",
  "objc2-vision",
  "parking_lot",
+ "regex",
  "reqwest 0.11.27",
  "rusqlite",
+ "semver",
  "serde",
  "serde_json",
+ "sha2",
  "syn 2.0.117",
  "tauri",
  "tauri-build",

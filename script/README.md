@@ -2,6 +2,8 @@
 
 这个目录包含用于构建和测试 SnapLingo 应用的脚本。
 
+完整的免费 GitHub Actions 发布、证书设置和验收流程见 [发布指南](../docs/RELEASING.md)。Windows 安装包主要在 Actions 构建。macOS 官方包目标为 12+，默认使用系统 OCR，不依赖用户安装 Homebrew/Tesseract。
+
 ## 脚本列表
 
 ### `npm run tauri:build` - 桌面发布构建
@@ -87,14 +89,18 @@ npm run tauri:build:beta
 
 macOS 构建会跳过 Tauri 的 Finder AppleScript 布局步骤，避免要求 Terminal、IDE 或构建代理取得“控制 Finder”的自动化权限。签名后处理仍会生成包含 SnapLingo 和 Applications 链接的 DMG。
 
-未配置 Developer ID 时，脚本会使用稳定的本地证书签名，以保证同一台 Mac 重建后系统权限身份保持稳定。该证书不受 Apple Gatekeeper 信任，因此测试者首次安装必须：
+GitHub Actions 的 Desktop packages 使用仓库 Secrets 中的固定自签名证书，配置见 [发布指南](../docs/RELEASING.md#3-macos-固定自签名证书)；普通 CI 使用 ad-hoc，不读取发布密钥。`import-macos-certificate.mjs` 核对指纹并导入临时钥匙串，不修改系统信任，也不在失败时回退到 ad-hoc。Mac 本地可通过 `SNAPLINGO_CODESIGN_IDENTITY` 指定同一长期自签名身份。自签名可以保持升级前后的代码身份，不能用于 Apple 公证。
+
+该测试包不受 Apple Gatekeeper 信任，因此测试者首次安装必须：
 
 1. 将 SnapLingo 拖入“应用程序”。
 2. 尝试打开一次，然后进入“系统设置 > 隐私与安全性”。
 3. 点击“仍要打开”，输入 Mac 登录密码并确认。
-4. SnapLingo 首次启动会先打开应用设置窗口；权限不足时在窗口内显示引导，依次点击“打开屏幕录制设置”和“打开辅助功能设置”完成授权。应用不会在页面显示前主动请求权限。
+4. SnapLingo 首次启动会先打开应用设置窗口；截图授权弹窗仅提供“去授权”和“稍后”，返回后自动检测。选中文本和界面元素检测按需要求辅助功能；文本翻译和文件 OCR 不受这两项权限阻拦。重装后可在“通用 → 系统权限 → 授权遇到问题？”重新检测或重新授权；只在 macOS 提示时使用“重启 SnapLingo”。
 
-“仍要打开”及登录密码属于 Gatekeeper 的未知开发者放行流程；后续屏幕录制和辅助功能属于应用能力授权。此构建仅用于已知测试者，不作为公开发布包。
+“通用 → 关于”可自动查找 GitHub 最新正式版，下载校验后打开对应架构的安装包。此流程完全免费；按安装器提示覆盖安装，保留原有设置与历史。后续发布必须使用新的版本号，不能依赖替换同一版本文件触发升级。
+
+“仍要打开”及登录密码属于 Gatekeeper 的未知开发者放行流程；后续屏幕录制和辅助功能属于应用能力授权。此构建仅用于已知测试者，不作为“直接双击即受信任”的公开发布包。不要指导用户关闭 Gatekeeper、运行 `xattr -cr`，或尝试由安装包修改 TCC 数据库。
 
 Provider 的 Endpoint、Base URL、API Key 和 Secret Key 统一以未加密形式保存在本机 `snaplingo.db`。正式运行时不会构造或访问系统钥匙串；遗留钥匙串记录会被忽略。Unix 平台的应用数据目录和数据库权限分别限制为 `0700` 和 `0600`。
 

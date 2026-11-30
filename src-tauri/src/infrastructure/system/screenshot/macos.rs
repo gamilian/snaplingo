@@ -1,6 +1,7 @@
 use super::geometry::{
     monitor_layout_from_physical_geometry, monitor_snapshot_from_physical_geometry,
 };
+use super::macos_window_list::{visible_windows, VisibleWindow};
 use crate::application::CaptureSessionSource;
 use crate::domain::capture::{
     CapturedCursor, ControlCandidate, LogicalPoint, LogicalRect, MonitorLayout, MonitorSnapshot,
@@ -26,7 +27,7 @@ use objc2_app_kit::{NSCursor, NSEvent};
 use std::io::Cursor;
 use std::ptr;
 use std::time::Instant;
-use xcap::{Monitor, Window};
+use xcap::Monitor;
 
 pub struct MacOSCaptureSessionSource;
 
@@ -83,7 +84,7 @@ fn screen_capture_unavailable_error(
     access: ScreenCaptureAccessStatus,
 ) -> AppError {
     AppError::System(format!(
-        "无法捕获屏幕：{}。屏幕录制权限预检：初始={}，已请求={}，请求后={}。请确认“系统设置 > 隐私与安全性 > 屏幕录制”中授权的是当前运行的 SnapLingo，然后完全退出并重新打开。{}",
+        "无法捕获屏幕：{}。屏幕录制权限预检：初始={}，已请求={}，请求后={}。请在“SnapLingo 设置 > 通用 > 系统权限”重新检测；若重装后旧授权失效，可修复屏幕录制授权。仅在 macOS 提示时重启应用。{}",
         operation,
         access.initially_granted,
         access.request_attempted,
@@ -115,8 +116,33 @@ fn macos_app_bundle_path(executable_path: &std::path::Path) -> Option<std::path:
         .map(std::path::Path::to_path_buf)
 }
 
-/// Convert CGImage to PNG bytes
+/// Encode a captured image with the options used by the output path.
 fn image_to_png(cg_image: CGImage) -> Result<Vec<u8>, AppError> {
+    image_to_png_with_options(
+        cg_image,
+        capture_png_compression_type(),
+        capture_png_filter_type(),
+    )
+}
+
+/// Encode a monitor snapshot for the selection surface.
+///
+/// The browser decodes this image immediately before the capture window is
+/// revealed. Stored PNG blocks keep that critical path CPU-light while the
+/// final selection is re-encoded by the output pipeline.
+fn image_to_preview_png(cg_image: CGImage) -> Result<Vec<u8>, AppError> {
+    image_to_png_with_options(
+        cg_image,
+        preview_png_compression_type(),
+        preview_png_filter_type(),
+    )
+}
+
+fn image_to_png_with_options(
+    cg_image: CGImage,
+    compression: PngCompressionType,
+    filter: PngFilterType,
+) -> Result<Vec<u8>, AppError> {
     let total_start = Instant::now();
     let width = cg_image.width();
     let height = cg_image.height();
@@ -131,11 +157,7 @@ fn image_to_png(cg_image: CGImage) -> Result<Vec<u8>, AppError> {
     let encode_start = Instant::now();
     let mut png_data = Vec::new();
     let mut cursor = Cursor::new(&mut png_data);
-    let encoder = PngEncoder::new_with_quality(
-        &mut cursor,
-        capture_png_compression_type(),
-        capture_png_filter_type(),
-    );
+    let encoder = PngEncoder::new_with_quality(&mut cursor, compression, filter);
 
     encoder
         .write_image(
@@ -212,6 +234,16 @@ fn capture_png_compression_type() -> PngCompressionType {
 }
 
 fn capture_png_filter_type() -> PngFilterType {
+    // Neighboring screen pixels are correlated. Sub keeps the fast encoder from
+    // falling back to near-raw PNG payloads for gradients and desktop backgrounds.
+    PngFilterType::Sub
+}
+
+fn preview_png_compression_type() -> PngCompressionType {
+    PngCompressionType::Uncompressed
+}
+
+fn preview_png_filter_type() -> PngFilterType {
     PngFilterType::NoFilter
 }
 
@@ -360,7 +392,7 @@ fn capture_visible_display_snapshot(
         .ok_or_else(|| screen_capture_unavailable_error("显示器截图返回空图像", access))?;
     let width = image.width() as u32;
     let height = image.height() as u32;
-    let png_data = image_to_png(image)?;
+    let png_data = image_to_preview_png(image)?;
     let x = monitor
         .x()
         .map_err(|e| AppError::System(format!("Failed to read monitor x: {}", e)))?;
@@ -369,6 +401,11 @@ fn capture_visible_display_snapshot(
         .map_err(|e| AppError::System(format!("Failed to read monitor y: {}", e)))?;
     let scale_factor = monitor.scale_factor().unwrap_or(1.0).max(1.0) as f64;
     let id = format!("monitor-{}", display_id);
+
+    log::info!(
+        "[capture-input] snapshot display={} origin=({}, {}) pixels={}x{} scale={} active={} asleep={}",
+        display_id, x, y, width, height, scale_factor, display.is_active(), display.is_asleep(),
+    );
 
     Ok(monitor_snapshot_from_visible_display_capture(
         id,
@@ -442,53 +479,22 @@ fn logical_to_physical_extent(value: u32, scale_factor: f64) -> u32 {
 fn capture_visible_window_candidates(
     monitors: &[MonitorSnapshot],
 ) -> Result<Vec<WindowCandidate>, AppError> {
-    let windows = Window::all()
-        .map_err(|e| AppError::System(format!("Failed to enumerate windows: {}", e)))?;
-
-    let mut candidates = Vec::new();
-    for (index, window) in windows.iter().enumerate() {
-        let Ok(is_minimized) = window.is_minimized() else {
-            continue;
-        };
-        if is_minimized {
-            continue;
-        }
-
-        let title = window.title().unwrap_or_default();
-        let app_name = window.app_name().unwrap_or_default();
-        if should_skip_window_candidate(&title, &app_name) {
-            continue;
-        }
-
-        let Ok(width) = window.width() else {
-            continue;
-        };
-        let Ok(height) = window.height() else {
-            continue;
-        };
-        if width < 2 || height < 2 {
-            continue;
-        }
-
-        let Ok(x) = window.x() else {
-            continue;
-        };
-        let Ok(y) = window.y() else {
-            continue;
-        };
-        let id = window
-            .id()
-            .map(|id| format!("window-{}", id))
-            .unwrap_or_else(|_| format!("window-{}", index));
-
-        if let Some(candidate) = window_candidate_from_logical_geometry(
-            id, title, app_name, x, y, width, height, monitors,
-        ) {
-            candidates.push(candidate);
-        }
-    }
-
-    Ok(candidates)
+    Ok(visible_windows()?
+        .into_iter()
+        .filter(|window| !should_skip_window_candidate(&window.title, &window.app_name))
+        .filter_map(|window| {
+            window_candidate_from_logical_geometry(
+                format!("window-{}", window.id),
+                window.title,
+                window.app_name,
+                window.bounds.x as i32,
+                window.bounds.y as i32,
+                window.bounds.width as u32,
+                window.bounds.height as u32,
+                monitors,
+            )
+        })
+        .collect())
 }
 
 fn capture_control_candidate_at(
@@ -506,10 +512,7 @@ fn capture_control_candidate_at(
     let Some(window) = visible_window_at_point(point)? else {
         return Ok(None);
     };
-    let pid = window
-        .pid()
-        .map_err(|e| AppError::System(format!("Failed to read window process: {}", e)))?;
-    let application = unsafe { AXUIElementCreateApplication(pid as i32) };
+    let application = unsafe { AXUIElementCreateApplication(window.owner_pid) };
     if application.is_null() {
         return Ok(None);
     }
@@ -522,31 +525,14 @@ fn capture_control_candidate_at(
     Ok(result)
 }
 
-fn visible_window_at_point(point: &LogicalPoint) -> Result<Option<Window>, AppError> {
-    let windows = Window::all()
-        .map_err(|e| AppError::System(format!("Failed to enumerate windows: {}", e)))?;
-
-    Ok(windows.into_iter().find(|window| {
-        if window.is_minimized().unwrap_or(true) {
-            return false;
-        }
-        let title = window.title().unwrap_or_default();
-        let app_name = window.app_name().unwrap_or_default();
-        if should_skip_window_candidate(&title, &app_name) {
-            return false;
-        }
-        let Ok(x) = window.x() else { return false };
-        let Ok(y) = window.y() else { return false };
-        let Ok(width) = window.width() else {
-            return false;
-        };
-        let Ok(height) = window.height() else {
-            return false;
-        };
-        point.x >= x as f64
-            && point.x < x as f64 + width as f64
-            && point.y >= y as f64
-            && point.y < y as f64 + height as f64
+fn visible_window_at_point(point: &LogicalPoint) -> Result<Option<VisibleWindow>, AppError> {
+    Ok(visible_windows()?.into_iter().find(|window| {
+        let bounds = &window.bounds;
+        !should_skip_window_candidate(&window.title, &window.app_name)
+            && point.x >= bounds.x
+            && point.x < bounds.x + bounds.width
+            && point.y >= bounds.y
+            && point.y < bounds.y + bounds.height
     }))
 }
 
@@ -685,6 +671,21 @@ fn should_skip_window_candidate(title: &str, app_name: &str) -> bool {
 
 #[async_trait::async_trait]
 impl CaptureSessionSource for MacOSCaptureSessionSource {
+    fn selection_monitor_id(&self) -> Result<Option<String>, AppError> {
+        // With separate display Spaces, macOS clips a spanning NSWindow to one
+        // screen. Keep the selection surface on the screen under the trigger.
+        let mouse = NSEvent::mouseLocation();
+        let desktop_y = CGDisplay::main().bounds().size.height - mouse.y;
+        let monitor = Monitor::from_point(mouse.x.floor() as i32, desktop_y.floor() as i32)
+            .map_err(|error| {
+                AppError::System(format!("Failed to locate capture monitor: {error}"))
+            })?;
+        let display_id = monitor.id().map_err(|error| {
+            AppError::System(format!("Failed to read capture monitor id: {error}"))
+        })?;
+        Ok(Some(format!("monitor-{display_id}")))
+    }
+
     async fn capture_monitor_snapshots(&self) -> Result<Vec<MonitorSnapshot>, AppError> {
         capture_visible_display_snapshots()
     }
@@ -747,6 +748,7 @@ impl CaptureSessionSource for MacOSCaptureSessionSource {
     async fn capture_control_candidate(
         &self,
         point: &LogicalPoint,
+        _monitors: &[MonitorSnapshot],
     ) -> Result<Option<ControlCandidate>, AppError> {
         capture_control_candidate_at(point)
     }
@@ -785,6 +787,28 @@ impl CaptureSessionSource for MacOSCaptureSessionSource {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    #[ignore = "manual local WindowServer timing probe"]
+    fn benchmark_capture_window_candidates() {
+        let monitors = capture_visible_display_layouts()
+            .unwrap()
+            .into_iter()
+            .map(|layout| crate::domain::capture::monitor_snapshot_from_layout(layout, Vec::new()))
+            .collect::<Vec<_>>();
+        let mut durations = Vec::new();
+        let mut candidate_count = 0;
+        for _ in 0..11 {
+            let start = Instant::now();
+            candidate_count = capture_visible_window_candidates(&monitors).unwrap().len();
+            durations.push(elapsed_ms(start));
+        }
+        durations.sort_by(f64::total_cmp);
+        eprintln!(
+            "window candidate samples=11 candidates={} median_ms={:.3} min_ms={:.3} max_ms={:.3}",
+            candidate_count, durations[5], durations[0], durations[10],
+        );
+    }
 
     #[test]
     fn builds_captured_cursor_from_appkit_bottom_left_coordinates() {
@@ -949,7 +973,59 @@ mod tests {
         );
         assert_eq!(
             capture_png_filter_type(),
+            image::codecs::png::FilterType::Sub
+        );
+        assert_eq!(
+            preview_png_compression_type(),
+            image::codecs::png::CompressionType::Uncompressed
+        );
+        assert_eq!(
+            preview_png_filter_type(),
             image::codecs::png::FilterType::NoFilter
+        );
+    }
+
+    #[test]
+    fn capture_png_compresses_desktop_gradients_without_changing_pixels() {
+        use core_graphics::{
+            base::{kCGBitmapByteOrder32Little, kCGImageAlphaPremultipliedFirst},
+            color_space::CGColorSpace,
+            data_provider::CGDataProvider,
+        };
+
+        let (width, height) = (512, 256);
+        let rgba = image::RgbaImage::from_fn(width, height, |x, y| {
+            image::Rgba([(x / 2) as u8, y as u8, ((x + y) / 3) as u8, 255])
+        });
+        let mut bgra = rgba.as_raw().clone();
+        for pixel in bgra.chunks_exact_mut(4) {
+            pixel.swap(0, 2);
+        }
+        let provider = CGDataProvider::from_buffer(std::sync::Arc::new(bgra));
+        let screenshot = CGImage::new(
+            width as usize,
+            height as usize,
+            8,
+            32,
+            width as usize * 4,
+            &CGColorSpace::create_device_rgb(),
+            kCGBitmapByteOrder32Little | kCGImageAlphaPremultipliedFirst,
+            &provider,
+            false,
+            0,
+        );
+        let preview_png = image_to_preview_png(screenshot.clone()).unwrap();
+        assert_eq!(
+            image::load_from_memory(&preview_png).unwrap().to_rgba8(),
+            rgba
+        );
+
+        let png = image_to_png(screenshot).unwrap();
+        assert_eq!(image::load_from_memory(&png).unwrap().to_rgba8(), rgba);
+        assert!(
+            png.len() < rgba.as_raw().len() / 2,
+            "desktop gradient PNG expanded to {} bytes",
+            png.len(),
         );
     }
 
