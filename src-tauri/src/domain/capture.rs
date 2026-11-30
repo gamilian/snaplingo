@@ -67,6 +67,71 @@ pub struct PhysicalPoint {
     pub y: i32,
 }
 
+/// Rectangle region in physical screen pixels requested from a capture source.
+#[derive(Debug, Clone, Copy)]
+pub struct ScreenRegion {
+    pub x: i32,
+    pub y: i32,
+    pub width: u32,
+    pub height: u32,
+}
+
+/// Frozen screenshot data for one monitor.
+#[derive(Debug, Clone)]
+pub struct MonitorSnapshot {
+    pub id: String,
+    pub logical_bounds: LogicalRect,
+    pub physical_bounds: PhysicalRect,
+    pub scale_factor: f64,
+    pub png_data: Vec<u8>,
+}
+
+/// Monitor geometry without captured pixels.
+#[derive(Debug, Clone)]
+pub struct MonitorLayout {
+    pub id: String,
+    pub logical_bounds: LogicalRect,
+    pub physical_bounds: PhysicalRect,
+    pub scale_factor: f64,
+}
+
+/// Cursor captured with a frozen desktop snapshot.
+#[derive(Debug, Clone)]
+pub struct CapturedCursor {
+    pub logical_position: LogicalPoint,
+    pub hotspot: LogicalPoint,
+    pub image_width: u32,
+    pub image_height: u32,
+    pub scale_factor: f64,
+    pub png_data: Vec<u8>,
+}
+
+/// Window candidate available for automatic Capture Session selection.
+#[derive(Debug, Clone, PartialEq)]
+pub struct WindowCandidate {
+    pub id: String,
+    pub title: String,
+    pub app_name: String,
+    pub logical_bounds: LogicalRect,
+}
+
+/// Interface element available for precise automatic Capture Session selection.
+#[derive(Debug, Clone, PartialEq)]
+pub struct ControlCandidate {
+    pub id: String,
+    pub logical_bounds: LogicalRect,
+}
+
+pub fn monitor_snapshot_from_layout(layout: MonitorLayout, png_data: Vec<u8>) -> MonitorSnapshot {
+    MonitorSnapshot {
+        id: layout.id,
+        logical_bounds: layout.logical_bounds,
+        physical_bounds: layout.physical_bounds,
+        scale_factor: layout.scale_factor,
+        png_data,
+    }
+}
+
 /// Identifier for a frozen screenshot capture session.
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(transparent)]
@@ -126,7 +191,13 @@ pub struct PinnedImageView {
 #[serde(tag = "type", rename_all = "camelCase")]
 pub enum CaptureOutputAction {
     Copy,
-    Save { path: String },
+    Save {
+        path: String,
+        format: String,
+        quality: u8,
+        #[serde(rename = "copyAfterSave")]
+        copy_after_save: bool,
+    },
     Pin,
 }
 
@@ -160,11 +231,6 @@ pub enum AnnotationCommand {
         color: [u8; 4],
         stroke_width: u32,
     },
-    Polyline {
-        points: Vec<LogicalPoint>,
-        color: [u8; 4],
-        stroke_width: u32,
-    },
     Freehand {
         points: Vec<LogicalPoint>,
         color: [u8; 4],
@@ -176,12 +242,13 @@ pub enum AnnotationCommand {
         stroke_width: u32,
     },
     Mosaic {
-        rect: LogicalRect,
+        points: Vec<LogicalPoint>,
+        stroke_width: u32,
         block_size: u32,
     },
-    Blur {
-        rect: LogicalRect,
-        radius: u32,
+    Eraser {
+        points: Vec<LogicalPoint>,
+        stroke_width: u32,
     },
     Text {
         position: LogicalPoint,
@@ -204,6 +271,33 @@ mod tests {
     use super::*;
 
     #[test]
+    fn monitor_snapshot_keeps_coordinate_metadata_with_png_data() {
+        let snapshot = MonitorSnapshot {
+            id: "primary".to_string(),
+            logical_bounds: LogicalRect {
+                x: 0.0,
+                y: 0.0,
+                width: 100.0,
+                height: 50.0,
+            },
+            physical_bounds: PhysicalRect {
+                x: 0,
+                y: 0,
+                width: 200,
+                height: 100,
+            },
+            scale_factor: 2.0,
+            png_data: vec![1, 2, 3],
+        };
+
+        assert_eq!(snapshot.id, "primary");
+        assert_eq!(snapshot.logical_bounds.width, 100.0);
+        assert_eq!(snapshot.physical_bounds.width, 200);
+        assert_eq!(snapshot.scale_factor, 2.0);
+        assert_eq!(snapshot.png_data, vec![1, 2, 3]);
+    }
+
+    #[test]
     fn capture_session_id_serializes_as_string() {
         let id = CaptureSessionId("session-1".to_string());
 
@@ -216,12 +310,18 @@ mod tests {
     fn capture_output_action_serializes_with_type_tag() {
         let action = CaptureOutputAction::Save {
             path: "/tmp/snap.png".to_string(),
+            format: "png".to_string(),
+            quality: 90,
+            copy_after_save: false,
         };
 
         let serialized = serde_json::to_value(&action).unwrap();
 
         assert_eq!(serialized["type"], "save");
         assert_eq!(serialized["path"], "/tmp/snap.png");
+        assert_eq!(serialized["format"], "png");
+        assert_eq!(serialized["quality"], 90);
+        assert_eq!(serialized["copyAfterSave"], false);
     }
 
     #[test]
@@ -280,26 +380,6 @@ mod tests {
     }
 
     #[test]
-    fn polyline_annotation_serializes_with_type_tag() {
-        let annotation = AnnotationCommand::Polyline {
-            points: vec![
-                LogicalPoint { x: 1.0, y: 2.0 },
-                LogicalPoint { x: 3.0, y: 4.0 },
-                LogicalPoint { x: 6.0, y: 4.0 },
-            ],
-            color: [24, 144, 255, 255],
-            stroke_width: 2,
-        };
-
-        let serialized = serde_json::to_value(&annotation).unwrap();
-
-        assert_eq!(serialized["type"], "polyline");
-        assert_eq!(serialized["points"][0]["x"], 1.0);
-        assert_eq!(serialized["points"][2]["x"], 6.0);
-        assert_eq!(serialized["stroke_width"], 2);
-    }
-
-    #[test]
     fn freehand_annotation_serializes_with_type_tag() {
         let annotation = AnnotationCommand::Freehand {
             points: vec![
@@ -341,39 +421,20 @@ mod tests {
     #[test]
     fn mosaic_annotation_serializes_with_type_tag() {
         let annotation = AnnotationCommand::Mosaic {
-            rect: LogicalRect {
-                x: 1.0,
-                y: 2.0,
-                width: 3.0,
-                height: 4.0,
-            },
+            points: vec![
+                LogicalPoint { x: 1.0, y: 2.0 },
+                LogicalPoint { x: 3.0, y: 4.0 },
+            ],
+            stroke_width: 20,
             block_size: 6,
         };
 
         let serialized = serde_json::to_value(&annotation).unwrap();
 
         assert_eq!(serialized["type"], "mosaic");
-        assert_eq!(serialized["rect"]["x"], 1.0);
+        assert_eq!(serialized["points"][0]["x"], 1.0);
+        assert_eq!(serialized["stroke_width"], 20);
         assert_eq!(serialized["block_size"], 6);
-    }
-
-    #[test]
-    fn blur_annotation_serializes_with_type_tag() {
-        let annotation = AnnotationCommand::Blur {
-            rect: LogicalRect {
-                x: 1.0,
-                y: 2.0,
-                width: 3.0,
-                height: 4.0,
-            },
-            radius: 6,
-        };
-
-        let serialized = serde_json::to_value(&annotation).unwrap();
-
-        assert_eq!(serialized["type"], "blur");
-        assert_eq!(serialized["rect"]["x"], 1.0);
-        assert_eq!(serialized["radius"], 6);
     }
 
     #[test]

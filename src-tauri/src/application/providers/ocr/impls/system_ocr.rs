@@ -1,7 +1,6 @@
 use crate::application::providers::common::Provider;
-use crate::application::providers::ocr::OcrProvider;
+use crate::application::providers::ocr::{OcrProvider, SystemOcrEngine};
 use crate::domain::ocr::{OcrRequest, OcrResult};
-use crate::infrastructure::system::ocr::{get_system_ocr_engine, SystemOcrEngine};
 use crate::Result;
 use async_trait::async_trait;
 use std::sync::Arc;
@@ -9,24 +8,16 @@ use std::sync::Arc;
 #[derive(Clone)]
 pub struct SystemOcrProvider {
     engine: Arc<dyn SystemOcrEngine>,
+    is_available: bool,
 }
 
 impl SystemOcrProvider {
-    pub fn new() -> Self {
+    pub(crate) fn new(engine: Arc<dyn SystemOcrEngine>) -> Self {
+        let is_available = engine.is_available();
         Self {
-            engine: get_system_ocr_engine(),
+            engine,
+            is_available,
         }
-    }
-
-    #[cfg(test)]
-    fn with_engine(engine: Arc<dyn SystemOcrEngine>) -> Self {
-        Self { engine }
-    }
-}
-
-impl Default for SystemOcrProvider {
-    fn default() -> Self {
-        Self::new()
     }
 }
 
@@ -40,7 +31,7 @@ impl Provider for SystemOcrProvider {
     }
 
     fn is_configured(&self) -> bool {
-        true
+        self.is_available
     }
 
     fn requires_api_key(&self) -> bool {
@@ -59,9 +50,15 @@ impl OcrProvider for SystemOcrProvider {
 mod tests {
     use super::*;
 
-    struct StubSystemOcrEngine;
+    struct StubSystemOcrEngine {
+        available: bool,
+    }
 
     impl SystemOcrEngine for StubSystemOcrEngine {
+        fn is_available(&self) -> bool {
+            self.available
+        }
+
         fn recognize(&self, request: &OcrRequest) -> Result<OcrResult> {
             Ok(OcrResult {
                 text: format!("{} bytes", request.image_data.len()),
@@ -71,8 +68,8 @@ mod tests {
     }
 
     #[test]
-    fn system_ocr_provider_is_local_and_ready_without_credentials() {
-        let provider = SystemOcrProvider::new();
+    fn system_ocr_provider_is_local_and_ready_when_engine_is_available() {
+        let provider = SystemOcrProvider::new(Arc::new(StubSystemOcrEngine { available: true }));
 
         assert_eq!(provider.id(), "system-ocr");
         assert_eq!(provider.name(), "System OCR");
@@ -80,9 +77,16 @@ mod tests {
         assert!(!provider.requires_api_key());
     }
 
+    #[test]
+    fn system_ocr_provider_is_not_configured_when_engine_is_unavailable() {
+        let provider = SystemOcrProvider::new(Arc::new(StubSystemOcrEngine { available: false }));
+
+        assert!(!provider.is_configured());
+    }
+
     #[tokio::test]
     async fn system_ocr_provider_delegates_recognition_to_infrastructure_engine() {
-        let provider = SystemOcrProvider::with_engine(Arc::new(StubSystemOcrEngine));
+        let provider = SystemOcrProvider::new(Arc::new(StubSystemOcrEngine { available: true }));
         let request = OcrRequest {
             image_data: vec![1, 2, 3],
             language: Some("en".to_string()),

@@ -1,75 +1,215 @@
-import { useCallback, useEffect, useState } from 'react';
-import { SettingsWindow } from './components/SettingsWindow';
-import ResultWindow from './components/ResultWindow';
-import { runOcrFileWorkflow } from './components/ResultWindow/ocrFileWorkflow';
-import {
-  ocrPayloadDisplayText,
-  shouldApplyOcrPayloadText,
-  shouldClearOcrResultsForPayload,
-  shouldStartFileOcrForPayload,
-  shouldApplyTranslationPayloadText,
-  shouldClearTranslationResultsForPayload,
-  translationPayloadSourceText,
-} from './components/ResultWindow/resultPayload';
+import { useEffect, useState } from 'react';
+import { createRequiredPermissionsRuntime } from './application/permissions/runtime';
+import { requiredPermissions } from './platform/tauri/permissions';
+import { RequiredPermissionsGate } from './views/RequiredPermissionsGate';
+import { SettingsWindow } from './views/SettingsWindow';
+import ResultWindow from './views/ResultWindow';
 import {
   PinnedImageWindow,
   readPinnedImageLaunch,
-} from './components/PinnedImageWindow';
-import ScreenshotSession from './components/ScreenshotSession';
-import { hideInactiveCaptureWindow } from './components/ScreenshotSession/captureSessionLifecycle';
+} from './views/PinnedImageWindow';
+import CaptureWorkspace from './views/CaptureWorkspace';
 import {
   CAPTURE_WINDOW_LABEL,
   readCaptureLaunch,
-} from './components/ScreenshotSession/windowMode';
-import { useAppStore } from './stores/appStore';
-import { useHotkeyConfigStore } from './stores/hotkeyConfigStore';
-import { useSettingsConfigStore } from './stores/settingsConfigStore';
-import { recognizeImageFile, selectImageFile } from './tauri/ocr';
-import { takeCaptureResultWindowPayload } from './tauri/captureSession';
+} from './views/CaptureWorkspace/windowMode';
+import { createCaptureWorkspacePlatformRuntime } from './application/capture-workspace/platformRuntime';
+import { createResultWindowPlatformRuntime } from './application/result-window/platformRuntime';
+import { createResultWindowRuntime } from './application/result-window/runtime';
+import { createPinnedImageRuntime } from './application/pinned-image/runtime';
+import { createSettingsRuntime } from './application/settings/runtime';
+import { resolveApplicationTheme } from './application/settings/theme';
+import {
+  createResultWindowStatePort,
+  useResultWindowStore,
+} from './stores/resultWindowStore';
+import {
+  initializeHotkeyConfigStore,
+} from './stores/hotkeyConfigStore';
+import {
+  initializeSettingsConfigStore,
+  useSettingsConfigStore,
+} from './stores/settingsConfigStore';
+import {
+  initializeProviderStore,
+} from './stores/providerStore';
+import {
+  initializeHistoryStore,
+  useHistoryStore,
+} from './stores/historyStore';
+import {
+  initializeScreenshotFavoritesStore,
+  useScreenshotFavoritesStore,
+} from './stores/screenshotFavoritesStore';
+import {
+  initializeFavoritesStore,
+  useFavoritesStore,
+} from './stores/favoritesStore';
 import {
   isCaptureResultWindowLaunch,
   isSettingsWindowLaunch,
 } from './appWindowRouting';
-import { listenTauriEvent } from './tauri/events';
-import { getCurrentAppWebviewWindow } from './tauri/window';
+import {
+  captureWorkspaceEvents,
+  persistentStateEvents,
+  resultWindowEvents,
+  settingsWindowEvents,
+} from './platform/tauri/appEvents';
+import {
+  captureWorkspaceCommands,
+  currentCaptureResultWindowRequestId,
+  takeCaptureResultWindowPayload,
+} from './platform/tauri/capture';
+import { captureWindow } from './platform/tauri/captureWindow';
+import { writeClipboardText } from './platform/tauri/clipboard';
+import * as history from './platform/tauri/history';
+import { libraryIndex } from './platform/tauri/libraryIndex';
+import { favorites } from './platform/tauri/favorites';
+import { screenshotFavorites } from './platform/tauri/screenshotFavorites';
+import * as hotkeys from './platform/tauri/hotkeys';
+import { recognizeImageFile, selectImageFile } from './platform/tauri/ocr';
+import { pinnedImageCommands } from './platform/tauri/pinnedImage';
+import { pinnedWindow } from './platform/tauri/pinnedWindow';
+import { settingsProviders } from './platform/tauri/providers';
+import {
+  getCurrentWindowLabel,
+  resultWindow,
+} from './platform/tauri/resultWindow';
+import * as durableSettings from './platform/tauri/settings';
+import { systemTts } from './platform/tauri/tts';
+import { settingsWindow } from './platform/tauri/settingsWindow';
+import {
+  recordTranslationHistory,
+  translateTextWithProvider,
+} from './platform/tauri/translation';
 
-const currentWindow = getCurrentAppWebviewWindow();
+const settingsRuntime = createSettingsRuntime({
+  window: settingsWindow,
+  windowEvents: settingsWindowEvents,
+  configurationEvents: persistentStateEvents,
+  durableSettings,
+  maintenance: {
+    listAppLogs: durableSettings.listAppLogs,
+    clearAppLogs: durableSettings.clearAppLogs,
+  },
+  tts: systemTts,
+  providers: settingsProviders,
+  hotkeys,
+  history,
+  libraryIndex,
+  favorites,
+  screenshotFavorites,
+  clipboard: { writeText: writeClipboardText },
+});
+const requiredPermissionsRuntime =
+  createRequiredPermissionsRuntime(requiredPermissions);
+const captureWorkspaceRuntime = createCaptureWorkspacePlatformRuntime({
+  events: captureWorkspaceEvents,
+  window: captureWindow,
+  commands: captureWorkspaceCommands,
+  clipboard: { writeText: writeClipboardText },
+});
+const resultWindowPlatformRuntime = createResultWindowPlatformRuntime({
+  events: resultWindowEvents,
+  window: resultWindow,
+  clipboard: { writeText: writeClipboardText },
+  commands: {
+    currentPayloadRequestId: currentCaptureResultWindowRequestId,
+    takePayload: takeCaptureResultWindowPayload,
+    selectImageFile,
+    recognizeImageFile,
+    translateTextWithProvider,
+    recordTranslationHistory,
+    favoriteTranslationResult: (input) =>
+      favorites.addTranslationFavorite({
+        sourceText: input.text,
+        sourceLang: input.sourceLang,
+        targetLang: input.targetLang,
+        providerId: input.result.provider_id,
+        translatedText: input.result.translated_text,
+        detectedLanguage: input.result.detected_language,
+        confidence: input.result.confidence,
+      }),
+    favoriteOcrResult: (input) =>
+      favorites.addOcrFavorite({
+        imageData: input.imageData,
+        recognizedText: input.result.text,
+        language: input.language,
+        providerUsed: input.providerUsed,
+        confidence: input.result.confidence,
+      }),
+  },
+});
+
+function getLastResultWindowPosition() {
+  const general =
+    settingsRuntime.configuration.settings.getState().snapshot?.general;
+  const x = general?.lastResultWindowX;
+  const y = general?.lastResultWindowY;
+  return typeof x === 'number' && typeof y === 'number' ? { x, y } : undefined;
+}
+
+const resultWindowRuntime = createResultWindowRuntime({
+  platform: resultWindowPlatformRuntime,
+  speech: systemTts,
+  getTranslationSettings: () =>
+    settingsRuntime.configuration.settings.getState().snapshot?.translation,
+  getOcrSettings: () =>
+    settingsRuntime.configuration.settings.getState().snapshot?.ocr,
+  positionStore: {
+    load: getLastResultWindowPosition,
+    save: durableSettings.updateLastResultWindowPosition,
+  },
+  state: createResultWindowStatePort(
+    settingsRuntime.configuration.providers,
+  ),
+});
+initializeSettingsConfigStore(settingsRuntime.configuration.settings);
+initializeHotkeyConfigStore(settingsRuntime.configuration.hotkeys);
+initializeProviderStore(settingsRuntime.configuration.providers);
+initializeHistoryStore(settingsRuntime.history);
+initializeFavoritesStore(settingsRuntime.favorites);
+initializeScreenshotFavoritesStore(settingsRuntime.screenshotFavorites);
+
+const currentWindowLabel = getCurrentWindowLabel();
 const captureLaunch = readCaptureLaunch(window.location.search);
 const pinnedImageId = readPinnedImageLaunch(window.location.search);
+const pinnedImageRuntime = pinnedImageId
+  ? createPinnedImageRuntime({
+      imageId: pinnedImageId,
+      window: pinnedWindow,
+      commands: pinnedImageCommands,
+      clipboard: { writeText: writeClipboardText },
+      settings: settingsRuntime.window,
+    })
+  : null;
 const isCaptureResultWindow = isCaptureResultWindowLaunch(
-  currentWindow.label,
+  currentWindowLabel,
   window.location.search,
 );
 const isSettingsWindow = isSettingsWindowLaunch(
-  currentWindow.label,
+  currentWindowLabel,
   window.location.search,
 );
 
-function App() {
-  const resultWindowVisible = useAppStore((state) => state.resultWindowVisible);
-  const setSourceText = useAppStore((state) => state.setSourceText);
-  const clearTranslationResults = useAppStore((state) => state.clearTranslationResults);
-  const setOcrText = useAppStore((state) => state.setOcrText);
-  const setOcrImageBase64 = useAppStore((state) => state.setOcrImageBase64);
-  const setOcrRunning = useAppStore((state) => state.setOcrRunning);
-  const setOcrError = useAppStore((state) => state.setOcrError);
-  const requestAutoTranslate = useAppStore((state) => state.requestAutoTranslate);
-  const showResultWindow = useAppStore((state) => state.showResultWindow);
-  const showOcrWindow = useAppStore((state) => state.showOcrWindow);
-  const applyTranslationDefaults = useAppStore(
+function Application() {
+  const resultWindowVisible = useResultWindowStore(
+    (state) => state.resultWindowVisible,
+  );
+  const applyTranslationDefaults = useResultWindowStore(
     (state) => state.applyTranslationDefaults,
   );
-  const hydrateSettings = useSettingsConfigStore((state) => state.hydrate);
-  const hydrateHotkeys = useHotkeyConfigStore((state) => state.hydrate);
+  const generalSettings = useSettingsConfigStore((state) => state.general);
   const isCaptureWindow =
-    currentWindow.label === CAPTURE_WINDOW_LABEL || captureLaunch !== null;
+    currentWindowLabel === CAPTURE_WINDOW_LABEL || captureLaunch !== null;
   const [hasLoadedCaptureResultPayload, setHasLoadedCaptureResultPayload] =
     useState(false);
 
   useEffect(() => {
     let disposed = false;
 
-    hydrateSettings()
+    settingsRuntime.configuration.settings
+      .hydrate()
       .then((snapshot) => {
         if (!disposed) {
           applyTranslationDefaults(snapshot.translation);
@@ -82,81 +222,51 @@ function App() {
     return () => {
       disposed = true;
     };
-  }, [applyTranslationDefaults, hydrateSettings]);
+  }, [applyTranslationDefaults]);
 
-  const startFileOcr = useCallback(() => {
-    showOcrWindow();
-    setOcrText('');
-    setOcrImageBase64(null);
-    setOcrError(null);
-    void runOcrFileWorkflow({
-      selectImageFile,
-      recognizeImageFile,
-      setText: setOcrText,
-      setRunning: setOcrRunning,
-      setError: setOcrError,
-    });
-  }, [
-    setOcrError,
-    setOcrImageBase64,
-    setOcrRunning,
-    setOcrText,
-    showOcrWindow,
-  ]);
+  useEffect(() => {
+    if (!generalSettings) return;
+    const root = document.documentElement;
+    root.lang = generalSettings.language;
+    root.dataset.experimentalGpu = String(
+      generalSettings.experimentalGpuAcceleration ?? false,
+    );
+    root.dataset.themeScope = isSettingsWindow ? 'settings' : 'application';
+    const media = window.matchMedia('(prefers-color-scheme: dark)');
+    const applyTheme = () => {
+      const theme = resolveApplicationTheme({
+        configuredTheme: generalSettings.theme,
+        isSettingsWindow,
+        prefersDark: media.matches,
+      });
+      root.dataset.theme = theme;
+      root.style.colorScheme = theme;
+    };
+    applyTheme();
+    if (!isSettingsWindow || generalSettings.theme !== 'system') return;
+    media.addEventListener('change', applyTheme);
+    return () => media.removeEventListener('change', applyTheme);
+  }, [generalSettings, isSettingsWindow]);
 
   useEffect(() => {
     if (!isSettingsWindow) return;
 
-    hydrateHotkeys().catch((err) => {
+    settingsRuntime.configuration.hotkeys.hydrate().catch((err) => {
       console.warn('Failed to hydrate hotkey configuration:', err);
     });
-  }, [hydrateHotkeys, isSettingsWindow]);
+  }, [isSettingsWindow]);
 
-  const loadCaptureResultPayload = useCallback(async () => {
-    const payload = await takeCaptureResultWindowPayload();
-    if (!payload) return;
-
-    setHasLoadedCaptureResultPayload(true);
-
-    if (payload.mode === 'translation') {
-      if (shouldClearTranslationResultsForPayload(payload)) {
-        clearTranslationResults();
-      }
-      if (shouldApplyTranslationPayloadText(payload)) {
-        setSourceText(translationPayloadSourceText(payload));
-      }
-      if (payload.autoTranslate) {
-        requestAutoTranslate();
-      }
-      showResultWindow();
-      return;
-    }
-
-    if (shouldClearOcrResultsForPayload(payload)) {
-      setOcrText('');
-      setOcrImageBase64(null);
-      setOcrError(null);
-    }
-    if (shouldApplyOcrPayloadText(payload)) {
-      setOcrText(ocrPayloadDisplayText(payload));
-      setOcrImageBase64(payload.imageBase64 ?? null);
-    }
-    if (shouldStartFileOcrForPayload(payload)) {
-      startFileOcr();
-      return;
-    }
-    showOcrWindow();
-  }, [
-    requestAutoTranslate,
-    clearTranslationResults,
-    setOcrError,
-    setOcrImageBase64,
-    setOcrText,
-    setSourceText,
-    showOcrWindow,
-    showResultWindow,
-    startFileOcr,
-  ]);
+  useEffect(() => {
+    return settingsRuntime.configuration.synchronize({
+      settingsWindow: isSettingsWindow,
+      onSettingsChanged: (snapshot) =>
+        applyTranslationDefaults(snapshot.translation),
+      invalidateHistory: () => useHistoryStore.getState().invalidate(),
+      invalidateFavorites: () => useFavoritesStore.getState().invalidate(),
+      invalidateScreenshotFavorites: () =>
+        useScreenshotFavoritesStore.getState().invalidate(),
+    });
+  }, [applyTranslationDefaults, isSettingsWindow]);
 
   useEffect(() => {
     if (!isCaptureResultWindow) return;
@@ -164,16 +274,23 @@ function App() {
     let disposed = false;
     let unlisten: (() => void) | undefined;
 
-    loadCaptureResultPayload().catch((err) => {
-      console.error('Failed to load capture result window payload:', err);
-    });
-
-    listenTauriEvent('capture-result-payload-ready', () => {
-      if (disposed) return;
-      void loadCaptureResultPayload().catch((err) => {
-        console.error('Failed to reload capture result window payload:', err);
+    resultWindowRuntime
+      .loadCurrentPayload()
+      .then((loaded) => {
+        if (!disposed && loaded) {
+          setHasLoadedCaptureResultPayload(true);
+        }
+      })
+      .catch((err) => {
+        console.error('Failed to load capture result window payload:', err);
       });
-    })
+
+    resultWindowRuntime
+      .subscribeToPayloads(() => {
+        if (!disposed) {
+          setHasLoadedCaptureResultPayload(true);
+        }
+      })
       .then((nextUnlisten) => {
         if (disposed) {
           nextUnlisten();
@@ -189,7 +306,7 @@ function App() {
       disposed = true;
       unlisten?.();
     };
-  }, [isCaptureResultWindow, loadCaptureResultPayload]);
+  }, [isCaptureResultWindow]);
 
   useEffect(() => {
     if (
@@ -200,7 +317,7 @@ function App() {
       return;
     }
 
-    void currentWindow.hide();
+    void resultWindowRuntime.dismiss();
   }, [
     hasLoadedCaptureResultPayload,
     isCaptureResultWindow,
@@ -209,20 +326,21 @@ function App() {
 
   if (isCaptureWindow) {
     return (
-      <ScreenshotSession
+      <CaptureWorkspace
+        runtime={captureWorkspaceRuntime}
         initialMode={captureLaunch?.mode}
         initialSessionId={captureLaunch?.sessionId}
-        onInactive={() => hideInactiveCaptureWindow(currentWindow)}
+        onInactive={() => captureWorkspaceRuntime.dismiss()}
       />
     );
   }
 
-  if (pinnedImageId) {
-    return <PinnedImageWindow imageId={pinnedImageId} />;
+  if (pinnedImageRuntime) {
+    return <PinnedImageWindow runtime={pinnedImageRuntime} />;
   }
 
   if (isCaptureResultWindow) {
-    return <ResultWindow presentation="standalone" />;
+    return <ResultWindow presentation="standalone" runtime={resultWindowRuntime} />;
   }
 
   if (!isSettingsWindow) {
@@ -232,11 +350,19 @@ function App() {
   return (
     <>
       {/* 主设置窗口 */}
-      <SettingsWindow />
+      <SettingsWindow runtime={settingsRuntime} />
 
       {/* 翻译结果窗口（浮动） */}
-      {resultWindowVisible && <ResultWindow />}
+      {resultWindowVisible && <ResultWindow runtime={resultWindowRuntime} />}
     </>
+  );
+}
+
+function App() {
+  return (
+    <RequiredPermissionsGate runtime={requiredPermissionsRuntime}>
+      <Application />
+    </RequiredPermissionsGate>
   );
 }
 

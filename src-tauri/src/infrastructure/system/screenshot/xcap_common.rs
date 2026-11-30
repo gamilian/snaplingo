@@ -1,11 +1,12 @@
 #[cfg(any(target_os = "windows", target_os = "linux"))]
-use super::backend::ScreenRegion;
-#[cfg(any(target_os = "windows", target_os = "linux"))]
-use super::backend::{
+use super::geometry::{
     monitor_layout_from_physical_geometry, monitor_snapshot_from_physical_geometry,
-    rgba_image_to_png, window_candidate_from_physical_geometry, MonitorLayout, MonitorSnapshot,
-    WindowCandidate,
+    window_candidate_from_physical_geometry,
 };
+#[cfg(any(target_os = "windows", target_os = "linux"))]
+use super::image::rgba_image_to_png;
+#[cfg(any(target_os = "windows", target_os = "linux"))]
+use crate::domain::capture::{MonitorLayout, MonitorSnapshot, ScreenRegion, WindowCandidate};
 #[cfg(any(target_os = "windows", target_os = "linux"))]
 use crate::error::AppError;
 #[cfg(any(target_os = "windows", target_os = "linux"))]
@@ -32,16 +33,6 @@ fn with_platform_hint(msg: String) -> AppError {
     AppError::System(format!("{}{}", msg, hint))
 }
 
-/// Capture the primary monitor's full screen as PNG bytes.
-#[cfg(any(target_os = "windows", target_os = "linux"))]
-pub fn capture_full_screen_png() -> Result<Vec<u8>, AppError> {
-    let primary = get_primary_monitor()?;
-    let image = primary
-        .capture_image()
-        .map_err(|e| with_platform_hint(format!("Screenshot failed: {}", e)))?;
-    rgba_image_to_png(image)
-}
-
 #[cfg(any(target_os = "windows", target_os = "linux"))]
 pub fn capture_all_monitor_snapshots() -> Result<Vec<MonitorSnapshot>, AppError> {
     let mut monitors = Monitor::all()
@@ -59,6 +50,31 @@ pub fn capture_all_monitor_snapshots() -> Result<Vec<MonitorSnapshot>, AppError>
         .enumerate()
         .map(|(index, monitor)| capture_monitor_snapshot(monitor, index))
         .collect()
+}
+
+#[cfg(any(target_os = "windows", target_os = "linux"))]
+pub fn capture_monitor_snapshot_by_id(monitor_id: &str) -> Result<MonitorSnapshot, AppError> {
+    let mut monitors = Monitor::all()
+        .map_err(|e| with_platform_hint(format!("Failed to enumerate monitors: {}", e)))?;
+    monitors.sort_by_key(|monitor| {
+        if monitor.is_primary().unwrap_or(false) {
+            0
+        } else {
+            1
+        }
+    });
+    for (index, monitor) in monitors.iter().enumerate() {
+        let id = monitor
+            .id()
+            .map(|id| format!("monitor-{id}"))
+            .unwrap_or_else(|_| format!("monitor-{index}"));
+        if id == monitor_id {
+            return capture_monitor_snapshot(monitor, index);
+        }
+    }
+    Err(AppError::System(format!(
+        "Capture monitor not found: {monitor_id}"
+    )))
 }
 
 #[cfg(any(target_os = "windows", target_os = "linux"))]

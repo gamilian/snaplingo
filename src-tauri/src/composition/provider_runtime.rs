@@ -1,8 +1,9 @@
-use std::collections::HashMap;
 use std::sync::Arc;
 
-#[cfg(target_os = "macos")]
+#[cfg(any(target_os = "macos", target_os = "windows"))]
 use crate::application::providers::ocr::impls::SystemOcrProvider;
+#[cfg(any(target_os = "macos", target_os = "windows"))]
+use crate::application::providers::ocr::SystemOcrEngine;
 use crate::application::providers::ocr::{
     impls::{BaiduOcrProvider, TesseractProvider},
     OcrCoordinator,
@@ -11,20 +12,76 @@ use crate::application::providers::translation::{
     BaiduTranslateProvider, DeepLProvider, GoogleTranslateProvider as GoogleTranslateProviderV2,
     TranslationCoordinator,
 };
+#[cfg(any(target_os = "macos", target_os = "windows"))]
+use crate::application::providers::Provider;
 use crate::application::providers::{
-    create_llm_translation_provider, CustomTranslationProviderDef,
+    HttpClient, LlmIntrospection, LlmRuntime, ProviderAdministration, ProviderConfigStore,
+    ProviderConfiguration, ProviderCredentialStore, ProviderEventSink,
+    TranslationPromptConfiguration,
 };
+#[cfg(all(test, target_os = "macos"))]
 use crate::infrastructure::events::EventBus;
-use crate::infrastructure::http::HttpClient;
-use crate::infrastructure::storage::{ConfigFile, Keychain};
+use crate::infrastructure::llm::InfrastructureLlmRuntime;
+use crate::infrastructure::system::ocr::get_tesseract_engine;
+#[cfg(target_os = "macos")]
+use crate::infrastructure::system::ocr::MacOSVisionOcrEngine;
+#[cfg(target_os = "windows")]
+use crate::infrastructure::system::ocr::WindowsOcrEngine;
+
+pub(crate) fn build_llm_runtime(http_client: Arc<dyn HttpClient>) -> Arc<dyn LlmRuntime> {
+    Arc::new(InfrastructureLlmRuntime::new(http_client))
+}
+
+pub(crate) fn build_llm_introspection(llm_runtime: Arc<dyn LlmRuntime>) -> Arc<LlmIntrospection> {
+    Arc::new(LlmIntrospection::new(llm_runtime))
+}
+
+pub(crate) fn build_provider_configuration(
+    config_store: Arc<dyn ProviderConfigStore>,
+    credential_store: Arc<dyn ProviderCredentialStore>,
+    llm_runtime: Arc<dyn LlmRuntime>,
+    translation_coordinator: Arc<
+        crate::application::providers::translation::TranslationCoordinator,
+    >,
+    llm_introspection: Arc<LlmIntrospection>,
+    change_notifier: Arc<dyn crate::application::providers::ProviderChangeNotifier>,
+) -> Arc<ProviderConfiguration> {
+    Arc::new(
+        ProviderConfiguration::new(
+            config_store,
+            credential_store,
+            llm_runtime,
+            translation_coordinator,
+            llm_introspection,
+        )
+        .with_change_notifier(change_notifier),
+    )
+}
+
+pub(crate) fn build_provider_administration(
+    translation_coordinator: Arc<TranslationCoordinator>,
+    ocr_coordinator: Arc<OcrCoordinator>,
+    provider_configuration: Arc<ProviderConfiguration>,
+    ocr_configuration: Arc<crate::application::providers::ocr::OcrProviderConfiguration>,
+    llm_introspection: Arc<LlmIntrospection>,
+    prompt_strategies: Arc<TranslationPromptConfiguration>,
+) -> Arc<ProviderAdministration> {
+    Arc::new(ProviderAdministration::new(
+        translation_coordinator,
+        ocr_coordinator,
+        provider_configuration,
+        ocr_configuration,
+        llm_introspection,
+        prompt_strategies,
+    ))
+}
 
 pub(crate) fn build_translation_coordinator(
-    config_file: Arc<ConfigFile>,
-    _keychain: Arc<Keychain>,
+    config_store: Arc<dyn ProviderConfigStore>,
     http_client: Arc<dyn HttpClient>,
-    event_bus: Arc<EventBus>,
+    event_sink: Arc<dyn ProviderEventSink>,
 ) -> Arc<TranslationCoordinator> {
-    let translation_coordinator = TranslationCoordinator::new(config_file.clone());
+    let translation_coordinator = TranslationCoordinator::new(config_store);
 
     let google_provider = GoogleTranslateProviderV2::new(http_client.clone());
     if let Err(e) = translation_coordinator.register(google_provider) {
@@ -46,189 +103,89 @@ pub(crate) fn build_translation_coordinator(
         log::warn!("Failed to restore active providers from config: {}", e);
     }
 
-    Arc::new(translation_coordinator.with_event_bus(event_bus))
+    Arc::new(translation_coordinator.with_event_sink(event_sink))
 }
 
 pub(crate) fn build_ocr_coordinator(
-    config_file: Arc<ConfigFile>,
-    _keychain: Arc<Keychain>,
+    config_store: Arc<dyn ProviderConfigStore>,
     http_client: Arc<dyn HttpClient>,
-    event_bus: Arc<EventBus>,
+    event_sink: Arc<dyn ProviderEventSink>,
+    change_notifier: Arc<dyn crate::application::providers::ProviderChangeNotifier>,
 ) -> Arc<OcrCoordinator> {
-    let ocr_coordinator = OcrCoordinator::new(config_file);
+    let ocr_coordinator = OcrCoordinator::new(config_store);
 
-    let tesseract_provider = TesseractProvider::new();
+    let tesseract_provider = TesseractProvider::new(get_tesseract_engine());
     ocr_coordinator.register(tesseract_provider).ok();
 
     #[cfg(target_os = "macos")]
-    ocr_coordinator.register(SystemOcrProvider::new()).ok();
+    register_system_ocr_provider(&ocr_coordinator, Arc::new(MacOSVisionOcrEngine::new()));
+
+    #[cfg(target_os = "windows")]
+    register_system_ocr_provider(&ocr_coordinator, Arc::new(WindowsOcrEngine::new()));
 
     let baidu_ocr_provider = BaiduOcrProvider::new(http_client);
     ocr_coordinator.register(baidu_ocr_provider).ok();
     ocr_coordinator.restore_from_config().ok();
 
-    Arc::new(ocr_coordinator.with_event_bus(event_bus))
+    Arc::new(
+        ocr_coordinator
+            .with_event_sink(event_sink)
+            .with_change_notifier(change_notifier),
+    )
 }
 
-pub(crate) fn hydrate_provider_credentials(
-    config_file: Arc<ConfigFile>,
-    keychain: Arc<Keychain>,
-    http_client: Arc<dyn HttpClient>,
-    translation_coordinator: Arc<TranslationCoordinator>,
-    ocr_coordinator: Arc<OcrCoordinator>,
+#[cfg(any(target_os = "macos", target_os = "windows"))]
+fn register_system_ocr_provider(
+    ocr_coordinator: &OcrCoordinator,
+    engine: Arc<dyn SystemOcrEngine>,
 ) {
-    hydrate_translation_provider_credentials(
-        &translation_coordinator,
-        config_file.clone(),
-        &keychain,
-        http_client,
-    );
-    hydrate_ocr_provider_credentials(&ocr_coordinator, &keychain);
-}
-
-fn hydrate_translation_provider_credentials(
-    translation_coordinator: &TranslationCoordinator,
-    config_file: Arc<ConfigFile>,
-    keychain: &Keychain,
-    http_client: Arc<dyn HttpClient>,
-) {
-    if let Some(credentials) = load_deeplx_credentials(keychain) {
-        if let Err(e) = translation_coordinator.reconfigure_provider("deeplx", &credentials) {
-            log::warn!("Failed to hydrate DeepLX credentials: {}", e);
-        }
-    }
-
-    if let Some(credentials) = load_baidu_translation_credentials(keychain) {
-        if let Err(e) =
-            translation_coordinator.reconfigure_provider("baidu-translate", &credentials)
-        {
-            log::warn!("Failed to hydrate Baidu Translate credentials: {}", e);
-        }
-    }
-
-    register_custom_translation_providers(
-        translation_coordinator,
-        config_file,
-        keychain,
-        http_client,
-    );
-
-    if let Err(e) = translation_coordinator.restore_from_config() {
-        log::warn!(
-            "Failed to restore active providers after credential hydration: {}",
-            e
-        );
-    }
-}
-
-fn hydrate_ocr_provider_credentials(ocr_coordinator: &OcrCoordinator, keychain: &Keychain) {
-    if let Some(credentials) = load_baidu_ocr_credentials(keychain) {
-        if let Err(e) = ocr_coordinator.reconfigure_provider("baidu-ocr", &credentials) {
-            log::warn!("Failed to hydrate Baidu OCR credentials: {}", e);
-        }
-    }
-}
-
-fn load_baidu_translation_credentials(keychain: &Keychain) -> Option<HashMap<String, String>> {
-    keychain
-        .load_provider_credentials(
-            "baidu-translate",
-            &["app_id".to_string(), "secret_key".to_string()],
-        )
-        .ok()
-        .or_else(|| {
-            let app_id = keychain.load_provider_credential("baidu_app_id").ok()?;
-            let secret_key = keychain.load_provider_credential("baidu_secret_key").ok()?;
-            Some(HashMap::from([
-                ("app_id".to_string(), app_id),
-                ("secret_key".to_string(), secret_key),
-            ]))
-        })
-}
-
-fn load_deeplx_credentials(keychain: &Keychain) -> Option<HashMap<String, String>> {
-    keychain
-        .load_provider_credentials(
-            "deeplx",
-            &[
-                "mode".to_string(),
-                "endpoint".to_string(),
-                "api_key".to_string(),
-            ],
-        )
-        .ok()
-        .or_else(|| {
-            let api_key = keychain.load_provider_credential("deepl").ok()?;
-            Some(HashMap::from([
-                ("mode".to_string(), "deepl".to_string()),
-                ("api_key".to_string(), api_key),
-            ]))
-        })
-}
-
-fn load_baidu_ocr_credentials(keychain: &Keychain) -> Option<HashMap<String, String>> {
-    keychain
-        .load_provider_credentials(
-            "baidu-ocr",
-            &["api_key".to_string(), "secret_key".to_string()],
-        )
-        .ok()
-        .or_else(|| {
-            let api_key = keychain
-                .load_provider_credential("baidu_ocr_api_key")
-                .ok()?;
-            let secret_key = keychain
-                .load_provider_credential("baidu_ocr_secret_key")
-                .ok()?;
-            Some(HashMap::from([
-                ("api_key".to_string(), api_key),
-                ("secret_key".to_string(), secret_key),
-            ]))
-        })
-}
-
-fn register_custom_translation_providers(
-    translation_coordinator: &TranslationCoordinator,
-    config_file: Arc<ConfigFile>,
-    keychain: &Keychain,
-    http_client: Arc<dyn HttpClient>,
-) {
-    let Ok(custom_defs) =
-        config_file.load::<Vec<CustomTranslationProviderDef>>("custom_translation_providers")
-    else {
+    let provider = SystemOcrProvider::new(engine);
+    if !provider.is_configured() {
+        log::info!("System OCR is unavailable; provider registration skipped");
         return;
-    };
+    }
 
-    for def in custom_defs {
-        let Ok(api_key) = keychain.load_provider_credential(&def.id) else {
-            continue;
-        };
-
-        let provider = create_llm_translation_provider(
-            &def,
-            http_client.clone(),
-            api_key,
-            config_file.clone(),
-        );
-        if let Err(e) = translation_coordinator.register(provider) {
-            log::warn!(
-                "Failed to register custom LLM provider '{}': {}",
-                def.name,
-                e
-            );
-        }
+    if let Err(error) = ocr_coordinator.register(provider) {
+        log::warn!("Failed to register System OCR provider: {error}");
     }
 }
 
-#[cfg(all(test, target_os = "macos"))]
+pub(crate) fn hydrate_provider_credentials(administration: Arc<ProviderAdministration>) {
+    administration.hydrate_credentials();
+}
+
+#[cfg(all(test, any(target_os = "macos", target_os = "windows")))]
 mod tests {
     use super::*;
-    use crate::infrastructure::http::HttpResponse;
+    #[cfg(target_os = "macos")]
+    use crate::application::providers::HttpResponse;
+    use crate::infrastructure::storage::SqliteConfigStore;
+    #[cfg(target_os = "macos")]
     use async_trait::async_trait;
+    #[cfg(target_os = "macos")]
     use std::collections::HashMap;
 
+    #[cfg(target_os = "macos")]
     struct StubHttpClient;
 
+    struct StubSystemOcrEngine {
+        available: bool,
+    }
+
+    impl SystemOcrEngine for StubSystemOcrEngine {
+        fn is_available(&self) -> bool {
+            self.available
+        }
+
+        fn recognize(
+            &self,
+            _request: &crate::domain::ocr::OcrRequest,
+        ) -> crate::Result<crate::domain::ocr::OcrResult> {
+            unimplemented!("provider registration should not recognize text")
+        }
+    }
+
+    #[cfg(target_os = "macos")]
     #[async_trait]
     impl HttpClient for StubHttpClient {
         async fn post(
@@ -249,15 +206,48 @@ mod tests {
         }
     }
 
+    #[cfg(target_os = "macos")]
     #[test]
     fn build_ocr_coordinator_registers_system_ocr_provider_on_macos() {
         let coordinator = build_ocr_coordinator(
-            Arc::new(ConfigFile::new_temp()),
-            Arc::new(Keychain::new()),
+            Arc::new(SqliteConfigStore::new_temp()),
             Arc::new(StubHttpClient),
             Arc::new(EventBus::new()),
+            Arc::new(TestProviderChangeNotifier),
         );
 
         assert!(coordinator.get("system-ocr").is_some());
+    }
+
+    #[test]
+    fn system_ocr_registration_includes_available_engine() {
+        let coordinator = OcrCoordinator::new(Arc::new(SqliteConfigStore::new_temp()));
+
+        register_system_ocr_provider(
+            &coordinator,
+            Arc::new(StubSystemOcrEngine { available: true }),
+        );
+
+        assert!(coordinator.get("system-ocr").is_some());
+    }
+
+    #[test]
+    fn system_ocr_registration_skips_unavailable_engine() {
+        let coordinator = OcrCoordinator::new(Arc::new(SqliteConfigStore::new_temp()));
+
+        register_system_ocr_provider(
+            &coordinator,
+            Arc::new(StubSystemOcrEngine { available: false }),
+        );
+
+        assert!(coordinator.get("system-ocr").is_none());
+    }
+
+    #[cfg(target_os = "macos")]
+    struct TestProviderChangeNotifier;
+
+    #[cfg(target_os = "macos")]
+    impl crate::application::providers::ProviderChangeNotifier for TestProviderChangeNotifier {
+        fn providers_changed(&self) {}
     }
 }

@@ -1,0 +1,171 @@
+// @vitest-environment happy-dom
+
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { act } from 'react-dom/test-utils';
+import { createRoot } from 'react-dom/client';
+import type { ResultWindowRuntime } from '../../application/result-window/runtime';
+import { useResultWindowStore } from '../../stores/resultWindowStore';
+import { useProviderStore } from '../../stores/providerStore';
+import { useSettingsConfigStore } from '../../stores/settingsConfigStore';
+import ResultWindow from './ResultWindow';
+
+const runtime = {
+  favoriteTranslationResult: vi.fn(),
+  favoriteTranslationResults: vi.fn(),
+  favoriteOcrResult: vi.fn(),
+  copyText: vi.fn(),
+  updateSourceText: vi.fn(),
+  changeSourceLanguage: vi.fn(),
+  changeTargetLanguage: vi.fn(),
+  swapTranslationLanguages: vi.fn(),
+  updateOcrText: vi.fn(),
+  clearOcrImage: vi.fn(),
+  loadTranslationProviders: vi.fn(),
+  resizeStandaloneWindow: vi.fn(),
+  setAlwaysOnTop: vi.fn(),
+  close: vi.fn(),
+  startFileOcr: vi.fn(),
+  translate: vi.fn(),
+  retryTranslationProvider: vi.fn(),
+} as unknown as ResultWindowRuntime;
+
+async function renderResultWindow() {
+  const container = document.createElement('div');
+  const root = createRoot(container);
+  await act(async () => {
+    root.render(<ResultWindow runtime={runtime} presentation="standalone" />);
+  });
+  return {
+    container,
+    unmount: async () => {
+      await act(async () => root.unmount());
+    },
+  };
+}
+
+describe('result window text actions', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    useResultWindowStore.getState().reset();
+    useSettingsConfigStore.setState({ translation: null, ocr: null });
+    useProviderStore.setState({
+      translationProviders: [],
+      activeTranslationProviders: [],
+      loadTranslationProviders: vi.fn(async () => undefined),
+    });
+  });
+
+  it('offers a session favorite action beside the translation source text actions', async () => {
+    useResultWindowStore.setState({
+      resultWindowVisible: true,
+      resultWindowMode: 'translation',
+      sourceText: 'hello',
+      sourceLang: 'en',
+      targetLang: 'zh-CN',
+      providerTranslations: [
+        {
+          provider_id: 'google',
+          translated_text: '你好',
+          detected_language: 'en',
+          confidence: null,
+          status: 'success',
+        },
+        {
+          provider_id: 'deeplx',
+          translated_text: '您好',
+          detected_language: 'en',
+          confidence: null,
+          status: 'success',
+        },
+      ],
+    });
+
+    const view = await renderResultWindow();
+    const favoriteButtons = view.container.querySelectorAll<HTMLButtonElement>(
+      '[aria-label="收藏"]',
+    );
+
+    expect(favoriteButtons).toHaveLength(3);
+    await act(async () => favoriteButtons[0].click());
+    expect(runtime.favoriteTranslationResults).toHaveBeenCalledWith({
+      text: 'hello',
+      sourceLang: 'en',
+      targetLang: 'zh-CN',
+      results: expect.arrayContaining([
+        expect.objectContaining({ provider_id: 'google' }),
+        expect.objectContaining({ provider_id: 'deeplx' }),
+      ]),
+    });
+    await view.unmount();
+  });
+
+  it('offers speak, favorite, and copy actions for OCR text', async () => {
+    useResultWindowStore.setState({
+      resultWindowVisible: true,
+      resultWindowMode: 'ocr',
+      ocrText: 'recognized text',
+    });
+
+    const view = await renderResultWindow();
+
+    expect(view.container.querySelector('[aria-label="朗读"]')).not.toBeNull();
+    expect(view.container.querySelector('[aria-label="收藏"]')).not.toBeNull();
+    expect(view.container.querySelector('[aria-label="复制"]')).not.toBeNull();
+    await view.unmount();
+  });
+
+  it('delegates translation workflow to the application runtime', async () => {
+    useResultWindowStore.setState({
+      resultWindowVisible: true,
+      resultWindowMode: 'translation',
+      sourceText: 'hello',
+      sourceLang: 'en',
+      targetLang: 'zh-CN',
+    });
+    const view = await renderResultWindow();
+    const retryButton = view.container.querySelector<HTMLButtonElement>(
+      '[aria-label="重试"]',
+    );
+    expect(retryButton).not.toBeNull();
+
+    await act(async () => retryButton?.click());
+
+    expect(runtime.translate).toHaveBeenCalledWith({
+      text: 'hello',
+      sourceLang: 'en',
+      targetLang: 'zh-CN',
+    });
+    await view.unmount();
+  });
+
+  it.each(['translation', 'ocr'] as const)(
+    'hides an unpinned standalone %s result after it loses focus',
+    async (resultWindowMode) => {
+      useSettingsConfigStore.setState({
+        translation: {
+          defaultSourceLang: 'auto',
+          defaultTargetLang: 'zh-CN',
+          autoTranslate: true,
+          autoCopy: false,
+          preserveLineBreaks: true,
+          incrementalTranslation: false,
+          windowAlwaysOnTop: true,
+          hideOnBlur: true,
+        },
+      });
+      useResultWindowStore.setState({
+        resultWindowVisible: true,
+        resultWindowMode,
+      });
+      const now = vi.spyOn(performance, 'now').mockReturnValue(0);
+      const view = await renderResultWindow();
+      now.mockReturnValue(400);
+
+      await act(async () => window.dispatchEvent(new Event('blur')));
+
+      expect(runtime.close).toHaveBeenCalledWith('standalone');
+      now.mockRestore();
+      await view.unmount();
+    },
+  );
+});

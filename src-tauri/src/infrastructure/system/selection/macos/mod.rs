@@ -8,7 +8,9 @@ mod shortcut_copy;
 
 use crate::domain::{SelectionContext, SelectionMethodKind};
 
-use super::backend::{SelectionContextProvider, SelectionMethod, SystemSelectionProvider};
+use crate::application::selected_text::{
+    SelectionContextProvider, SelectionMethod, SystemSelectionProvider,
+};
 
 pub struct MacSelectionProvider {
     app: tauri::AppHandle,
@@ -54,11 +56,4 @@ impl SystemSelectionProvider for MacSelectionProvider {
             )),
         ]
     }
-}
-
-pub fn platform_selection_provider(
-    app: tauri::AppHandle,
-    _self_bundle_id: Option<String>,
-) -> MacSelectionProvider {
-    MacSelectionProvider::new(app, _self_bundle_id)
 }

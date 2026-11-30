@@ -1,8 +1,7 @@
 use super::TranslationProvider;
+use crate::application::providers::{ProviderConfigStore, ProviderEventSink};
 use crate::domain::events::DomainEvent;
 use crate::domain::translation::{TranslationRequest, TranslationResult};
-use crate::infrastructure::events::EventBus;
-use crate::infrastructure::storage::ConfigFile;
 use crate::Result;
 use chrono::Utc;
 use parking_lot::RwLock;
@@ -25,27 +24,32 @@ pub struct TranslationCoordinator {
     /// List of active provider IDs (in order of activation)
     /// Wrapped in Arc<Mutex<>> for interior mutability
     active: Arc<Mutex<Vec<String>>>,
-    /// Configuration file for persisting active providers
-    config: Arc<ConfigFile>,
-    /// Optional event bus for publishing domain events
-    event_bus: Option<Arc<EventBus>>,
+    /// Configuration store for persisting active providers
+    config_store: Arc<dyn ProviderConfigStore>,
+    /// Optional event sink for publishing domain events
+    event_sink: Option<Arc<dyn ProviderEventSink>>,
 }
 
 impl TranslationCoordinator {
-    /// Creates a new TranslationCoordinator with the given config.
-    pub fn new(config: Arc<ConfigFile>) -> Self {
+    /// Creates a new TranslationCoordinator with the given config store.
+    pub fn new(config_store: Arc<dyn ProviderConfigStore>) -> Self {
         Self {
             providers: Arc::new(RwLock::new(HashMap::new())),
             active: Arc::new(Mutex::new(Vec::new())),
-            config,
-            event_bus: None,
+            config_store,
+            event_sink: None,
         }
     }
 
-    /// Attach an event bus for publishing domain events
-    pub fn with_event_bus(mut self, event_bus: Arc<EventBus>) -> Self {
-        self.event_bus = Some(event_bus);
+    /// Attach an event sink for publishing domain events
+    pub fn with_event_sink(mut self, event_sink: Arc<dyn ProviderEventSink>) -> Self {
+        self.event_sink = Some(event_sink);
         self
+    }
+
+    /// Attach an event sink for publishing domain events.
+    pub fn with_event_bus(self, event_sink: Arc<dyn ProviderEventSink>) -> Self {
+        self.with_event_sink(event_sink)
     }
 
     /// Registers a new translation provider.
@@ -90,21 +94,34 @@ impl TranslationCoordinator {
     ///
     /// * `Result<()>` - Ok if successful, Err if the provider doesn't exist
     pub fn unregister(&self, id: &str) -> Result<()> {
-        // Deactivate first if active
+        // Check if provider exists first
+        let providers = self.providers.read();
+        if !providers.contains_key(id) {
+            return Err(format!("Provider not found: {}", id).into());
+        }
+        drop(providers);
+
+        // Deactivate if active: compute new active list and persist before modifying memory
         let mut active = self.active.lock().unwrap();
-        let was_active = active.iter().position(|active_id| active_id == id);
-        if was_active.is_some() {
-            active.retain(|active_id| active_id != id);
-            // Persist active list
-            self.config.save("active_translation_providers", &*active)?;
+        let was_active = active.iter().any(|active_id| active_id == id);
+        if was_active {
+            let new_active: Vec<String> = active
+                .iter()
+                .filter(|active_id| active_id.as_str() != id)
+                .cloned()
+                .collect();
+
+            // Persist first
+            self.config_store
+                .save_active_translation_providers(&new_active)?;
+
+            // Only modify memory after successful persistence
+            *active = new_active;
         }
         drop(active);
 
         // Remove from providers
         let mut providers = self.providers.write();
-        if !providers.contains_key(id) {
-            return Err(format!("Provider not found: {}", id).into());
-        }
         providers.remove(id);
         Ok(())
     }
@@ -129,12 +146,23 @@ impl TranslationCoordinator {
         drop(providers);
 
         let mut active = self.active.lock().unwrap();
-        if !active.contains(&id.to_string()) {
-            active.push(id.to_string());
-        }
 
-        // Persist to config
-        self.config.save("active_translation_providers", &*active)?;
+        // Compute new active list
+        let new_active = if active.contains(&id.to_string()) {
+            // Already active, no change
+            return Ok(());
+        } else {
+            let mut new_list = active.clone();
+            new_list.push(id.to_string());
+            new_list
+        };
+
+        // Persist first
+        self.config_store
+            .save_active_translation_providers(&new_active)?;
+
+        // Only update memory after successful persistence
+        *active = new_active;
         Ok(())
     }
 
@@ -158,10 +186,25 @@ impl TranslationCoordinator {
         drop(providers);
 
         let mut active = self.active.lock().unwrap();
-        active.retain(|active_id| active_id != id);
 
-        // Persist to config
-        self.config.save("active_translation_providers", &*active)?;
+        // Compute new active list
+        let new_active: Vec<String> = active
+            .iter()
+            .filter(|active_id| active_id.as_str() != id)
+            .cloned()
+            .collect();
+
+        // No-op if already not active
+        if new_active.len() == active.len() {
+            return Ok(());
+        }
+
+        // Persist first
+        self.config_store
+            .save_active_translation_providers(&new_active)?;
+
+        // Only update memory after successful persistence
+        *active = new_active;
         Ok(())
     }
 
@@ -195,11 +238,13 @@ impl TranslationCoordinator {
             .into());
         }
 
-        // Update order
+        // Persist first
+        self.config_store
+            .save_active_translation_providers(&ordered_ids)?;
+
+        // Only update memory after successful persistence
         *active = ordered_ids;
 
-        // Persist to config
-        self.config.save("active_translation_providers", &*active)?;
         Ok(())
     }
 
@@ -245,15 +290,12 @@ impl TranslationCoordinator {
     ///
     /// Skips any provider IDs that are not registered.
     pub fn restore_from_config(&self) -> Result<()> {
-        if let Ok(active_ids) = self
-            .config
-            .load::<Vec<String>>("active_translation_providers")
-        {
+        if let Ok(active_ids) = self.config_store.load_active_translation_providers() {
             let mut active = self.active.lock().unwrap();
             let providers = self.providers.read();
             active.clear();
             for id in active_ids {
-                let id = normalize_translation_provider_id(&id);
+                let id = normalize_legacy_translation_provider_id(&id);
                 if providers.contains_key(id) {
                     active.push(id.to_string());
                 }
@@ -335,14 +377,14 @@ impl TranslationCoordinator {
             }
         }
 
-        // Publish domain event if event bus is attached
-        if let Some(event_bus) = &self.event_bus {
+        // Publish domain event if event sink is attached
+        if let Some(event_sink) = &self.event_sink {
             let providers_used: Vec<String> = active_providers
                 .iter()
                 .map(|p| p.read().id().to_string())
                 .collect();
 
-            event_bus.publish(DomainEvent::TranslationCompleted {
+            event_sink.publish(DomainEvent::TranslationCompleted {
                 request: request.clone(),
                 results: results.clone(),
                 providers_used,
@@ -398,8 +440,8 @@ impl TranslationCoordinator {
 
         // Publish event on failure
         if let Err(ref e) = result {
-            if let Some(event_bus) = &self.event_bus {
-                event_bus.publish(DomainEvent::ProviderConfigurationFailed {
+            if let Some(event_sink) = &self.event_sink {
+                event_sink.publish(DomainEvent::ProviderConfigurationFailed {
                     provider_id: provider_id.to_string(),
                     error_message: e.to_string(),
                     timestamp: Utc::now(),
@@ -411,7 +453,7 @@ impl TranslationCoordinator {
     }
 }
 
-fn normalize_translation_provider_id(id: &str) -> &str {
+fn normalize_legacy_translation_provider_id(id: &str) -> &str {
     match id {
         "deepl" => "deeplx",
         _ => id,

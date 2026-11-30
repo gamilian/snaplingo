@@ -1,57 +1,77 @@
 use std::sync::Arc;
 
-use parking_lot::Mutex as ParkingLotMutex;
-
 use crate::application::providers::ocr::OcrCoordinator;
 use crate::application::providers::translation::TranslationCoordinator;
+use crate::application::providers::ProviderAdministration;
+use crate::application::result_window::ResultWindowRuntime;
 use crate::application::{
-    CaptureOutputService, CaptureService, CaptureSessionRuntime, CaptureSessionService,
-    HistoryService, HotkeyRuntime, ImageCompositionService, PinnedImageService,
-    SelectedTextAcquirer, SettingsConfiguration,
+    CaptureCursorMover, CaptureOutput, CaptureSessionRuntime, CaptureSessions, Favorites, History,
+    HotkeyRuntime, LibraryIndex, OcrHistoryReplay, PinnedImageRuntime, RequiredPermissions,
+    ScreenshotFavoriteCapture, ScreenshotFavorites, SelectedTextAcquirer, SettingsApplication,
+    SettingsConfiguration, TtsRuntime,
 };
 use crate::infrastructure::events::EventBus;
-use crate::infrastructure::http::HttpClient;
-use crate::infrastructure::storage::{ConfigFile, Keychain};
+use crate::infrastructure::storage::SqliteAppLogRepository;
 use crate::Result;
 
-/// Screenshot state for storing captured image data
-#[derive(Default)]
-pub struct ScreenshotState {
-    pub data: Option<Vec<u8>>,
-    pub width: u32,
-    pub height: u32,
-    pub scale_factor: f64,
+pub struct SettingsRuntime {
+    pub configuration: Arc<SettingsConfiguration>,
+    pub hotkeys: Arc<HotkeyRuntime>,
+    pub application: Arc<SettingsApplication>,
+}
+
+pub struct ProviderRuntime {
+    pub translation: Arc<TranslationCoordinator>,
+    pub ocr: Arc<OcrCoordinator>,
+    pub administration: Arc<ProviderAdministration>,
+}
+
+pub struct CaptureRuntimeState {
+    pub sessions: Arc<CaptureSessions>,
+    pub output: Arc<CaptureOutput>,
+    pub runtime: Arc<CaptureSessionRuntime>,
+    pub pinned_images: Arc<PinnedImageRuntime>,
+    pub cursor: Arc<dyn CaptureCursorMover>,
+}
+
+pub struct HistoryRuntime {
+    pub history: Arc<History>,
+    pub ocr_replay: Arc<OcrHistoryReplay>,
+    pub events: Arc<EventBus>,
+}
+
+pub struct ScreenshotFavoritesRuntime {
+    pub favorites: Arc<ScreenshotFavorites>,
+    pub capture: Arc<ScreenshotFavoriteCapture>,
+}
+
+pub struct FavoritesRuntime {
+    pub favorites: Arc<Favorites>,
+    pub ocr_application: Arc<crate::application::OcrFavoriteApplication>,
+}
+
+pub struct SelectionRuntime {
+    pub acquirer: Arc<SelectedTextAcquirer>,
+}
+
+pub struct LogsRuntime {
+    pub repository: Arc<SqliteAppLogRepository>,
 }
 
 pub struct AppState {
-    // Phase 1: Infrastructure
-    pub config_file: Arc<ConfigFile>,
-    pub settings_configuration: Arc<SettingsConfiguration>,
-    pub hotkey_runtime: Arc<HotkeyRuntime>,
-    pub keychain: Arc<Keychain>,
-    pub http_client: Arc<dyn HttpClient>,
-
-    // Phase 2: Translation
-    pub translation_coordinator: Arc<TranslationCoordinator>,
-
-    // Phase 3: OCR
-    pub ocr_coordinator: Arc<OcrCoordinator>,
-
-    // Phase 4: Capture
-    pub capture_service: Arc<CaptureService>,
-    pub capture_session_service: Arc<CaptureSessionService>,
-    pub image_composition_service: Arc<ImageCompositionService>,
-    pub capture_output_service: Arc<CaptureOutputService>,
-    pub capture_session_runtime: Arc<CaptureSessionRuntime>,
-    pub pinned_image_service: Arc<PinnedImageService>,
-    pub screenshot_state: Arc<ParkingLotMutex<ScreenshotState>>,
-
-    // Phase 5: History
-    pub history_service: Arc<HistoryService>,
-    pub event_bus: Arc<EventBus>,
-
-    // Phase 6: Selected text acquisition
-    pub selected_text_acquirer: Arc<SelectedTextAcquirer>,
+    pub permissions: Arc<RequiredPermissions>,
+    pub settings: Arc<SettingsRuntime>,
+    pub providers: Arc<ProviderRuntime>,
+    pub capture: Arc<CaptureRuntimeState>,
+    pub history: Arc<HistoryRuntime>,
+    pub favorites: Arc<FavoritesRuntime>,
+    pub screenshot_favorites: Arc<ScreenshotFavoritesRuntime>,
+    pub library_index: Arc<LibraryIndex>,
+    pub selection: Arc<SelectionRuntime>,
+    pub logs: Arc<LogsRuntime>,
+    pub tts: Arc<TtsRuntime>,
+    #[allow(dead_code)] // Wired in Task 3; commands consume it in the following Task 4.
+    pub(crate) result_window: Arc<ResultWindowRuntime>,
 }
 
 impl AppState {
@@ -61,7 +81,8 @@ impl AppState {
 
         // Wait for all pending events to complete (max 5 seconds)
         let drained = self
-            .event_bus
+            .history
+            .events
             .drain(std::time::Duration::from_secs(5))
             .await;
 
@@ -71,5 +92,23 @@ impl AppState {
 
         log::info!("Graceful shutdown complete");
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::sync::Arc;
+
+    use crate::application::result_window::ResultWindowRuntime;
+
+    use super::AppState;
+
+    #[test]
+    fn app_state_exposes_shared_result_window_runtime() {
+        fn runtime(state: &AppState) -> &Arc<ResultWindowRuntime> {
+            &state.result_window
+        }
+
+        let _ = runtime;
     }
 }

@@ -1,13 +1,11 @@
-mod config_file;
-mod history_db;
-mod keychain;
+mod database;
+mod screenshot_favorite_assets;
 
-#[cfg(test)]
-mod config_file_test;
-
-#[cfg(test)]
-mod history_db_test;
-
-pub use config_file::ConfigFile;
-pub use history_db::{HistoryDatabase, HistoryEntry, OcrHistoryEntry, TranslationHistoryEntry};
-pub use keychain::Keychain;
+pub use database::{
+    Database, SqliteAppLogRepository, SqliteConfigStore, SqliteCredentialStore,
+    SqliteFavoriteCapacityRepository, SqliteFavoriteRepository, SqliteHistoryRepository,
+    SqliteLibraryIndexRepository, SqliteScreenshotFavoriteRepository,
+};
+pub use screenshot_favorite_assets::{
+    FilesystemOcrHistoryAssets, FilesystemScreenshotFavoriteAssets,
+};

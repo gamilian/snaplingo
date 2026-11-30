@@ -1,8 +1,9 @@
 use super::OcrProvider;
+use crate::application::providers::{
+    ProviderChangeNotifier, ProviderConfigStore, ProviderEventSink,
+};
 use crate::domain::events::DomainEvent;
 use crate::domain::ocr::{OcrRequest, OcrResult};
-use crate::infrastructure::events::EventBus;
-use crate::infrastructure::storage::ConfigFile;
 use crate::Result;
 use chrono::Utc;
 use parking_lot::RwLock;
@@ -27,26 +28,41 @@ pub struct OcrCoordinator {
     providers: Mutex<HashMap<String, Arc<RwLock<dyn OcrProvider>>>>,
     /// Currently active provider ID (single-select)
     active_provider_id: Arc<Mutex<Option<String>>>,
-    /// Configuration file for persisting active provider
-    config: Arc<ConfigFile>,
-    /// Optional event bus for publishing domain events
-    event_bus: Option<Arc<EventBus>>,
+    /// Configuration store for persisting active provider
+    config_store: Arc<dyn ProviderConfigStore>,
+    /// Optional event sink for publishing domain events
+    event_sink: Option<Arc<dyn ProviderEventSink>>,
+    change_notifier: Option<Arc<dyn ProviderChangeNotifier>>,
 }
 
 impl OcrCoordinator {
-    /// Creates a new OcrCoordinator with the given config.
-    pub fn new(config: Arc<ConfigFile>) -> Self {
+    /// Creates a new OcrCoordinator with the given config store.
+    pub fn new(config_store: Arc<dyn ProviderConfigStore>) -> Self {
         Self {
             providers: Mutex::new(HashMap::new()),
             active_provider_id: Arc::new(Mutex::new(None)),
-            config,
-            event_bus: None,
+            config_store,
+            event_sink: None,
+            change_notifier: None,
         }
     }
 
-    /// Attach an event bus for publishing domain events
-    pub fn with_event_bus(mut self, event_bus: Arc<EventBus>) -> Self {
-        self.event_bus = Some(event_bus);
+    /// Attach an event sink for publishing domain events
+    pub fn with_event_sink(mut self, event_sink: Arc<dyn ProviderEventSink>) -> Self {
+        self.event_sink = Some(event_sink);
+        self
+    }
+
+    /// Attach an event sink for publishing domain events.
+    pub fn with_event_bus(self, event_sink: Arc<dyn ProviderEventSink>) -> Self {
+        self.with_event_sink(event_sink)
+    }
+
+    pub fn with_change_notifier(
+        mut self,
+        change_notifier: Arc<dyn ProviderChangeNotifier>,
+    ) -> Self {
+        self.change_notifier = Some(change_notifier);
         self
     }
 
@@ -82,16 +98,25 @@ impl OcrCoordinator {
     ///
     /// * `Result<()>` - Ok if successful, Err if the provider doesn't exist or persistence fails
     pub fn activate(&self, id: &str) -> Result<()> {
+        // Lock active first to serialize the entire activate operation
+        let mut active = self.active_provider_id.lock().unwrap();
+
+        // Validate provider exists
         let providers = self.providers.lock().unwrap();
         if !providers.contains_key(id) {
             return Err(format!("Provider not found: {}", id).into());
         }
+        drop(providers);
 
-        let mut active = self.active_provider_id.lock().unwrap();
+        // Persist to disk
+        self.config_store.save_active_ocr_provider(id)?;
+
+        // Update memory only after successful persistence
         *active = Some(id.to_string());
 
-        // Persist to config
-        self.config.save("active_ocr_provider", &id.to_string())?;
+        if let Some(notifier) = &self.change_notifier {
+            notifier.providers_changed();
+        }
         Ok(())
     }
 
@@ -134,10 +159,14 @@ impl OcrCoordinator {
     ///
     /// Skips if the provider ID is not registered.
     pub fn restore_from_config(&self) -> Result<()> {
-        if let Ok(active_id) = self.config.load::<String>("active_ocr_provider") {
+        if let Ok(active_id) = self.config_store.load_active_ocr_provider() {
+            // Lock order: active_provider_id first (consistent with activate)
+            let mut active = self.active_provider_id.lock().unwrap();
+
+            // Validate provider exists (short-lived providers lock)
             let providers = self.providers.lock().unwrap();
             if providers.contains_key(&active_id) {
-                let mut active = self.active_provider_id.lock().unwrap();
+                drop(providers); // Release before writing active
                 *active = Some(active_id);
             }
         }
@@ -178,9 +207,9 @@ impl OcrCoordinator {
             provider.recognize(request).await?
         };
 
-        // Publish domain event if event bus is attached
-        if let Some(event_bus) = &self.event_bus {
-            event_bus.publish(DomainEvent::OcrCompleted {
+        // Publish domain event if event sink is attached
+        if let Some(event_sink) = &self.event_sink {
+            event_sink.publish(DomainEvent::OcrCompleted {
                 request: request.clone(),
                 result: result.clone(),
                 provider_used: provider_id,
@@ -232,8 +261,8 @@ impl OcrCoordinator {
         };
 
         if let Err(ref e) = result {
-            if let Some(event_bus) = &self.event_bus {
-                event_bus.publish(DomainEvent::ProviderConfigurationFailed {
+            if let Some(event_sink) = &self.event_sink {
+                event_sink.publish(DomainEvent::ProviderConfigurationFailed {
                     provider_id: provider_id.to_string(),
                     error_message: e.to_string(),
                     timestamp: Utc::now(),

@@ -3,10 +3,13 @@ mod client;
 mod endpoint_url;
 mod gemini;
 mod openai;
+mod runtime;
 
-pub(crate) use anthropic::anthropic_models_url;
 pub use anthropic::AnthropicLLMClient;
-pub use client::{LLMClient, LLMOptions, LLMProtocol, LLMRequest, LLMResponse, ReasoningLevel};
-pub(crate) use gemini::gemini_models_url;
+pub use client::{
+    LLMClient, LLMOptions, LLMProtocol, LLMRequest, LLMResponse, LlmModelLister, ModelInfo,
+    ReasoningLevel,
+};
 pub use gemini::GeminiLLMClient;
-pub(crate) use openai::{openai_compatible_models_url, OpenAILLMClient};
+pub use openai::OpenAILLMClient;
+pub(crate) use runtime::InfrastructureLlmRuntime;

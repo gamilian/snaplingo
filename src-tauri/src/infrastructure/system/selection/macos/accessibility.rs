@@ -1,9 +1,9 @@
 use async_trait::async_trait;
 
+use crate::application::selected_text::SelectionMethod;
 use crate::domain::{
     MethodAvailability, SelectionAttempt, SelectionContext, SelectionMethodKind, SelectionSource,
 };
-use crate::infrastructure::system::selection::SelectionMethod;
 
 pub struct AccessibilitySelectionMethod;
 
@@ -14,7 +14,9 @@ impl SelectionMethod for AccessibilitySelectionMethod {
     }
 
     fn availability(&self, _context: &SelectionContext) -> MethodAvailability {
-        if super::context::accessibility_permission_granted(false) {
+        if super::context::accessibility_permission_granted(false)
+            || super::context::request_accessibility_permission()
+        {
             MethodAvailability::Available
         } else {
             MethodAvailability::Unavailable(

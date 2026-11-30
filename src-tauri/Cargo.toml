@@ -20,9 +20,11 @@ serde_json = "1.0"
 serde = { version = "1.0", features = ["derive"] }
 tauri = { version = "2.0", features = ["macos-private-api", "tray-icon"] }
 tauri-plugin-log = "2"
+fern = "0.7"
 tauri-plugin-shell = "2"
 tauri-plugin-global-shortcut = "2"
 tauri-plugin-dialog = "2"
+tauri-plugin-autostart = "2"
 tauri-plugin-screenshots = { git = "https://github.com/ayangweb/tauri-plugin-screenshots" }
 log = "0.4"
 
@@ -35,6 +37,7 @@ async-trait = "0.1"
 
 # Image processing
 image = "0.25"
+webp = "0.3"
 ab_glyph = "0.2"
 
 # Clipboard and keyboard
@@ -42,7 +45,7 @@ arboard = "3.2"
 enigo = "0.1"
 
 # HTTP client for providers
-reqwest = { version = "0.11", features = ["json"] }
+reqwest = { version = "0.11", features = ["json", "socks"] }
 tokio = { version = "1", features = ["full"] }
 urlencoding = "2.1"
 md5 = "0.7"
@@ -58,9 +61,8 @@ base64 = "0.21"
 dirs = "5.0"
 json-patch = "1.2"
 
-# Database and secrets
+# Database and credentials
 rusqlite = { version = "0.29", features = ["bundled"] }
-keyring = "2.0"
 
 # Date and time
 chrono = { version = "0.4", features = ["serde"] }
@@ -69,6 +71,8 @@ chrono = { version = "0.4", features = ["serde"] }
 parking_lot = { version = "0.12.5", features = ["send_guard"] }
 
 [target.'cfg(target_os = "macos")'.dependencies]
+accessibility-sys = "0.2"
+core-foundation = "0.9"
 core-graphics = "0.23"
 objc2 = "0.6.4"
 objc2-app-kit = { version = "0.3.2", default-features = false, features = ["std", "libc", "NSCursor", "NSEvent", "NSImage", "NSPasteboard", "NSRunningApplication", "NSView", "NSWindow", "NSWorkspace"] }
@@ -77,7 +81,16 @@ objc2-vision = { version = "0.3.2", default-features = false, features = ["std",
 xcap = "0.9"
 
 [target.'cfg(target_os = "windows")'.dependencies]
-windows = { version = "0.51", features = ["Win32_UI_Input_KeyboardAndMouse"] }
+windows = { version = "0.51", features = [
+    "Foundation",
+    "Foundation_Collections",
+    "Globalization",
+    "Graphics_Imaging",
+    "Media_Ocr",
+    "Storage_Streams",
+    "Win32_System_WinRT",
+    "Win32_UI_Input_KeyboardAndMouse",
+] }
 xcap = "0.9"
 
 [target.'cfg(target_os = "linux")'.dependencies]
@@ -86,3 +99,4 @@ xcap = "0.9"
 [dev-dependencies]
 tempfile = "3.8"
 mockito = "1.2"
+syn = { version = "2", default-features = false, features = ["full", "parsing", "visit"] }

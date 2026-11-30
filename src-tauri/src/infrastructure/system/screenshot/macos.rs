@@ -1,10 +1,22 @@
-use super::backend::{
-    monitor_layout_from_physical_geometry, monitor_snapshot_from_physical_geometry, CapturedCursor,
-    MonitorLayout, MonitorSnapshot, ScreenRegion, ScreenshotBackend, WindowCandidate,
+use super::geometry::{
+    monitor_layout_from_physical_geometry, monitor_snapshot_from_physical_geometry,
 };
-use crate::domain::capture::{LogicalPoint, LogicalRect};
+use crate::application::CaptureSessionSource;
+use crate::domain::capture::{
+    CapturedCursor, ControlCandidate, LogicalPoint, LogicalRect, MonitorLayout, MonitorSnapshot,
+    ScreenRegion, WindowCandidate,
+};
 use crate::error::AppError;
+use accessibility_sys::{
+    kAXErrorSuccess, kAXPositionAttribute, kAXSizeAttribute, kAXValueTypeCGPoint,
+    kAXValueTypeCGSize, AXIsProcessTrusted, AXUIElementCopyAttributeValue,
+    AXUIElementCopyElementAtPosition, AXUIElementCreateApplication, AXUIElementRef,
+    AXUIElementSetMessagingTimeout, AXValueGetValue, AXValueRef,
+};
+use core_foundation::base::{CFRelease, CFTypeRef, TCFType};
+use core_foundation::string::CFString;
 use core_graphics::display::{CGDisplay, CGRect};
+use core_graphics::geometry::{CGPoint, CGSize};
 use core_graphics::image::CGImage;
 use image::codecs::png::{
     CompressionType as PngCompressionType, FilterType as PngFilterType, PngEncoder,
@@ -12,12 +24,13 @@ use image::codecs::png::{
 use image::{ExtendedColorType, ImageEncoder};
 use objc2_app_kit::{NSCursor, NSEvent};
 use std::io::Cursor;
+use std::ptr;
 use std::time::Instant;
 use xcap::{Monitor, Window};
 
-pub struct MacOSScreenshotBackend;
+pub struct MacOSCaptureSessionSource;
 
-impl MacOSScreenshotBackend {
+impl MacOSCaptureSessionSource {
     pub fn new() -> Self {
         Self
     }
@@ -300,6 +313,23 @@ fn capture_visible_display_snapshots() -> Result<Vec<MonitorSnapshot>, AppError>
         .collect()
 }
 
+fn capture_visible_display_snapshot_by_id(monitor_id: &str) -> Result<MonitorSnapshot, AppError> {
+    let access = prepare_screen_capture_access();
+    let monitors = Monitor::all()
+        .map_err(|e| AppError::System(format!("Failed to enumerate monitors: {}", e)))?;
+    for monitor in &monitors {
+        let display_id = monitor
+            .id()
+            .map_err(|e| AppError::System(format!("Failed to read monitor id: {}", e)))?;
+        if format!("monitor-{display_id}") == monitor_id {
+            return capture_visible_display_snapshot(monitor, access);
+        }
+    }
+    Err(AppError::System(format!(
+        "Capture monitor not found: {monitor_id}"
+    )))
+}
+
 fn capture_visible_display_layouts() -> Result<Vec<MonitorLayout>, AppError> {
     let mut monitors = Monitor::all()
         .map_err(|e| AppError::System(format!("Failed to enumerate monitors: {}", e)))?;
@@ -461,6 +491,133 @@ fn capture_visible_window_candidates(
     Ok(candidates)
 }
 
+fn capture_control_candidate_at(
+    point: &LogicalPoint,
+) -> Result<Option<ControlCandidate>, AppError> {
+    if !unsafe { AXIsProcessTrusted() }
+        && !crate::infrastructure::system::selection::macos::context::request_accessibility_permission()
+    {
+        return Err(AppError::System(
+            "界面元素检测需要 macOS 辅助功能权限。SnapLingo 已通过 macOS 系统授权流程发起请求；请授权后重新截图"
+                .to_string(),
+        ));
+    }
+
+    let Some(window) = visible_window_at_point(point)? else {
+        return Ok(None);
+    };
+    let pid = window
+        .pid()
+        .map_err(|e| AppError::System(format!("Failed to read window process: {}", e)))?;
+    let application = unsafe { AXUIElementCreateApplication(pid as i32) };
+    if application.is_null() {
+        return Ok(None);
+    }
+
+    let result = unsafe {
+        AXUIElementSetMessagingTimeout(application, 0.2);
+        control_candidate_from_application(application, point)
+    };
+    unsafe { CFRelease(application.cast()) };
+    Ok(result)
+}
+
+fn visible_window_at_point(point: &LogicalPoint) -> Result<Option<Window>, AppError> {
+    let windows = Window::all()
+        .map_err(|e| AppError::System(format!("Failed to enumerate windows: {}", e)))?;
+
+    Ok(windows.into_iter().find(|window| {
+        if window.is_minimized().unwrap_or(true) {
+            return false;
+        }
+        let title = window.title().unwrap_or_default();
+        let app_name = window.app_name().unwrap_or_default();
+        if should_skip_window_candidate(&title, &app_name) {
+            return false;
+        }
+        let Ok(x) = window.x() else { return false };
+        let Ok(y) = window.y() else { return false };
+        let Ok(width) = window.width() else {
+            return false;
+        };
+        let Ok(height) = window.height() else {
+            return false;
+        };
+        point.x >= x as f64
+            && point.x < x as f64 + width as f64
+            && point.y >= y as f64
+            && point.y < y as f64 + height as f64
+    }))
+}
+
+unsafe fn control_candidate_from_application(
+    application: AXUIElementRef,
+    point: &LogicalPoint,
+) -> Option<ControlCandidate> {
+    let mut element = ptr::null_mut();
+    if AXUIElementCopyElementAtPosition(application, point.x as f32, point.y as f32, &mut element)
+        != kAXErrorSuccess
+        || element.is_null()
+    {
+        return None;
+    }
+
+    let position = copy_ax_point(element, kAXPositionAttribute);
+    let size = copy_ax_size(element, kAXSizeAttribute);
+    CFRelease(element.cast());
+    let (position, size) = (position?, size?);
+    if size.width < 2.0 || size.height < 2.0 {
+        return None;
+    }
+
+    let bounds = LogicalRect {
+        x: position.x,
+        y: position.y,
+        width: size.width,
+        height: size.height,
+    };
+    Some(ControlCandidate {
+        id: format!(
+            "control-{:.0}-{:.0}-{:.0}-{:.0}",
+            bounds.x, bounds.y, bounds.width, bounds.height
+        ),
+        logical_bounds: bounds,
+    })
+}
+
+unsafe fn copy_ax_point(element: AXUIElementRef, attribute: &str) -> Option<CGPoint> {
+    let value = copy_ax_attribute(element, attribute)?;
+    let mut point = CGPoint::new(0.0, 0.0);
+    let copied = AXValueGetValue(
+        value as AXValueRef,
+        kAXValueTypeCGPoint,
+        (&mut point as *mut CGPoint).cast(),
+    );
+    CFRelease(value);
+    copied.then_some(point)
+}
+
+unsafe fn copy_ax_size(element: AXUIElementRef, attribute: &str) -> Option<CGSize> {
+    let value = copy_ax_attribute(element, attribute)?;
+    let mut size = CGSize::new(0.0, 0.0);
+    let copied = AXValueGetValue(
+        value as AXValueRef,
+        kAXValueTypeCGSize,
+        (&mut size as *mut CGSize).cast(),
+    );
+    CFRelease(value);
+    copied.then_some(size)
+}
+
+unsafe fn copy_ax_attribute(element: AXUIElementRef, attribute: &str) -> Option<CFTypeRef> {
+    let attribute = CFString::new(attribute);
+    let mut value = ptr::null();
+    (AXUIElementCopyAttributeValue(element, attribute.as_concrete_TypeRef(), &mut value)
+        == kAXErrorSuccess
+        && !value.is_null())
+    .then_some(value)
+}
+
 fn window_candidate_from_logical_geometry(
     id: String,
     title: String,
@@ -527,9 +684,16 @@ fn should_skip_window_candidate(title: &str, app_name: &str) -> bool {
 }
 
 #[async_trait::async_trait]
-impl ScreenshotBackend for MacOSScreenshotBackend {
+impl CaptureSessionSource for MacOSCaptureSessionSource {
     async fn capture_monitor_snapshots(&self) -> Result<Vec<MonitorSnapshot>, AppError> {
         capture_visible_display_snapshots()
+    }
+
+    async fn capture_monitor_snapshot(
+        &self,
+        monitor_id: &str,
+    ) -> Result<MonitorSnapshot, AppError> {
+        capture_visible_display_snapshot_by_id(monitor_id)
     }
 
     async fn capture_monitor_layouts(&self) -> Result<Vec<MonitorLayout>, AppError> {
@@ -580,6 +744,13 @@ impl ScreenshotBackend for MacOSScreenshotBackend {
         ))
     }
 
+    async fn capture_control_candidate(
+        &self,
+        point: &LogicalPoint,
+    ) -> Result<Option<ControlCandidate>, AppError> {
+        capture_control_candidate_at(point)
+    }
+
     fn current_cursor_position(
         &self,
         monitors: &[MonitorSnapshot],
@@ -594,17 +765,6 @@ impl ScreenshotBackend for MacOSScreenshotBackend {
             mouse.y,
             &primary_bounds,
         ))
-    }
-
-    async fn capture_full_screen(&self) -> Result<Vec<u8>, AppError> {
-        let access = prepare_screen_capture_access();
-
-        let display = CGDisplay::main();
-        let image = display
-            .image()
-            .ok_or_else(|| screen_capture_unavailable_error("全屏截图返回空图像", access))?;
-
-        image_to_png(image)
     }
 
     async fn capture_region(&self, region: ScreenRegion) -> Result<Vec<u8>, AppError> {

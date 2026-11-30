@@ -1,4 +1,4 @@
-use super::SystemOcrEngine;
+use crate::application::providers::ocr::SystemOcrEngine;
 use crate::domain::ocr::{OcrRequest, OcrResult};
 use crate::{AppError, Result};
 use objc2::runtime::AnyObject;
@@ -18,6 +18,10 @@ impl MacOSVisionOcrEngine {
 }
 
 impl SystemOcrEngine for MacOSVisionOcrEngine {
+    fn is_available(&self) -> bool {
+        true
+    }
+
     fn recognize(&self, request: &OcrRequest) -> Result<OcrResult> {
         recognize_with_vision(request)
     }
