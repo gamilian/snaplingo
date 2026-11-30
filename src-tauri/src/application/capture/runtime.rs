@@ -778,7 +778,13 @@ mod tests {
     }
     #[async_trait]
     impl crate::application::result_window::ResultWindowWindowPort for OcrWindowEffects {
-        async fn show_or_create(&self) -> crate::Result<()> {
+        async fn reveal(
+            &self,
+            _: crate::application::result_window::ResultWindowRequestId,
+        ) -> crate::Result<()> {
+            Ok(())
+        }
+        async fn prepare(&self) -> crate::Result<()> {
             self.opens.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
             if self
                 .fail_open
@@ -1476,7 +1482,7 @@ mod tests {
                 .hydrate_session_snapshots(&session.id)
                 .await
                 .unwrap();
-            for (width, height) in [(9000.0, 9000.0), (64.0, 30_001.0)] {
+            for (width, height) in [(9000.0, 9000.0), (64.0, 50_001.0)] {
                 let viewport = LogicalRect {
                     x: 0.0,
                     y: 0.0,

@@ -55,6 +55,7 @@ describe('GeneralPage durable settings', () => {
       '界面与启动',
       '系统权限',
       '网络',
+      '资料库容量',
       '日志与维护',
       '实验性功能',
       '关于',
@@ -65,11 +66,10 @@ describe('GeneralPage durable settings', () => {
       (element) => getElementName(element) === 'SelectField',
     );
 
+    expect(selects).toHaveLength(1);
     expect(selects[0].props.value).toBe('zh-CN');
-    expect(selects[1].props.value).toBe('dark');
 
     selects[0].props.onChange?.('zh-CN');
-    selects[1].props.onChange?.('system');
     findElement(
       interfaceContent,
       (element) => getElementName(element) === 'SettingsToggle',
@@ -79,11 +79,23 @@ describe('GeneralPage durable settings', () => {
       language: 'zh-CN',
     });
     expect(settingsConfig.state.updateGeneralSettings).toHaveBeenNthCalledWith(2, {
-      theme: 'system',
-    });
-    expect(settingsConfig.state.updateGeneralSettings).toHaveBeenNthCalledWith(3, {
       startOnBoot: false,
     });
+  });
+
+  it('keeps About limited to the current version and software updates', () => {
+    const view = GeneralPage();
+    const sections = (view.props as {
+      sections: { id: string; content: ReactNode }[];
+    }).sections;
+    const about = sections.find((section) => section.id === 'about')!;
+    const content = about.content as ReactElement<{ children: ReactElement[] }>;
+
+    expect(content.props.children.map((element) => getElementName(element))).toEqual([
+      'SettingRow',
+      'SoftwareUpdateSettings',
+    ]);
+    expect((content.props.children[0].props as { label: string }).label).toBe('当前版本');
   });
 
   it('displays the packaged application version', async () => {

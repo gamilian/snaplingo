@@ -17,6 +17,6 @@ export const captureWindow: CaptureWindowPort = {
   },
 };
 
-export function signalCaptureWindowReady() {
+function signalCaptureWindowReady() {
   return emit('capture-window-ready');
 }

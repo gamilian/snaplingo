@@ -60,8 +60,11 @@ describe("capture presentation", () => {
 
     expect(selectingCursor).toContain("data:image/svg+xml");
     expect(selectingCursor).toContain("10 10");
-    expect(decodedCursor).toContain('width="20" height="20"');
-    expect(decodedCursor).toContain('stroke-width=".75"');
+    expect(decodedCursor).toContain('width="21" height="21"');
+    expect(decodedCursor).toContain('viewBox="0 0 21 21"');
+    expect(decodedCursor).toContain('shape-rendering="crispEdges"');
+    expect(decodedCursor).toContain('fill="#000"');
+    expect(decodedCursor).toContain('fill="#fff"');
     expect(decodedCursor).not.toContain("#5b7fff");
     expect(selectingCursor).not.toBe("none");
     expect(getCaptureRootCursorStyle("preview")).toBe("default");
@@ -141,7 +144,7 @@ describe("capture presentation", () => {
     );
 
     expect(runtimeView).toContain(
-      "const TOOLBAR_SIZE = { width: 900, height: 40 };",
+      "const TOOLBAR_SIZE = { width: 680, height: 40 };",
     );
   });
 

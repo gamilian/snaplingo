@@ -1,39 +1,75 @@
-# 零付费桌面发布指南
+# 构建、发布与验收指南
 
-适用仓库：`gamilian/snaplingo`。发布签名配置更新日期：2026-10-26；费用与账号规则核对日期：2026-09-06。
+适用仓库：`gamilian/snaplingo`。本文档涵盖本地构建脚本、零付费 GitHub Actions 发布流程、macOS 固定自签名证书配置、免费 Windows 签名接入说明以及实机验收与排障速查。
 
-## 1. 方案与支持范围
+---
+
+## 1. 本地开发与构建脚本
+
+### 环境前置要求
+
+- **Node.js 22.12+** 与 **npm**（`.nvmrc` 指定 Node.js 22）
+- **Rust 稳定版**（版本声明见 [src-tauri/Cargo.toml](../src-tauri/Cargo.toml)）
+- **macOS**：Xcode Command Line Tools（`xcode-select --install`）。DMG 打包由 `script/fix-macos-release-signing.mjs` 直接调用系统自带 `/usr/bin/hdiutil`（`ULMO` 压缩）生成，无需额外安装第三方 DMG 工具。
+- **Windows**：Rust MSVC 工具链、Visual Studio C++ Build Tools（打包脚本会从中复制 Visual C++ 运行库 DLL）、WebView2 Runtime。
+- **Linux**：参考 [Tauri v2 Prerequisites](https://v2.tauri.app/start/prerequisites/) 及 [CONTRIBUTING.md](../CONTRIBUTING.md) 安装系统依赖。
+
+### 常用命令
+
+| 命令 | 说明 |
+| --- | --- |
+| `npm run tauri:dev` | 启动桌面开发模式（前后端热重载 + 自动准备 OCR 资源） |
+| `npm run verify` | 执行 TypeScript、死代码检查、前端测试与生产构建 |
+| `npm run ocr:prepare` | 按 `script/ocr-assets.json` 校验并准备内置 `PP-OCRv6 small` MNN CPU 模型与字典 |
+| `npm run licenses:generate` | 从锁定的 Rust/npm 依赖及随包字体/OCR 许可生成 `src/domain/thirdPartyNotices.json`（`npm run build` 会校验其是否过期） |
+| `npm run tauri:build` | 统一桌面发布入口：检查各清单版本一致、构建前端与 release bundle、生成 Windows 便携 ZIP 并校验当前平台所有产物 |
+| `npm run tauri:build:beta` | 清理旧 `dist/` 与 `target/release/` 产物后执行完整发布构建 |
+| `npm run release:verify` | 仅对已有 release bundle 执行完整性与签名校验，不重新编译 |
+
+- 避免绕过统一入口直接运行 `npm run tauri build`；统一入口负责版本一致性检查、macOS 外部动态库打包/重签/DMG 重建及 Windows 便携包生成。
+- macOS 构建会设置 `CI=true` 跳过 Tauri 的 Finder AppleScript 布局步骤，避免请求“控制 Finder”自动化权限；最终仍由 `script/fix-macos-release-signing.mjs` 生成带 `Applications` 符号链接并完成签名的 DMG。
+- 如需为独立 Apple 公证流程构建（需拥有 Developer ID 证书与 `notarytool` 钥匙串凭据）：
+
+```bash
+# 预先通过 xcrun notarytool store-credentials 创建 profile
+SNAPLINGO_NOTARIZE=1 \
+SNAPLINGO_NOTARY_PROFILE=SnapLingoNotary \
+SNAPLINGO_CODESIGN_IDENTITY="Developer ID Application: Example (TEAMID)" \
+npm run tauri:build
+```
+
+---
+
+## 2. 发布产物与支持范围
 
 | 平台 | 默认产物 | Release 文件名 | 构建位置 | 默认签名 |
 | --- | --- | --- | --- | --- |
 | macOS 12+ / Apple Silicon | DMG | `snaplingo-vX.Y.Z-macos-aarch64.dmg` | Actions `macos-15`，原生 arm64 | 固定自签名证书 |
 | macOS 12+ / Intel | DMG | `snaplingo-vX.Y.Z-macos-x86_64.dmg` | Actions `macos-15-intel`，原生 x64 | 与 arm64 同一张证书 |
-| Windows 10 / 11 x64 | NSIS EXE、备选 MSI、便携 ZIP | `snaplingo-vX.Y.Z-windows-x86_64-setup.exe`、`snaplingo-vX.Y.Z-windows-x86_64.msi`、`snaplingo-vX.Y.Z-windows-x86_64-portable.zip` | Actions `windows-2022` | 未签名，可后续申请 SignPath Foundation |
+| Windows 10 / 11 x64 | NSIS EXE、备选 MSI、便携 ZIP | `snaplingo-vX.Y.Z-windows-x86_64-setup.exe`、`snaplingo-vX.Y.Z-windows-x86_64.msi`、`snaplingo-vX.Y.Z-windows-x86_64-portable.zip` | Actions `windows-2022` | 未签名，可后续接入 SignPath Foundation |
 
-Windows 便携 ZIP 包含可执行文件、PP-OCRv6 small MNN 模型、配套字典、Visual C++ 运行库及许可声明；MNN CPU 静态链接在程序内，解压后运行 EXE，无需安装 SnapLingo。WebView2 仍是系统依赖，ZIP 不打包此运行时，用户数据与安装版共用。详细用法见 [Windows 便携版](WINDOWS_PORTABLE.md)。离线 WebView2 安装包仍单独构建，不重复发布便携 ZIP。
+- Windows 便携 ZIP 包含可执行文件、PP-OCRv6 small MNN 模型、配套字典、Visual C++ 运行库及许可声明；MNN CPU 静态链接在程序内，解压后直接运行 EXE。WebView2 仍是系统依赖，ZIP 不打包该运行时，用户数据与安装版共用。详细用法见 [Windows 便携版说明](WINDOWS_PORTABLE.md)。离线 WebView2 安装包单独构建，不重复发布便携 ZIP。
+- macOS 构建最低版本为 12.0，前端以 Safari 15 / Chromium 105 为目标，OCR 文本提取避免使用目标引擎不支持的正则回溯语法。Vision 自动识别语言在 macOS 13+ 启用，macOS 12 使用指定的识别语言。不得只改 `Info.plist` 来降低最低版本，必须重新编译并通过所有内嵌二进制的 deployment target 校验。
+- macOS 官方包默认使用 Vision 系统 OCR 与随包内置的离线 PaddleOCR small（MNN CPU），不依赖 Homebrew 或 Tesseract。Linux 默认启用 Tesseract 与 PaddleOCR small。开发者如在 macOS 上显式需要 Tesseract，可安装 Tesseract 与语言包后运行 `npm run tauri:build -- --features tesseract-ocr`（该自定义包非自包含官方包，脚本仍校验所有动态库路径、架构与最低系统版本）。
+- 最低系统版本属于构建约束，不代替真机验收；公开发布前需在 macOS 12–15+ 与 Windows 10 / 11 x64 真机完成安装、授权与交互验收。
 
-以上是兼容目标；最低系统版本是构建约束，并不代替对应系统真机验收。公开发布前需覆盖 macOS 12、13、14、15 及更新版本，以及 Windows 10 / 11 x64 的安装、首次授权、拖动选区、预览、复制、保存和 OCR。Windows runner 是服务器环境，不足以证明 Windows 桌面配置都兼容。此流程不要求本地 Mac 构建 Windows 包。
+---
 
-macOS 构建最低版本为 12.0，前端以 Safari 15 / Chromium 105 为目标；Windows 使用安装器配置的 Evergreen WebView2。前端构建拒绝目标引擎不支持的正则语法，OCR 字段提取使用捕获组，避免依赖 [Safari 16.4 才支持的正则回溯](https://webkit.org/blog/13966/webkit-features-in-safari-16-4/)。Vision 自动识别语言仅在 macOS 13+ 启用，macOS 12 使用指定的识别语言。不得只改安装包的 Info.plist 来降低最低版本，必须重新编译并通过所有内嵌二进制的 deployment target 校验。
+## 3. GitHub 配置与费用边界
 
-macOS 默认使用 Vision 系统 OCR，不再动态链接 Homebrew 的 Tesseract/Leptonica。Linux 保留 Tesseract。开发者若明确需要 macOS Tesseract，可自行安装 Tesseract 和语言数据，并运行 `npm run tauri:build -- --features tesseract-ocr`；该自定义包不是自包含的官方包。脚本仍校验所有动态库的最低系统版本和架构，不合格就失败。
+1. 使用个人 GitHub 账号管理公开仓库；开启双重验证（2FA）并保管恢复码。
+2. 仓库 **Settings → Actions → General** 允许运行所需 Actions。默认 `GITHUB_TOKEN` 保持只读；Release job 单独声明 `contents: write`，无需长期 PAT。
+3. 工作流只使用标准托管 runner，所有入口 job 均限制 `github.event.repository.private == false`，转为私有仓库时自动跳过而不消耗付费额度。
+4. 不启用 larger runner 或付费签名服务；在账号 Billing 页面检查 Actions 预算设置并启用到额阻断。
+5. 普通 CI 不上传大文件；手动/测试分支产物只保留 3 天，tag 发布时将最终安装包保存在 GitHub Release。
 
-无需购买 Apple Developer Program、Windows 证书、Azure 签名服务，也无需登记信用卡。Actions 的 macOS release 使用长期自签名证书保持签名身份稳定，无需把该证书加入 runner 或用户电脑的系统信任。自签名不能替代 Apple 公证，系统首次打开提示仍然存在。Windows 免费可信签名需要申请审核；未获批准前按未签名包发布。账号开通、免费额度及 SignPath 完整申请过程见 [免费账号与签名申请](research/free-release-accounts.md)。
+---
 
-## 2. GitHub 配置与费用边界
+## 4. macOS 固定自签名证书
 
-1. 用你自己的 GitHub 账号管理公开仓库；开启双重验证，保管恢复码。
-2. 仓库 **Settings → Actions → General** 允许运行仓库需要的 Actions。默认 token 保持只读；Release job 单独声明 `contents: write`，不需要长期 PAT。
-3. 工作流只使用标准托管 runner，并且所有入口 job 都限制 `repository.private == false`。改成私有后会跳过，而不会消耗私有仓库付费资源。
-4. 不启用 larger runner、付费签名服务。不要为 Actions 增加付费预算；在账号 Billing 页面检查 Actions 的预算/超额支出设置，启用到额阻断。不要把免费计算时长理解为任意数量的 artifact 存储都免费。
-5. 普通 CI 不上传大文件；手动/测试分支包只保存 3 天，tag 成功后把安装包保存在 GitHub Release。下载完可主动删除旧运行的 artifacts。不要开启无上限的缓存或长期 artifact 保留。
-6. 版本 tag 保护、分支保护及签名密钥访问权限由仓库维护者管理。Desktop packages 的 macOS 发布步骤使用证书 Secrets；PR 的 CI 继续使用 ad-hoc，不读取发布密钥。
+同一张证书和私钥必须用于两个 macOS 架构及所有版本。证书名称相同不代表身份相同；不要在每次 Actions 运行时重新生成证书，也不要切回 ad-hoc。
 
-## 3. macOS 固定自签名证书
-
-同一张证书和私钥必须用于两个 macOS 架构和所有后续版本。证书名称相同不代表身份相同；不要在每次 Actions 运行时重新生成证书，也不要把已发布版本切回 ad-hoc。
-
-仓库 **Settings → Secrets and variables → Actions** 需要以下一次性配置。已有配置时复用原值：
+仓库 **Settings → Secrets and variables → Actions** 需要以下配置：
 
 | 类型 | 名称 | 内容 |
 | --- | --- | --- |
@@ -41,95 +77,85 @@ macOS 默认使用 Vision 系统 OCR，不再动态链接 Homebrew 的 Tesseract
 | Secret | `MACOS_CERTIFICATE_PASSWORD` | 该 P12 的导出密码 |
 | Variable | `MACOS_CERTIFICATE_SHA1` | 同一证书的 40 位 SHA-1 指纹，无冒号 |
 
-本机既有身份保存在 `~/.snaplingo/codesign/`；加密导出为 `SnapLingoLocalCodeSigning.p12`，对应密码在 `keychain-password.txt`。首次配置时可通过 GitHub CLI 的标准输入写入 Secrets，不要把内容写进命令参数或日志。证书和私钥需要加密备份；遗失后重新创建同名证书仍会改变身份。
+本机身份保存在 `~/.snaplingo/codesign/`（导出为 `SnapLingoLocalCodeSigning.p12`，密码在 `keychain-password.txt`）；本地构建可通过 `SNAPLINGO_CODESIGN_IDENTITY` 指定同一身份。配置 GitHub Secrets 时应通过标准输入写入，避免密钥进入命令行参数或日志。
 
-`script/import-macos-certificate.mjs` 先核对证书指纹，再导入临时钥匙串、配置 `codesign` 访问并加入搜索列表。缺少配置、密码错误或证书不匹配会终止构建，不回退为 ad-hoc。导入时不调用 `security add-trusted-cert`；`security find-identity` 也不使用会排除未受系统信任证书的 `-v`。系统信任与代码签名完整性是不同检查，最终 app 和 DMG 仍须通过签名校验，且 app 的 designated requirement 必须绑定固定证书而不是每次构建的 `cdhash`。
+`script/import-macos-certificate.mjs` 会先核对证书指纹，再导入临时钥匙串、配置 `codesign` 访问并加入搜索列表；缺少配置、密码错误或指纹不匹配会直接终止构建而不回退为 ad-hoc。导入时不修改系统信任；app 的 designated requirement 绑定固定证书身份而非每次构建变化的 `cdhash`。工作流结束时清理临时钥匙串。
 
-工作流结束时删除临时钥匙串和文件。安装用户不需要导入你的根证书。首次从历史 ad-hoc 版本迁移到固定自签名版本，可能需要重新授予屏幕录制和辅助功能权限一次；之后使用相同证书和 bundle ID 更新可避免因签名身份变化而失去授权，但不能承诺 macOS 永久不再询问权限。首次下载仍可能需要在“系统设置 → 隐私与安全性 → 仍要打开”中放行；获得 Apple 的发行信任和公证仍需要 Developer ID。
+安装用户无需导入任何根证书。使用相同证书和 `com.snaplingo.app` bundle ID 更新版本可保持一致的代码签名身份；首次从网络下载仍需用户在 **系统设置 → 隐私与安全性 → 仍要打开** 中放行。
 
-## 4. 工作流使用方式
+---
 
-### CI：每次 push / PR
+## 5. GitHub Actions 工作流使用方式
 
-运行前端测试、Rust 格式/测试/check、原生打包验证。Windows 分别执行 NSIS 和 MSI 安装、启动、重装、卸载检查；macOS 从最终 DMG 复制安装、验证签名、启动两次。Linux 同样执行原生测试与打包。
+### CI：每次 push / PR（`.github/workflows/ci.yml`）
 
-macOS CI 使用临时 ad-hoc 签名；Desktop packages 使用固定自签名身份。启动检查不等同于 Gatekeeper 信任检查，不会绕过或修改系统信任策略。
+在原生 `macos-15`、`macos-15-intel`、`ubuntu-24.04` 与 `windows-2022` runner 上执行：
+- TypeScript、死代码检查（`npm run check`）、前端测试（`npm test`）、`ocr:prepare`、Rust 格式/测试/check 与 `bundled_small_smoke` 真实模型识别测试；
+- 打包验证（macOS CI 使用临时 ad-hoc 签名，安装并启动两次；Windows 分别校验 NSIS、MSI 与便携 ZIP 安装及启动；Linux 校验构建产物与 OCR worker）。
 
-### Desktop packages：可下载测试包
+### Desktop packages：手动构建测试包（`.github/workflows/release.yml`）
 
-工作流合入默认分支后，在 **Actions → Desktop packages → Run workflow** 选择分支。
+在 **Actions → Desktop packages → Run workflow** 选择目标分支触发（`codex/release-*` 分支的 push 也会触发）：
+- 默认产出两个 macOS DMG、Windows 在线 EXE/MSI 与便携 ZIP；勾选 `windows_offline` 时额外产出离线 WebView2 安装包。
+- 全部成功后可在运行页 **Artifacts** 下载对应包（保留 3 天，含 `SHA256SUMS.txt` 与 `*.build.json`）。
 
-- 默认构建两个 macOS DMG 和 Windows 在线 EXE/MSI、便携 ZIP。
-- 勾选 `windows_offline`，增加带 WebView2 的离线安装包。离线包明显更大；普通包遇到没有运行时的电脑需要联网。
-- `codex/release-*` 测试分支的 push 也会触发，便于首次搭建时验证工作流。
-- 全部成功后，在运行页 **Artifacts** 下载 `snaplingo-macos-aarch64`、`snaplingo-macos-x86_64`、`snaplingo-windows-x86_64`；压缩包内有按 `snaplingo-vX.Y.Z-平台-架构[-变体][-安装器]` 命名的安装包、SHA-256 清单和构建来源 JSON。保留 3 天，下载后可删除 artifact。
-- 每个平台独立产物，不要拿 Mac 本地 `.app` 当成 Windows 发布结果。
+### Tag 发布：创建 Release 草稿
 
-### tag：创建 Release 草稿
-
-1. 同步 `package.json`、`package-lock.json` 的根版本、`src-tauri/Cargo.toml`、`Cargo.lock` 的根包版本、`src-tauri/tauri.conf.json`，提交变更。
-2. 从 `docs/RELEASE_NOTES_TEMPLATE.md` 创建 `docs/releases/v0.2.0.md`，填写本版面向用户的变化、安装说明和已知限制。
-3. 在准备发行的提交上创建匹配版本的 tag，例如版本 `0.2.0`：
+1. 同步更新 `package.json`、`package-lock.json`（根版本）、`src-tauri/Cargo.toml`、`Cargo.lock`（根包版本）与 `src-tauri/tauri.conf.json`，提交变更。
+2. 从 [RELEASE_NOTES_TEMPLATE.md](RELEASE_NOTES_TEMPLATE.md) 复制创建 `docs/releases/vX.Y.Z.md`，填写面向用户的更新内容、安装说明与已知限制（工作流会拒绝缺失 notes 或含占位符 `TODO`/`TBD` 的发布）。
+3. 在发布提交上推送匹配版本的 tag：
 
    ```sh
-   git tag v0.2.0
-   git push origin v0.2.0
+   git tag vX.Y.Z
+   git push origin vX.Y.Z
    ```
 
-4. Desktop packages 在构建矩阵开始前统一校验所有版本来源和 tag，随后构建所有默认架构，执行安装验证并生成校验值。
-5. 仅所有平台成功后，下载并重新校验 artifacts，再使用对应的版本化 Release notes 创建 GitHub Release **草稿**。
-6. 完成下面的交互验收后点 Publish release。缺少对应版本的 notes 或包含占位内容时，工作流会失败；失败时不要复用同一版本号发布不同内容。
+4. 工作流在构建矩阵开始前统一校验版本与 tag，完成全平台构建、安装冒烟测试与校验值汇总后，创建 GitHub Release **草稿**；完成人工实机验收后点击 Publish release。
 
-构建用 `Cargo.lock` 和 `npm ci` 固定依赖。依赖变更后运行 `npm run licenses:generate` 更新关于页与便携包的许可清单；构建会校验清单是否过期。普通构建仅清理 bundle，不删除整个 Rust release 缓存；`npm run tauri:build:beta` 才执行完整清理。避免绕过统一入口直接运行 `npm run tauri build`。
+发布编译使用 Thin LTO、单个 codegen unit 并剥离调试符号；macOS 最终签名 DMG 使用 `ULMO`（LZMA）压缩。
 
-发布编译使用 Thin LTO、单个 codegen unit 并移除符号表，保留默认的运行速度优化和 panic 展开行为。macOS 的最终签名 DMG 使用 ULMO（LZMA）压缩；该格式需要 macOS 10.15+，覆盖项目的 macOS 12+ 目标。首次启用编译优化会重建 release 依赖，之后复用构建缓存。OCR 模型、完整中文字体和许可声明仍随应用提供。
+---
 
-## 5. 验收边界与必测场景
+## 6. 免费 Windows 代码签名接入（SignPath Foundation）
 
-自动化已经检查：版本、产物非空/可执行、macOS 签名完整性/固定证书指纹/最低系统版本/动态库路径与架构、最终 DMG 内容、Windows NSIS/MSI 安装退出码和实际安装目录、程序存活、卸载与重装后的用户数据保留。macOS 原生回归测试使用临时自签名证书运行实际导入和发布签名脚本，验证两个内容不同的版本具有相同 designated requirement，且切回 ad-hoc 后不再满足旧身份。`npm run release:verify` 会重新做 macOS 原生验证，不只是检查文件存在。
+当前默认发布未签名 EXE/MSI（无需任何外部账号）。后续如需接入免费开源签名，可向 **SignPath Foundation** 申请免费 OSS 证书与 HSM 托管签名：
+- 资格条件：采用 OSI 认可的开源许可证（项目已使用 [MIT License](../LICENSE)）、公开可核验的持续维护与已有发布产物、全员启用 GitHub / SignPath 2FA、在主页与下载页声明 Code signing policy 与真实隐私政策，以及在 GitHub-hosted runner 构建并保留每次正式签名的人工批准。
+- 获批后的 CI 流程顺序：GitHub-hosted Actions 构建未签名产物 → 通过 `signpath/github-action-submit-signing-request` 提交签名请求 → 维护者人工批准 → 下载已签产物 → 重新执行安装测试与计算 `SHA256SUMS.txt` → 上传 Release。不要在签名后再复用旧校验值，也不要用外层 NSIS 签名代替内部可执行文件签名。
 
-自动化**不能证明**真实用户能截图、所有 OCR 语言正常、TCC 跨版本保留，或浏览器下载后的系统信任提示符合预期。公开发布前在干净用户/电脑上完成：
+---
+
+## 7. 验收边界、必测场景与排障速查
+
+### 自动化已覆盖范围
+
+版本一致性、产物可执行与非空、macOS 签名完整性 / 固定证书指纹 / 最低系统版本 / 动态库路径与架构、DMG 挂载校验、Windows NSIS/MSI/便携 ZIP 安装与多次启动存活。未公证自签名包与 ad-hoc 包的 `spctl` 拒绝属于预期行为；文档与脚本不要求用户关闭 Gatekeeper、清除 quarantine 或手动修改 TCC 数据库。
+
+### 公开发布前必测场景
 
 | 场景 | 验收要求 |
 | --- | --- |
-| 浏览器下载、首次安装 | 按发布说明可安装；macOS 通过“隐私与安全性 → 仍要打开”手工放行；Windows 根据实际设备策略处理 |
-| 拒绝所有权限 | 设置、文本翻译、文件 OCR 可用；可跳过权限向导 |
-| 只授予屏幕录制 | 可截图、截图 OCR/翻译；无需先授予辅助功能 |
-| 使用选中文本/元素检测 | 按需提示辅助功能；浏览器自动化有明确用途说明 |
-| Windows WebView2 缺失 | 在线版在联网环境自动安装；离线版在断网且未安装运行时的测试机安装成功 |
-| Windows OCR 语言缺失 | 有可理解的安装语言提示；补充系统 OCR 语言能力后重新启动验证 |
-| 真实 N→N+1 更新 | 同架构、同证书、同 bundle ID 覆盖安装；数据库、API 配置、历史保留；截图/选中文本授权复测；首次从 ad-hoc 迁移可能需要重新授权 |
-| 多屏、缩放 | Windows 混合 DPI，macOS Retina/外接屏截图和选区正确 |
-| 滚动长截图 | 原页面可持续滚动；固定页眉/页脚、反向滚动、撤销、尺寸上限及失败后输出正常；控制窗口不出现在成图中；完成/取消恢复原应用 |
-| 新标注与贴图设置 | 模糊、聚光灯、区域高亮、圆角、曲线箭头及字体预览与导出一致；改键生效；贴图原位置/居中、边框以及 UI 缩放正常 |
-| 遮罩与十字光标出现后拖动 | 按下、拖动、松开应形成选区并生成预览；Esc 可退出。若失败，在设置中启用性能监控后复现，检查日志中的 `[capture-input]` 和 `selection_pointer_down` / `selection_pointer_up`，区分原生焦点与前端输入 |
+| 浏览器下载、首次安装 | macOS 通过“隐私与安全性 → 仍要打开”放行；Windows 按设备策略运行 |
+| 拒绝所有权限 | 可跳过权限引导，设置、文本翻译与上传图片 OCR 正常工作 |
+| 仅授予屏幕录制 | 可正常截图、截图 OCR 与截图翻译；无需先授予辅助功能 |
+| 使用划词与元素检测 | 按需提示授予辅助功能；未授权时优雅回退而不闪退 |
+| Windows WebView2 缺失 | 在线版联网自动引导安装；离线版在断网测试机正常安装 |
+| Windows OCR 语言缺失 | 给出明确提示；安装对应系统 OCR 语言包或切换内置 `PaddleOCR small` 后正常识别 |
+| 真实覆盖安装更新 | 同架构、同证书、同 bundle ID 覆盖安装（或应用内检查更新下载校验并打开安装器），保留数据库、服务配置、历史与收藏 |
+| 多屏与混合 DPI 缩放 | Windows 混合 DPI、macOS Retina 与外接屏截图及选区坐标准确 |
+| 滚动长截图 | 原页面可持续滚动，固定页眉/页脚只保留一次，反向回滚、撤销、高度上限与失败保底输出正常，控制窗不入画 |
+| 标注与贴图 | 模糊、聚光灯、区域高亮、圆角、曲线箭头与文字导出一致；改键与冲突检测生效；贴图位置、边框与 UI 缩放正常 |
+| 选区拖动与输入就绪 | 遮罩与十字光标出现后按下、拖动、松开应形成选区并进入编辑；`Esc` 可退出 |
 
-未公证自签名包和 CI ad-hoc 包的 `spctl` 拒绝是预期结果；脚本记录结果，不要求用户关闭 Gatekeeper、删除 quarantine 或修改 TCC。
+### 截图与快捷键排障速查
 
-### 应用内升级与权限恢复
+Release 版日志默认启用，应用日志写入应用数据目录的 `snaplingo.db`，可在 **通用设置 → 日志与维护** 查看与清理。排查选区输入时，可开启 **实验性功能 → 性能监控** 观察 `[capture-input]` 与 `selection_pointer_down` / `selection_pointer_up`。
 
-Windows 便携 ZIP 在生成前检查必需的 OCR 和 DLL 资源；CI 和 Desktop packages 会解压最终 ZIP 并验证资源、启动程序两次。ZIP 与安装器一起进入 Release 校验清单。便携版的应用内更新仍打开标准安装包，保持便携使用方式时应退出程序后手动解压新 ZIP。
-
-- **设置 → 通用 → 关于** 在本次设置会话中自动检查一次 GitHub 最新正式版，也可点击“检查更新”重试。只比较正式版本号，不提示降级；每次发行必须提升版本号，替换同一 tag 下的安装包不会触发升级。
-- 根据 macOS / Windows 和架构选择仓库的标准安装包；Intel 版在 Rosetta 下运行时优先下载 Apple Silicon 版。点击“下载并打开安装包”后，程序校验 GitHub 发布元数据中的 SHA-256 和大小，失败即删除临时文件，不打开安装包。未提供匹配文件或有效校验值时保留发布页入口。
-- 更新使用现有网络代理设置，不需要 Apple Developer ID、额外更新服务器或签名服务账号。macOS 下载保留 quarantine 标记，Windows 保留下载来源标记；系统安全放行流程照常。此功能打开 DMG / 系统安装器，由用户完成覆盖安装，不在后台替换正在运行的应用。
-- 授权弹窗只在系统检测成功且当前应用缺少屏幕录制权限时出现，说明当前状态、权限用途，以及重装/更新后旧授权可能未生效的原因，提供“去授权”和“稍后”；返回后自动检测并关闭，点击授权前再次检测。已授权、检测中或检测失败时不弹授权框，重新打开设置时等待新检测结果，避免沿用上次的未授权状态。辅助功能在使用相关功能时再请求，不在首次弹窗展示。引导只出现在设置窗口，不会在翻译、文件 OCR、贴图窗口重复弹出。
-- **设置 → 通用 → 系统权限** 显示当前应用的实时授权状态；检测失败显示“检测失败”，不当作“待授权”。只对确认缺少的权限显示授权及重置入口。“授权遇到问题？”中提供重新检测和按需重启；首次弹窗尝试授权后，也可从同名链接进入此处。当前使用的系统检测接口只返回当前进程是否有权限，不能区分尚未授权、用户撤销或旧身份授权未生效；文案以“可能”说明旧授权问题，不据此断言签名错误。
-- 从 DMG 或 App Translocation 临时位置运行时，先安装到“应用程序”再授权。旧授权已开启但新版仍不可用时，在“授权遇到问题？”中确认重置具体权限。只调用 `tccutil reset ScreenCapture <当前 bundle ID>` 或 `tccutil reset Accessibility <当前 bundle ID>`；不清除其他应用或其他权限，也不在启动/检查更新时自动重置。
-- 修复后仍需用户在系统设置允许当前应用。macOS 要求“退出并重新打开”时可点击“重启 SnapLingo”，无需反复手动寻找并退出进程。ad-hoc 签名仍不能保证跨版本保留授权；应用不会把本地“曾经允许”当作当前系统授权。
-
-额外交互验收：已有旧版授权后覆盖安装；连续两个固定自签名 release 覆盖安装后授权仍可用；只修复屏幕录制而保留辅助功能；从 DMG 直接启动；拒绝权限后打开翻译/文件 OCR；更新检查断网后重试；下载中重复点击；实际 N→N+1 下载并安装后保留数据库。
-
-## 6. 免费 Windows 签名的后续接入
-
-当前可立即交付的路线是未签名 EXE/MSI，不需要额外账号。SignPath 是可选增强，申请过程见 [免费账号与签名申请](research/free-release-accounts.md)。项目许可证目前是 TBD；维护者需要先确定一个合格的开源许可证，本次不代替作者选择或申请。
-
-获批后的正确次序：可信 Actions 构建 → SignPath 校验构建来源并签名（包含内嵌应用与安装器）→ 下载签名结果 → 再做安装测试 → 重新计算 SHA-256 → 上传 Release。不能只替换安装器签名却保留旧校验值，也不能使用面向测试的证书冒充可信签名。审批前不创建会阻断免费未签名发布的签名步骤；实际项目 ID、策略和 artifact 配置以审核通过的配置为准。
-
-## 官方参考
-
-- [GitHub 标准 runner 与架构](https://docs.github.com/en/actions/reference/runners/github-hosted-runners)
-- [GitHub Actions 计费](https://docs.github.com/en/billing/concepts/product-billing/github-actions)
-- [Tauri Windows 安装器与 WebView2](https://v2.tauri.app/distribute/windows-installer/)
-- [Apple：安全打开 Mac App](https://support.apple.com/en-us/102445)
-- [SignPath Foundation 条件](https://signpath.org/terms)
+| 症状 | 优先排查项 |
+| --- | --- |
+| 按快捷键没反应 | 后端注册的 accelerator 是否与设置匹配（默认截图 `F1`）；日志中是否有全局热键注册失败记录 |
+| 快捷键一次触发两次 | 全局快捷键回调是否只处理 `ShortcutState::Pressed` |
+| 截图黑屏、白屏或只截到自己 | 是否遵循“先冻结桌面快照，再显示隐藏态的 capture 窗口”，切勿在截屏前隐藏 `main` / `pin-*` 或提前 `show()` overlay |
+| overlay 出现但背景持续未加载 | `get_capture_session`、冻结图像传输与前端解码是否成功；选区可先显示，依赖图像的编辑操作等待解码就绪 |
+| 选区后无编辑结果 | 确认前端进入 `CaptureWorkspace` 预览/编辑态并走统一 `application/capture/output.rs` 输出管线 |
+| 已授权仍反复提示权限 | 检查 bundle ID（`com.snaplingo.app`）与签名是否绑定固定证书而非 `cdhash` / ad-hoc；在“通用设置 → 系统权限 → 授权遇到问题？”中使用针对性 `tccutil reset` 后重新授权 |
+| 权限缺失仅提示一次 | macOS 截屏前需每次调用 `CGPreflightScreenCaptureAccess()` / `CGRequestScreenCaptureAccess()` 并向上层返回错误提示，不得使用一次性抑制标记 |

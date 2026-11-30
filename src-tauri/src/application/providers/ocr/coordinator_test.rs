@@ -193,6 +193,104 @@ mod tests {
     }
 
     #[test]
+    fn provider_order_survives_reload_without_changing_the_active_provider() {
+        let config = Arc::new(SqliteConfigStore::new_temp());
+        let coordinator = OcrCoordinator::new(config.clone());
+        for id in ["first", "second"] {
+            coordinator.register(MockOcrProvider::new(id, id)).unwrap();
+        }
+        coordinator.activate("first").unwrap();
+        coordinator
+            .reorder_providers(vec!["second".into(), "first".into()])
+            .unwrap();
+        assert_eq!(coordinator.get_active().unwrap().id(), "first");
+
+        let reloaded = OcrCoordinator::new(config);
+        for id in ["new", "first", "second"] {
+            reloaded.register(MockOcrProvider::new(id, id)).unwrap();
+        }
+        reloaded.restore_from_config().unwrap();
+        assert_eq!(
+            reloaded
+                .list_all()
+                .iter()
+                .map(|provider| provider.id())
+                .collect::<Vec<_>>(),
+            vec!["second", "first", "new"]
+        );
+        assert_eq!(reloaded.get_active().unwrap().id(), "first");
+    }
+
+    #[test]
+    fn invalid_provider_orders_leave_the_saved_order_and_selection_intact() {
+        let coordinator = OcrCoordinator::new(Arc::new(SqliteConfigStore::new_temp()));
+        for id in ["first", "second"] {
+            coordinator.register(MockOcrProvider::new(id, id)).unwrap();
+        }
+        coordinator.activate("first").unwrap();
+        coordinator
+            .reorder_providers(vec!["second".into(), "first".into()])
+            .unwrap();
+
+        for invalid in [
+            vec!["first"],
+            vec!["first", "first"],
+            vec!["second", "unknown"],
+        ] {
+            assert!(coordinator
+                .reorder_providers(invalid.into_iter().map(String::from).collect())
+                .is_err());
+            assert_eq!(
+                coordinator
+                    .list_all()
+                    .iter()
+                    .map(|provider| provider.id())
+                    .collect::<Vec<_>>(),
+                vec!["second", "first"]
+            );
+            assert_eq!(coordinator.get_active().unwrap().id(), "first");
+        }
+    }
+
+    #[test]
+    fn fresh_configuration_enables_system_ocr() {
+        let coordinator = OcrCoordinator::new(Arc::new(SqliteConfigStore::new_temp()));
+        coordinator
+            .register(MockOcrProvider::new("system-ocr", "System OCR"))
+            .unwrap();
+
+        coordinator.restore_from_config().unwrap();
+
+        assert_eq!(coordinator.get_active().unwrap().id(), "system-ocr");
+    }
+
+    #[test]
+    fn saved_provider_selection_is_not_replaced_by_system_ocr() {
+        let config = Arc::new(SqliteConfigStore::new_temp());
+        config.save("active_ocr_provider", &"paddle-ocr").unwrap();
+        let coordinator = OcrCoordinator::new(config);
+        for id in ["system-ocr", "paddle-ocr"] {
+            coordinator.register(MockOcrProvider::new(id, id)).unwrap();
+        }
+
+        coordinator.restore_from_config().unwrap();
+
+        assert_eq!(coordinator.get_active().unwrap().id(), "paddle-ocr");
+    }
+
+    #[test]
+    fn unavailable_system_ocr_does_not_select_another_provider() {
+        let coordinator = OcrCoordinator::new(Arc::new(SqliteConfigStore::new_temp()));
+        coordinator
+            .register(MockOcrProvider::new("paddle-ocr", "PaddleOCR"))
+            .unwrap();
+
+        coordinator.restore_from_config().unwrap();
+
+        assert!(coordinator.get_active().is_none());
+    }
+
+    #[test]
     fn test_restore_from_config_skips_unregistered() {
         let config = Arc::new(SqliteConfigStore::new_temp());
         config

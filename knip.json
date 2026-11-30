@@ -1,0 +1,11 @@
+{
+  "$schema": "https://unpkg.com/knip@6/schema.json",
+  "entry": [
+    "script/fix-macos-release-signing.mjs",
+    "script/run-tauri-build.mjs"
+  ],
+  "project": [
+    "src/**/*.{ts,tsx,css}",
+    "script/*.{mjs,ts}"
+  ]
+}

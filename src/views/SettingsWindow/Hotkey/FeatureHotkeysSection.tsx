@@ -33,11 +33,9 @@ export function FeatureHotkeysSection({
   const endRecording = useHotkeyConfigStore((state) => state.endRecording);
   const subscribeRecordedHotkey = useHotkeyConfigStore((state) => state.subscribeRecordedHotkey);
   const [recordingKey, setRecordingKey] = useState<string | null>(null);
-  const [recordingHint, setRecordingHint] = useState<string | null>(null);
 
   useEffect(() => {
     if (!recordingKey) return;
-    setRecordingHint(null);
     const recordingId = Array.from(
       crypto.getRandomValues(new Uint32Array(4)),
       (value) => value.toString(16),
@@ -97,7 +95,6 @@ export function FeatureHotkeysSection({
         return;
       }
       if (event.repeat || saving) return;
-      setRecordingHint(null);
 
       const modifiers: string[] = [];
       if (event.shiftKey) modifiers.push('⇧');
@@ -190,63 +187,6 @@ export function FeatureHotkeysSection({
           </div>
         ))}
       </div>
-      {isWindowsPlatform() && (
-        <p role="status" className="px-[22px] pb-3 text-hint text-muted">
-          {recordingKey && recordingHint ? recordingHint : '点击组合键重新录制，按 Esc 取消。'}
-        </p>
-      )}
     </>
-  );
-}
-
-export function HotkeyToolbar({
-  category,
-  actions,
-}: {
-  category: HotkeyCategory;
-  actions: FeatureHotkeyAction[];
-}) {
-  const snapshot = useHotkeyConfigStore((state) => state.snapshot);
-  const resetCategory = useHotkeyConfigStore((state) => state.resetCategory);
-  const hotkeys = snapshot?.[category];
-
-  const detectConflicts = () => {
-    if (!hotkeys) return;
-    const configured = actions
-      .map((action) => hotkeys[action.key])
-      .filter((hotkey) => hotkey && hotkey !== '未设置');
-    const conflicts = configured.filter(
-      (hotkey, index) => configured.indexOf(hotkey) !== index,
-    );
-    alert(
-      conflicts.length > 0
-        ? `发现冲突的快捷键：${[...new Set(conflicts)].join(', ')}`
-        : '未发现冲突的快捷键',
-    );
-  };
-
-  return (
-    <div className="flex items-center gap-2">
-      <button
-        type="button"
-        onClick={() => {
-          if (confirm('确定要恢复这一组快捷键到默认值吗？')) {
-            void resetCategory(category).catch((error) =>
-              reportMutationError('恢复快捷键组', error),
-            );
-          }
-        }}
-        className="h-8 rounded-lg px-3 text-hint font-medium text-muted hover:bg-surface hover:text-ink"
-      >
-        恢复默认值
-      </button>
-      <button
-        type="button"
-        onClick={detectConflicts}
-        className="h-8 rounded-lg border border-line bg-surface px-3 text-hint font-semibold text-muted hover:border-accent-line hover:text-accent-text"
-      >
-        检测冲突
-      </button>
-    </div>
   );
 }

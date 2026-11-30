@@ -5,9 +5,8 @@ import type { SettingsConfigurationEventsPort } from '../../application/settings
 import { parseSettingsNavigationRequest } from '../../application/settings/navigation';
 import type { SettingsWindowEventsPort } from '../../application/settings/ports';
 import {
-  CAPTURE_MODES,
+  isCaptureMode,
   type CaptureLaunch,
-  type CaptureMode,
 } from '../../domain/capture';
 
 const RESULT_PAYLOAD_READY_EVENT = 'capture-result-payload-ready';
@@ -19,12 +18,6 @@ const HISTORY_CHANGED_EVENT = 'history-changed';
 const FAVORITES_CHANGED_EVENT = 'favorites-changed';
 const SCREENSHOT_FAVORITES_CHANGED_EVENT = 'screenshot-favorites-changed';
 const SETTINGS_NAVIGATION_REQUESTED_EVENT = 'settings-navigation-requested';
-
-function isCaptureMode(value: unknown): value is CaptureMode {
-  return (
-    typeof value === 'string' && CAPTURE_MODES.includes(value as CaptureMode)
-  );
-}
 
 function parseCaptureLaunch(payload: unknown): CaptureLaunch | null {
   if (isCaptureMode(payload)) {

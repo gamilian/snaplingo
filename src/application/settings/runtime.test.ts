@@ -127,7 +127,7 @@ function createPorts(overrides: Record<string, unknown> = {}) {
     },
     updates: {
       subscribe: vi.fn(), ensureChecked: vi.fn(), check: vi.fn(),
-      downloadAndOpen: vi.fn(), openReleasePage: vi.fn(),
+      downloadAndOpen: vi.fn(),
     },
     maintenance: {
       listAppLogs: vi.fn(),
@@ -146,6 +146,7 @@ function createProviderPort() {
     listTranslation: vi.fn(),
     activateTranslation: vi.fn(),
     deactivateTranslation: vi.fn(),
+    reorderTranslation: vi.fn(),
     reorderActiveTranslation: vi.fn(),
     reorderInactiveTranslation: vi.fn(),
     getTranslationCredentialSchema: vi.fn(),
@@ -165,6 +166,7 @@ function createProviderPort() {
     listGeminiModels: vi.fn(),
     testGemini: vi.fn(),
     listOcr: vi.fn(),
+    reorderOcr: vi.fn(),
     activateOcr: vi.fn(),
     configureOcrCredentials: vi.fn(),
   };

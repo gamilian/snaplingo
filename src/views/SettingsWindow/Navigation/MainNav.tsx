@@ -1,11 +1,12 @@
+import { CapacityIcon, CloseIcon } from '../../../components/common/InterfaceIcons';
 import { useEffect, useState, type ReactNode } from 'react';
 import { useSettingsConfigStore } from '../../../stores/settingsConfigStore';
 import { useHistoryStore } from '../../../stores/historyStore';
 import { useFavoritesStore } from '../../../stores/favoritesStore';
 import { useScreenshotFavoritesStore } from '../../../stores/screenshotFavoritesStore';
 import {
-  FavoritesIcon,
-  HistoryIcon,
+  LibraryIcon,
+  OverviewIcon,
   OcrIcon,
   ScreenshotIcon,
   ServicesIcon,
@@ -49,15 +50,15 @@ export function MainNav({ activeTab, onTabChange, library }: MainNavProps) {
     (state) => state.revision,
   );
   const settingsItems: NavItem[] = [
-    { key: 'general', label: t('general'), icon: <SettingsIcon /> },
-    { key: 'screenshot', label: t('screenshot'), icon: <ScreenshotIcon /> },
-    { key: 'translation', label: t('translation'), icon: <TranslationIcon /> },
-    { key: 'ocr', label: t('ocr'), icon: <OcrIcon /> },
-    { key: 'services', label: t('services'), icon: <ServicesIcon /> },
+    { key: 'overview', label: '概览与快捷键', icon: <OverviewIcon /> },
+    { key: 'screenshot', label: '截图', icon: <ScreenshotIcon /> },
+    { key: 'translation', label: '翻译', icon: <TranslationIcon /> },
+    { key: 'ocr', label: 'OCR', icon: <OcrIcon /> },
+    { key: 'services', label: '服务', icon: <ServicesIcon /> },
+    { key: 'general', label: '通用设置', icon: <SettingsIcon /> },
   ];
   const libraryItems: NavItem[] = [
-    { key: 'favorites', label: t('favorites'), icon: <FavoritesIcon /> },
-    { key: 'history', label: t('history'), icon: <HistoryIcon /> },
+    { key: 'history', label: '资料库', icon: <LibraryIcon /> },
   ];
 
   useEffect(() => {
@@ -132,8 +133,14 @@ export function MainNav({ activeTab, onTabChange, library }: MainNavProps) {
     <>
       <aside className="settings-main-nav flex w-[202px] shrink-0 flex-col border-r border-line bg-sunken px-2.5 py-3">
         <div className="settings-brand flex items-center gap-2.5 px-1.5 pb-3">
-          <div className="grid h-7 w-7 shrink-0 place-items-center rounded-md bg-gradient-to-br from-accent to-accent-hover text-label font-bold tracking-[-0.03em] text-accent-on shadow-xs">
-            S
+          <div className="grid h-7 w-7 shrink-0 place-items-center rounded-[7px] bg-gradient-to-br from-accent to-accent-hover text-accent-on shadow-xs">
+            <svg viewBox="0 0 24 24" className="h-4 w-4" fill="none" aria-hidden="true" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round">
+              <rect x="3" y="3" width="18" height="18" rx="4.5" />
+              <path d="M7.5 16l2.5-6.5L12.5 16" />
+              <line x1="8.3" y1="14.2" x2="11.7" y2="14.2" />
+              <line x1="14.2" y1="9.5" x2="17.2" y2="9.5" />
+              <path d="M16.5 9.5c-.4 2.8-1.5 4.8-3.3 6.2" />
+            </svg>
           </div>
           <span className="settings-brand-name truncate text-card font-bold tracking-[-0.018em] text-ink">
             SnapLingo
@@ -164,7 +171,7 @@ export function MainNav({ activeTab, onTabChange, library }: MainNavProps) {
               title={t('historyAndFavorites')}
               className="settings-capacity-button h-5 rounded-sm bg-accent-soft px-1.5 text-cap font-semibold text-accent-text hover:bg-accent-line"
             >
-              <svg className="settings-capacity-icon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" aria-hidden="true"><path d="m12 3 9 5-9 5-9-5 9-5Zm-9 9 9 5 9-5M3 16l9 5 9-5" /></svg>
+              <CapacityIcon className="settings-capacity-icon h-4 w-4" />
               <span>{t('configure')}</span>
             </button>
           </div>
@@ -207,7 +214,7 @@ export function MainNav({ activeTab, onTabChange, library }: MainNavProps) {
                 className="grid h-8 w-8 place-items-center rounded-lg text-faint hover:bg-raised hover:text-ink"
                 aria-label={t('close')}
               >
-                ×
+                <CloseIcon className="h-4 w-4" />
               </button>
             </header>
             <div className="space-y-5 px-5 py-5">
@@ -311,7 +318,7 @@ function NavGroup({
       )}
       <div className="settings-nav-items space-y-px">
         {items.map((item) => {
-          const active = activeTab === item.key;
+          const active = activeTab === item.key || (item.key === 'history' && activeTab === 'favorites');
           return (
             <button
               key={item.key}

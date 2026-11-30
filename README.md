@@ -1,84 +1,169 @@
 # SnapLingo
 
-A cross-platform screenshot, OCR, and translation desktop application built with Tauri 2, React, TypeScript, and Rust.
+English | [简体中文](README.zh-CN.md)
 
-## Features
+A cross-platform desktop productivity application combining **screenshot capture & annotation, scrolling capture, offline & cloud OCR, multi-provider & custom AI translation, desktop pinned images, and a unified library**—built with Tauri 2, React 18, TypeScript, and Rust for macOS 12+ and Windows 10/11 (with Linux development and CI support).
 
-- Screenshot capture and editing: curved arrows, rounded shapes, resizable text with system fonts, mosaic, blur, region highlights, and spotlights.
-- Manual scrolling screenshots with live preview, segment undo, copy/save/pin output, and bounded image sizes.
-- Local and remote OCR Providers.
-- Multiple Translation Providers with side-by-side results and custom LLM configuration.
-- Global hotkeys, configurable editor shortcuts and UI scale, selected-text translation, and pinned images with border and placement settings.
-- History and Favorites in one Library browsing surface.
+---
 
-See [Features](docs/FEATURES.md) for current behavior and [Product specifications](docs/prd/README.md) for scope and design references.
+## Key Features
 
-## Platform support
+- **Screenshot & Annotation**: Region, window, and macOS UI element detection with a cursor-following pixel magnifier and RGB/HEX color picker; supports rectangle, ellipse, arrow (with curvature control), line, pen, highlighter, region highlight, blur, spotlight, text, mosaic, and eraser tools, plus copy, save, favorite, and pin actions.
+- **Scrolling Capture**: Real-time viewport stitching with fixed header/footer deduplication, reverse-scroll retraction, segment undo, and transparent live preview; exports and copies PNG upon completion.
+- **Multi-Engine OCR**: Supports screenshot OCR, silent screenshot OCR (copies text directly to clipboard), and image file OCR via System OCR (macOS Apple Vision / Windows OCR), bundled offline `PaddleOCR small` (`PP-OCRv6`, MNN CPU), Baidu OCR, and Tesseract (Linux default / macOS optional feature).
+- **Multi-Provider & AI Translation**: Supports selection translation, screenshot translation, and standalone translation windows with concurrent multi-provider comparison and drag-and-drop ordering. Includes Google Translate, DeepL / DeepLX, Baidu Translation, and custom AI translation providers (OpenAI, Anthropic Claude, and Gemini APIs with model introspection and prompt strategies).
+- **Pinned Images**: Pin capture selections or clipboard images as always-on-top floating windows with scroll zoom, opacity control, grayscale/invert toggles, border toggle, grouping, thumbnail mode, and export actions.
+- **System Speech & Unified Library**: Native system Text-to-Speech (macOS and Windows) for source and translated text; menu-bar/tray resident app shell with a unified Settings Window managing hotkeys, providers, network proxy, in-app updates, and a cross-source Library for history and favorites.
 
-| Target | Implementation and verification | Official release packages |
+
+---
+
+## Download & Installation
+
+Installers are built natively on GitHub Actions and published on [GitHub Releases](https://github.com/gamilian/snaplingo/releases), accompanied by `SHA256SUMS.txt` and per-target build provenance metadata (`*.build.json`).
+
+| Platform | Default Artifact | Installation |
 | --- | --- | --- |
-| macOS 12+ / Apple Silicon and Intel | Native capture, selection, Vision OCR, and speech; CI builds both architectures. Minimum-version compatibility still requires manual acceptance. | DMG |
-| Windows 10/11 x64 | Native capture, selection, system OCR, and speech; CI verifies NSIS/MSI installation and portable startup on Windows Server. Desktop acceptance remains part of release verification. | NSIS EXE, MSI, and portable ZIP |
-| Linux | XCap capture, shortcut-copy selection, and Tesseract OCR; Ubuntu CI tests and builds packages. X11/Wayland environments require manual acceptance. System speech and installer-based updates are not implemented. | Not in the official release matrix |
+| macOS 12+ · Apple Silicon | `snaplingo-vX.Y.Z-macos-aarch64.dmg` | Quit any running instance and drag `SnapLingo.app` into **Applications** |
+| macOS 12+ · Intel | `snaplingo-vX.Y.Z-macos-x86_64.dmg` | Quit any running instance and drag `SnapLingo.app` into **Applications** |
+| Windows 10 / 11 · x64 | `snaplingo-vX.Y.Z-windows-x86_64-setup.exe` | Run the installer (`.msi` and `-portable.zip` are also provided) |
 
-macOS releases use a persistent self-signed identity. Ordinary CI uses ad-hoc signing. See [Releasing](docs/RELEASING.md) for installation, permissions, signing, and acceptance checks.
+### Platform Notes & Permissions
 
-For scrolling capture, select a region in the screenshot editor and press **S** (configurable), then scroll the original page. **Complete / Enter** copies and saves a PNG; the configurable height limit automatically completes capture. The separate transparent preview passes mouse and wheel input through. Windows portable packages require an installed WebView2 Runtime; see [Windows portable](docs/WINDOWS_PORTABLE.md).
+- **macOS**: Releases are signed with a persistent self-signed certificate without Apple notarization. On first launch, if blocked by Gatekeeper, open **System Settings → Privacy & Security** and click **Open Anyway**. Screen capture requires **Screen Recording** permission; selection translation and UI element detection prompt for **Accessibility** permission on demand (manual translation and file OCR work without granting either permission).
+- **Windows**: Installers and executables are currently unsigned. SnapLingo requires Microsoft Edge WebView2 Runtime: standard installers download the runtime automatically when missing, whereas the portable ZIP expects WebView2 to be installed on the system; see [Windows Portable Guide](docs/WINDOWS_PORTABLE.md).
+- **Linux**: Supported for local development and Ubuntu native CI verification; official release binaries are not published yet, and X11/Wayland desktop interactions require on-device verification. See [Releasing Guide](docs/RELEASING.md) for build, signing, and acceptance details.
 
-## Project structure
+---
 
-```text
-src/
-  domain/                  Portable data and domain vocabulary
-  application/             Workflows, state transitions, and their ports
-  platform/tauri/           Typed IPC, events, and window adapters
-  views/                   Window rendering and browser mechanics
-  components/common/       Shared UI
-  stores/                  Application projections and invalidation signals
-  styles/                  Shared styles and themes
-src-tauri/src/
-  domain/                  Portable Rust domain types
-  application/             Capture, OCR, translation, settings, and Library workflows
-  infrastructure/          OS, Tauri, SQLite, HTTP, and native-library adapters
-  commands/                IPC conversion and Application calls
-  composition/             Concrete adapter selection and runtime assembly
-docs/
-  adr/                     Accepted architectural decisions
-  architecture/            Current runtime and ownership maps
-  prd/                     Product specifications index
-  releases/                Versioned release notes
-  archive/                 Historical product requirements
-designs/                   Current visual explorations and previews
-script/                    Development and release verification
-```
+## Default Shortcuts & Configuration
 
-Frontend tests live beside the behavior they verify. Rust integration tests live in `src-tauri/tests/`. See [Architecture](ARCHITECTURE.md) and [Domain language](CONTEXT.md) for dependency and ownership rules.
+### Default Global Shortcuts
 
-## Development
+All global shortcuts, the pin border shortcut, and capture editor single-key bindings can be customized and checked for conflicts in **Settings → Overview & Shortcuts**:
 
-Use Node.js 22 and a current stable Rust toolchain. Install the native desktop dependencies for your platform as described in [Contributing](CONTRIBUTING.md).
+| Action | Default Shortcut | Description |
+| --- | --- | --- |
+| Screenshot | `F1` | Start region/window capture and annotation |
+| Screenshot & Copy | `⌘F1` / `Ctrl+F1` | Copy selection directly to clipboard |
+| Pin / Restore Pin | `F3` | Pin active selection or clipboard image |
+| Toggle All Pins | `⇧F3` / `Shift+F3` | Show or hide all pinned images |
+| Switch Pin Group | `⌘F3` / `Ctrl+F3` | Cycle through pinned image groups |
+| Translate Selection | `⌥D` / `Alt+D` | Acquire selected text and translate |
+| Screenshot Translate | `⌥S` / `Alt+S` | Capture region, run OCR, and translate |
+| Show Translation Window | `⌥A` / `Alt+A` | Open or focus the translation window |
+| Screenshot OCR | `⇧⌥S` / `Shift+Alt+S` | Capture region and show OCR result |
+| Silent Screenshot OCR | `⌥C` / `Alt+C` | Capture region and copy recognized text silently |
+| Upload Image OCR | `⌥O` / `Alt+O` | Select an image file for OCR |
+
+> Inside the capture editor, press `S` after selecting a region to launch **Scrolling Capture**. Scroll the target page and click **Complete** (or press `Enter`) to copy and save the stitched PNG.
+
+### Default Configuration
+
+| Setting | Default Value |
+| --- | --- |
+| Translation Provider | Google Translate (extensible with concurrent providers) |
+| OCR Engine | System OCR (macOS Apple Vision / Windows OCR); bundled offline PaddleOCR small (MNN CPU) |
+| Default Languages | Source: `Auto-detect`; Target: `Simplified Chinese (zh-CN)` |
+| Selection / Screenshot Result Position | Near cursor |
+| Manual Translation Window Position | Center of screen |
+| OCR Result Window Position | Near cursor |
+| Capture Magnifier | Enabled, 12× zoom |
+| Scrolling Capture Max Height | 50,000 px (auto-completes when reached) |
+
+- Windows System OCR requires the corresponding OCR language feature pack installed in Windows Settings; switching to the bundled `PaddleOCR small` engine provides fully offline CPU recognition without system language packs.
+- Upgrading preserves existing settings, provider configurations, credentials, history, and favorites in `snaplingo.db`.
+
+---
+
+## Local Development & Verification
+
+### Prerequisites
+
+- **Node.js 22.12+** and **npm** (`.nvmrc` selects Node.js 22)
+- **Stable Rust toolchain** (version constraints declared in [src-tauri/Cargo.toml](src-tauri/Cargo.toml))
+- Platform native dependencies:
+  - **macOS**: Xcode Command Line Tools
+  - **Windows**: Rust MSVC toolchain, Visual Studio C++ Build Tools, and WebView2 Runtime
+  - **Linux (Ubuntu/Debian)**: GTK 3, WebKitGTK 4.1, Ayatana AppIndicator, Tesseract/Leptonica, PipeWire, Clang, and `libxdo`; see [CONTRIBUTING.md](CONTRIBUTING.md)
+
+### Commands
 
 ```bash
+# Install frontend dependencies
 npm ci
+
+# Start desktop dev mode (prepares bundled OCR assets and enables hot reload)
 npm run tauri:dev
 ```
 
-Run frontend verification and the Rust suite:
+Run tests, type checks, and Rust verification:
 
 ```bash
-npm test
-npm run build
+npm run verify
 cargo fmt --manifest-path src-tauri/Cargo.toml --check
 cargo test --locked --manifest-path src-tauri/Cargo.toml
 cargo check --locked --manifest-path src-tauri/Cargo.toml --all-targets
 ```
 
-Build and verify native desktop bundles with `npm run tauri:build`. See [Build scripts](script/README.md) and [Releasing](docs/RELEASING.md) for details.
+Build and verify native desktop packages:
+
+```bash
+npm run tauri:build         # Build and verify current platform installers
+npm run tauri:build:beta    # Clean frontend/release outputs before building
+npm run release:verify      # Verify existing release bundles without rebuilding
+npm run licenses:generate   # Regenerate third-party license notices
+```
+
+> Additional build, signing, and release workflow details are documented in [Releasing Guide](docs/RELEASING.md).
+
+---
+
+## Architecture & Project Structure
+
+SnapLingo enforces a domain-oriented **Ports and Adapters** architecture (Frontend: `Views -> Application -> Platform -> Tauri`; Backend: `Commands -> Application <- Infrastructure`, wired by `Composition` and guarded by automated dependency tests):
+
+```text
+src/
+  domain/           Portable frontend types, shortcut defaults, and third-party notices
+  application/      Window workflows, state transitions, and inward port contracts
+  platform/tauri/   Typed Tauri commands, event parsing, and window adapters
+  composition/      Per-window runtime composition entry points
+  views/            Settings, Capture Workspace, Scrolling Capture, Pinned Image, and Result Windows
+  components/       Shared UI controls and icon primitives
+  stores/           Zustand state projections for Views
+  styles/           Theme variables and global stylesheets
+src-tauri/src/
+  domain/           Rust domain models and default configuration
+  application/      Capture, OCR, translation, TTS, hotkeys, settings, library, and updates
+  infrastructure/   OS, Tauri window, SQLite, HTTP/LLM, shortcut, and native OCR adapters
+  commands/         IPC boundary deserialization and error mapping
+  composition/      Concrete adapter wiring (entry point: composition.rs)
+script/             Development, OCR asset preparation, signing, and release verification scripts
+docs/               Product specifications, release guides, and platform setup docs
+```
+
+---
+
+## Documentation
+
+| Document | Description |
+| --- | --- |
+| [简体中文 README](README.zh-CN.md) | Simplified Chinese project overview |
+| [Features & UI Specification](docs/FEATURES.md) | Complete feature behavior, shortcuts, UI design tokens, and default settings |
+| [Architecture](ARCHITECTURE.md) | Module boundaries, runtime composition map, cross-platform strategy, and enforcement |
+| [Domain Language](CONTEXT.md) | Core domain concepts, workflow definitions, and dependency rules |
+| [Contributing](CONTRIBUTING.md) | Environment setup, coding conventions, PR guidelines, and check commands |
+| [Releasing Guide](docs/RELEASING.md) | Build scripts, GitHub Actions release flow, macOS signing, and acceptance checklist |
+| [Windows Portable Guide](docs/WINDOWS_PORTABLE.md) | Portable ZIP layout, WebView2 requirement, and upgrade instructions |
+| [Tesseract Setup](docs/TESSERACT_SETUP.md) | Tesseract OCR setup for Linux and optional macOS builds |
+
+---
 
 ## Contributing
 
-Read [Contributing](CONTRIBUTING.md) before opening a pull request. Include the problem, resulting behavior, and relevant verification. Current architecture references are [ARCHITECTURE.md](ARCHITECTURE.md), [CONTEXT.md](CONTEXT.md), and [ADRs](docs/adr/).
+Contributions are welcome! Please read [CONTRIBUTING.md](CONTRIBUTING.md) before opening a pull request and use concise Conventional Commits messages (for example `feat: add capture tools`, `fix: handle OCR errors`, `docs: update installation guide`).
 
 ## License
 
-[MIT](LICENSE). Bundled third-party assets retain their own license notices, including [Noto Sans](src-tauri/assets/fonts/LICENSE-NotoSans.txt).
+Licensed under the [MIT License](LICENSE). Bundled third-party components and fonts retain their respective licenses, including [Noto Sans](src-tauri/assets/fonts/LICENSE-NotoSans.txt) and the generated third-party notice manifest.

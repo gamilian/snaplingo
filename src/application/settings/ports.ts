@@ -232,7 +232,7 @@ export interface TestProviderRequest extends ProviderModelsRequest {
   model: string;
 }
 
-export interface ProviderModelInfo {
+interface ProviderModelInfo {
   id: string;
 }
 
@@ -253,6 +253,7 @@ export interface SettingsProvidersPort {
   listTranslation(): Promise<ProviderInfo[]>;
   activateTranslation(providerId: string): Promise<void>;
   deactivateTranslation(providerId: string): Promise<void>;
+  reorderTranslation(providerIds: string[]): Promise<void>;
   reorderActiveTranslation(providerIds: string[]): Promise<void>;
   reorderInactiveTranslation(providerIds: string[]): Promise<void>;
   getTranslationCredentialSchema(
@@ -288,6 +289,7 @@ export interface SettingsProvidersPort {
   listGeminiModels(request: ProviderModelsRequest): Promise<ProviderModelInfo[]>;
   testGemini(request: TestProviderRequest): Promise<void>;
   listOcr(): Promise<OcrProviderInfo[]>;
+  reorderOcr(providerIds: string[]): Promise<void>;
   activateOcr(providerId: string): Promise<void>;
   configureOcrCredentials(
     providerId: string,
@@ -299,13 +301,13 @@ export type HotkeyCategory = 'screenshot' | 'translation' | 'ocr';
 
 export type HotkeySnapshot = Record<HotkeyCategory, Record<string, string>>;
 
-export interface HotkeyUpdateInput {
+interface HotkeyUpdateInput {
   category: HotkeyCategory;
   action: string;
   hotkey: string;
 }
 
-export interface HotkeyUpdateOutcome {
+interface HotkeyUpdateOutcome {
   snapshot: HotkeySnapshot;
   accelerator: string | null;
 }
@@ -400,9 +402,9 @@ export interface ScreenshotFavoritePage {
   total: number;
 }
 
-export type LibraryIndexKind = 'translation' | 'ocr' | 'screenshot';
+type LibraryIndexKind = 'translation' | 'ocr' | 'screenshot';
 
-export interface LibraryIndexItem {
+interface LibraryIndexItem {
   id: number;
   kind: LibraryIndexKind;
 }
@@ -468,7 +470,7 @@ export interface TranslationFavoriteItem {
   thumbnailDataUrl: null;
 }
 
-export interface OcrFavoriteItem {
+interface OcrFavoriteItem {
   id: number;
   createdAt: string;
   sourceHistoryId: number | null;

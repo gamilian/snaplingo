@@ -62,8 +62,6 @@ interface AnnotationSizeWheelEvent {
 }
 
 export type AnnotationSizeDirection = 'decrease' | 'increase';
-
-export const ANNOTATION_STROKE_WIDTHS = [2, 4, 6, 8];
 export const DEFAULT_TEXT_FONT_SIZE = 24;
 export const MIN_ANNOTATION_STROKE_WIDTH = 1;
 export const MAX_ANNOTATION_STROKE_WIDTH = 32;
@@ -84,7 +82,7 @@ export const DEFAULT_ANNOTATION_STYLE: AnnotationStyle = {
 const MIN_ANNOTATION_SIZE = 4;
 const HIGHLIGHT_ALPHA = 96;
 
-export const DEFAULT_ANNOTATION_TOOL_SHORTCUTS = annotationShortcutBindings();
+const DEFAULT_ANNOTATION_TOOL_SHORTCUTS = annotationShortcutBindings();
 
 export function annotationToolFromShortcut(
   event: AnnotationToolShortcutEvent,

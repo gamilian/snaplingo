@@ -5,13 +5,13 @@ import type {
   SettingsScreenshotFavoritesPort,
 } from '../../application/settings/ports';
 
-export function queryScreenshotFavorites(
+function queryScreenshotFavorites(
   query: ScreenshotFavoriteQuery,
 ): Promise<ScreenshotFavoritePage> {
   return invoke('query_screenshot_favorites', { query });
 }
 
-export function updateScreenshotFavoriteMetadata(
+function updateScreenshotFavoriteMetadata(
   id: number,
   note: string | null,
   tags: string[],
@@ -19,15 +19,15 @@ export function updateScreenshotFavoriteMetadata(
   return invoke<void>('update_screenshot_favorite_metadata', { id, note, tags });
 }
 
-export function deleteScreenshotFavorite(id: number) {
+function deleteScreenshotFavorite(id: number) {
   return invoke<void>('delete_screenshot_favorite', { id });
 }
 
-export function copyScreenshotFavorite(id: number) {
+function copyScreenshotFavorite(id: number) {
   return invoke<void>('copy_screenshot_favorite', { id });
 }
 
-export function revealScreenshotFavorite(id: number) {
+function revealScreenshotFavorite(id: number) {
   return invoke<void>('reveal_screenshot_favorite', { id });
 }
 

@@ -39,6 +39,18 @@ pub async fn deactivate_translation_provider(
 }
 
 #[tauri::command]
+pub async fn reorder_translation_providers(
+    provider_ids: Vec<String>,
+    state: State<'_, crate::AppState>,
+) -> Result<(), String> {
+    state
+        .providers
+        .administration
+        .reorder_translation_providers(provider_ids)
+        .map_err(|error| error.to_string())
+}
+
+#[tauri::command]
 pub async fn reorder_active_translation_providers(
     provider_ids: Vec<String>,
     state: State<'_, crate::AppState>,

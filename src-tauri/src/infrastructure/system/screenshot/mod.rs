@@ -1,4 +1,5 @@
 mod geometry;
+#[cfg(any(target_os = "windows", target_os = "linux", test))]
 mod image;
 
 #[cfg(target_os = "linux")]

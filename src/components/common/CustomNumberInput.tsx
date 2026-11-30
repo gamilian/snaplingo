@@ -1,3 +1,4 @@
+import { ChevronUpIcon, ChevronDownIcon } from './InterfaceIcons';
 import { useState } from 'react';
 
 interface CustomNumberInputProps {
@@ -100,9 +101,7 @@ export function CustomNumberInput({
           `}
           tabIndex={-1}
         >
-          <svg className="w-3 h-3" fill="none" stroke="currentColor" viewBox="0 0 24 24" strokeWidth="2">
-            <path strokeLinecap="round" strokeLinejoin="round" d="M5 15l7-7 7 7" />
-          </svg>
+          <ChevronUpIcon className="w-3 h-3" />
         </button>
 
         <button
@@ -119,9 +118,7 @@ export function CustomNumberInput({
           `}
           tabIndex={-1}
         >
-          <svg className="w-3 h-3" fill="none" stroke="currentColor" viewBox="0 0 24 24" strokeWidth="2">
-            <path strokeLinecap="round" strokeLinejoin="round" d="M19 9l-7 7-7-7" />
-          </svg>
+          <ChevronDownIcon className="w-3 h-3" />
         </button>
       </div>
     </div>

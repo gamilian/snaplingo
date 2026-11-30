@@ -20,11 +20,3 @@ pub async fn download_app_update(state: State<'_, crate::AppState>) -> Result<St
         .await
         .map_err(|error| error.to_string())
 }
-
-#[tauri::command]
-pub fn open_app_release_page(state: State<'_, crate::AppState>) -> Result<(), String> {
-    state
-        .updates
-        .open_release_page()
-        .map_err(|error| error.to_string())
-}

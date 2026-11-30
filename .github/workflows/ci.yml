@@ -42,6 +42,7 @@ jobs:
             libjavascriptcoregtk-4.1-dev libleptonica-dev librsvg2-dev libsoup-3.0-dev \
             libwebkit2gtk-4.1-dev tesseract-ocr libtesseract-dev libpipewire-0.3-dev libclang-dev libxdo-dev
       - run: npm ci
+      - run: npm run check
       - run: npm test
       - run: npm run ocr:prepare
       - run: cargo fmt --manifest-path src-tauri/Cargo.toml --check

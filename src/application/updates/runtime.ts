@@ -11,7 +11,6 @@ export interface AppUpdateStatus {
 export interface AppUpdatesPort {
   check(): Promise<AppUpdateStatus>;
   downloadAndOpen(): Promise<string>;
-  openReleasePage(): Promise<void>;
 }
 
 export interface AppUpdatesSnapshot {
@@ -26,7 +25,6 @@ export interface AppUpdatesRuntime {
   ensureChecked(): Promise<void>;
   check(): Promise<void>;
   downloadAndOpen(): Promise<void>;
-  openReleasePage(): Promise<void>;
 }
 
 export function createAppUpdatesRuntime(port: AppUpdatesPort): AppUpdatesRuntime {
@@ -72,6 +70,5 @@ export function createAppUpdatesRuntime(port: AppUpdatesPort): AppUpdatesRuntime
       }
       return { downloadedPath: await port.downloadAndOpen() };
     }),
-    openReleasePage: () => run('idle', async () => { await port.openReleasePage(); return {}; }),
   };
 }

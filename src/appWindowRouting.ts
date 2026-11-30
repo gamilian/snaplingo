@@ -1,5 +1,5 @@
 export const CAPTURE_RESULT_WINDOW_LABEL = 'capture-result';
-export const SETTINGS_WINDOW_LABEL = 'settings';
+const SETTINGS_WINDOW_LABEL = 'settings';
 
 export function isCaptureResultWindowLaunch(label: string, search: string) {
   return (

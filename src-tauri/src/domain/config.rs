@@ -105,14 +105,14 @@ impl Default for ScreenshotSettings {
             default_font_size: 24,
             remember_last_tool: false,
             show_selection_size: true,
-            show_magnifier: false,
+            show_magnifier: true,
             magnifier_zoom: 12,
             pin_opacity: 100,
             pin_shadow: true,
             pin_border: false,
             pin_position: "original".to_string(),
             pin_border_shortcut: "b".to_string(),
-            longshot_max_height: 30_000,
+            longshot_max_height: 50_000,
             capture_ui_scale: "auto".to_string(),
             annotation_tool_shortcuts: default_annotation_tool_shortcuts(),
             annotation_colors: vec![
@@ -161,7 +161,7 @@ impl Default for TranslationSettings {
             incremental_translation: false,
             window_always_on_top: true,
             hide_on_blur: true,
-            selection_window_position: "below-cursor".to_string(),
+            selection_window_position: "cursor".to_string(),
             input_window_position: "center".to_string(),
             selection_input_state: "last".to_string(),
             screenshot_input_state: "last".to_string(),
@@ -187,7 +187,7 @@ pub struct OcrSettings {
 impl Default for OcrSettings {
     fn default() -> Self {
         Self {
-            gpu_acceleration: true,
+            gpu_acceleration: false,
             recognition_language: "auto".to_string(),
             preserve_formatting: true,
             remove_chinese_spaces: true,
@@ -233,6 +233,34 @@ mod tests {
     use super::SettingsSnapshot;
 
     #[test]
+    fn approved_defaults_apply_to_new_settings() {
+        let snapshot = SettingsSnapshot::default();
+
+        assert_eq!(snapshot.translation.selection_window_position, "cursor");
+        assert_eq!(snapshot.screenshot.longshot_max_height, 50_000);
+        assert!(snapshot.screenshot.show_magnifier);
+        assert!(!snapshot.ocr.gpu_acceleration);
+    }
+
+    #[test]
+    fn saved_preferences_are_not_replaced_by_new_defaults() {
+        let snapshot: SettingsSnapshot = serde_json::from_value(serde_json::json!({
+            "screenshot": { "longshot_max_height": 30_000, "show_magnifier": false },
+            "translation": { "selection_window_position": "below-cursor" },
+            "ocr": { "gpu_acceleration": true }
+        }))
+        .unwrap();
+
+        assert_eq!(snapshot.screenshot.longshot_max_height, 30_000);
+        assert!(!snapshot.screenshot.show_magnifier);
+        assert_eq!(
+            snapshot.translation.selection_window_position,
+            "below-cursor"
+        );
+        assert!(snapshot.ocr.gpu_acceleration);
+    }
+
+    #[test]
     fn legacy_settings_documents_receive_defaults_for_new_fields() {
         let snapshot: SettingsSnapshot = serde_json::from_value(serde_json::json!({
             "screenshot": { "quality": 80 },
@@ -244,16 +272,16 @@ mod tests {
         assert_eq!(snapshot.screenshot.quality, 80);
         assert_eq!(snapshot.screenshot.selection_border_width, 2);
         assert_eq!(snapshot.screenshot.magnifier_zoom, 12);
+        assert!(snapshot.screenshot.show_magnifier);
+        assert_eq!(snapshot.screenshot.longshot_max_height, 50_000);
         assert_eq!(
             snapshot.screenshot.selection_border_color,
             [91, 127, 255, 242]
         );
         assert_eq!(snapshot.screenshot.selection_mask_color, [0, 0, 0, 46]);
-        assert_eq!(
-            snapshot.translation.selection_window_position,
-            "below-cursor"
-        );
+        assert_eq!(snapshot.translation.selection_window_position, "cursor");
         assert_eq!(snapshot.translation.window_width, 660);
+        assert!(!snapshot.ocr.gpu_acceleration);
         assert_eq!(snapshot.ocr.window_position, "cursor");
         assert!(!snapshot.ocr.hide_silent_status);
         assert_eq!(snapshot.general.last_result_window_x, None);

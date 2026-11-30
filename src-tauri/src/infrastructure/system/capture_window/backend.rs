@@ -4,17 +4,10 @@ pub(super) const CAPTURE_WINDOW_LABEL: &str = "capture";
 
 pub(super) fn normalized_capture_mode(mode: &str) -> &'static str {
     match mode {
-        "screenshot"
-        | "screenshot-copy"
-        | "screenshot-ocr"
-        | "silent-screenshot-ocr"
-        | "screenshot-translate" => match mode {
-            "screenshot-copy" => "screenshot-copy",
-            "screenshot-ocr" => "screenshot-ocr",
-            "silent-screenshot-ocr" => "silent-screenshot-ocr",
-            "screenshot-translate" => "screenshot-translate",
-            _ => "screenshot",
-        },
+        "screenshot-copy" => "screenshot-copy",
+        "screenshot-ocr" => "screenshot-ocr",
+        "silent-screenshot-ocr" => "silent-screenshot-ocr",
+        "screenshot-translate" => "screenshot-translate",
         _ => "screenshot",
     }
 }

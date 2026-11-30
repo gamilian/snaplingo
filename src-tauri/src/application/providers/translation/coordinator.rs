@@ -344,17 +344,20 @@ impl TranslationCoordinator {
 
     /// Restores active providers from the config file.
     ///
-    /// Skips any provider IDs that are not registered.
+    /// Uses Google Translate when no selection is saved; skips unregistered IDs.
     pub fn restore_from_config(&self) -> Result<()> {
-        if let Ok(active_ids) = self.config_store.load_active_translation_providers() {
-            let mut active = self.active.lock().unwrap();
-            let providers = self.providers.read();
-            active.clear();
-            for id in active_ids {
-                let id = normalize_legacy_translation_provider_id(&id);
-                if providers.contains_key(id) {
-                    active.push(id.to_string());
-                }
+        let active_ids = match self.config_store.load_active_translation_providers() {
+            Ok(ids) => ids,
+            Err(crate::AppError::Config(_)) => vec!["google-translate".to_string()],
+            Err(_) => return Ok(()),
+        };
+        let mut active = self.active.lock().unwrap();
+        let providers = self.providers.read();
+        active.clear();
+        for id in active_ids {
+            let id = normalize_legacy_translation_provider_id(&id);
+            if providers.contains_key(id) {
+                active.push(id.to_string());
             }
         }
         Ok(())

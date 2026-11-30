@@ -6,7 +6,7 @@ import {
 } from './captureActions';
 import type { CaptureMode } from '../../domain/capture';
 
-export type CaptureRuntimeOutputAction =
+type CaptureRuntimeOutputAction =
   | 'copy'
   | 'save'
   | 'quick-save'
@@ -14,7 +14,7 @@ export type CaptureRuntimeOutputAction =
   | 'favorite'
   | 'print';
 
-export type CaptureRuntimeOcrTarget =
+type CaptureRuntimeOcrTarget =
   | 'ocr-window'
   | 'translation-window'
   | 'clipboard';
@@ -29,7 +29,7 @@ export type ManualSelectionCompletionPlan =
   | { type: 'preview' }
   | { type: 'effects'; effects: CaptureRuntimeEffect[] };
 
-export function getCaptureModeSelectionFlow(
+function getCaptureModeSelectionFlow(
   mode: CaptureMode,
 ): CaptureSelectionFlow {
   return getCaptureSelectionFlowForMode(mode);

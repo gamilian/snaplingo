@@ -53,7 +53,6 @@ pub fn run() {
             MacosLauncher::LaunchAgent,
             None::<Vec<&'static str>>,
         ))
-        .plugin(tauri_plugin_screenshots::init())
         .on_window_event(|window, event| {
             if !settings_window::should_hide_settings_window_instead_of_close(window.label()) {
                 return;
@@ -180,6 +179,7 @@ pub fn run() {
             commands::open_capture_translation_result_window,
             commands::current_capture_result_window_request_id,
             commands::take_capture_result_window_payload,
+            commands::reveal_capture_result_window,
             commands::open_selection_translation_window,
             infrastructure::system::result_window::drag::start_result_window_drag,
             infrastructure::system::result_window::place_result_window,
@@ -199,7 +199,6 @@ pub fn run() {
             commands::restart_after_permission_change,
             commands::check_app_update,
             commands::download_app_update,
-            commands::open_app_release_page,
             commands::trigger_screenshot,
             commands::update_general_settings,
             commands::update_last_result_window_position,
@@ -219,6 +218,7 @@ pub fn run() {
             commands::list_translation_providers,
             commands::activate_translation_provider,
             commands::deactivate_translation_provider,
+            commands::reorder_translation_providers,
             commands::reorder_active_translation_providers,
             commands::reorder_inactive_translation_providers,
             commands::get_provider_credential_schema,
@@ -238,7 +238,9 @@ pub fn run() {
             commands::test_custom_translation_provider,
             commands::recognize_image,
             commands::recognize_image_file,
+            infrastructure::system::ocr::image_dialog::select_ocr_image_file,
             commands::list_ocr_providers,
+            commands::reorder_ocr_providers,
             commands::activate_ocr_provider,
             commands::configure_ocr_provider,
             commands::get_ocr_provider_credential_schema,

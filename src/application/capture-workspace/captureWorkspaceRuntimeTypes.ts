@@ -34,7 +34,7 @@ import type {
 } from './textAnnotationDraft';
 import type { CaptureCandidateDetectionMode } from './captureWorkspaceState';
 
-export type CaptureWorkspaceRuntimeStatus =
+type CaptureWorkspaceRuntimeStatus =
   | 'idle'
   | 'loading'
   | 'selecting'
@@ -42,7 +42,7 @@ export type CaptureWorkspaceRuntimeStatus =
   | 'scrolling'
   | 'error';
 
-export interface CaptureWorkspaceRenderState {
+interface CaptureWorkspaceRenderState {
   readonly status: CaptureWorkspaceRuntimeStatus;
   readonly mode: CaptureMode;
   readonly session: CaptureSessionView | null;

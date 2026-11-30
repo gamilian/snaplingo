@@ -14,7 +14,7 @@ const RESULT_WINDOW_SPEECH_LANGUAGE_MAP: Record<string, string> = {
   ar: 'ar-SA',
 };
 
-export function resultWindowSpeechLanguage(languageCode?: string) {
+function resultWindowSpeechLanguage(languageCode?: string) {
   if (!languageCode) return undefined;
   return RESULT_WINDOW_SPEECH_LANGUAGE_MAP[languageCode] ?? languageCode;
 }

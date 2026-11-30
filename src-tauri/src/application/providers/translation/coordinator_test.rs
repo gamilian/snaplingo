@@ -393,6 +393,42 @@ mod tests {
     }
 
     #[test]
+    fn fresh_configuration_enables_google_translate() {
+        let coordinator = TranslationCoordinator::new(Arc::new(SqliteConfigStore::new_temp()));
+        coordinator
+            .register(MockTranslationProvider::new(
+                "google-translate",
+                "Google Translate",
+            ))
+            .unwrap();
+
+        coordinator.restore_from_config().unwrap();
+
+        let active = coordinator.get_active();
+        assert_eq!(active.len(), 1);
+        assert_eq!(active[0].id(), "google-translate");
+    }
+
+    #[test]
+    fn saved_empty_selection_does_not_enable_google_translate() {
+        let config = Arc::new(SqliteConfigStore::new_temp());
+        config
+            .save("active_translation_providers", &Vec::<String>::new())
+            .unwrap();
+        let coordinator = TranslationCoordinator::new(config);
+        coordinator
+            .register(MockTranslationProvider::new(
+                "google-translate",
+                "Google Translate",
+            ))
+            .unwrap();
+
+        coordinator.restore_from_config().unwrap();
+
+        assert!(coordinator.get_active().is_empty());
+    }
+
+    #[test]
     fn test_restore_from_config_skips_unregistered() {
         let config = Arc::new(SqliteConfigStore::new_temp());
         config

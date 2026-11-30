@@ -48,7 +48,7 @@ function cursorDataUrl(
 }
 
 function selectionCrosshairCursor(uiScale: number) { return cursorDataUrl(
-  '<svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 20 20"><path d="M10 3v5M10 12v5M3 10h5M12 10h5" fill="none" stroke="rgba(15,23,42,.55)" stroke-width="2" stroke-linecap="round"/><path d="M10 3v5M10 12v5M3 10h5M12 10h5" fill="none" stroke="rgba(255,255,255,.94)" stroke-width=".75" stroke-linecap="round"/><circle cx="10" cy="10" r="1.15" fill="rgba(255,255,255,.96)" stroke="rgba(15,23,42,.55)" stroke-width=".65"/></svg>',
+  '<svg xmlns="http://www.w3.org/2000/svg" width="21" height="21" viewBox="0 0 21 21" shape-rendering="crispEdges"><path d="M9 0h3v9h9v3h-9v9H9v-9H0V9h9z" fill="#000"/><path d="M10 1h1v9h9v1h-9v9h-1v-9H1v-1h9z" fill="#fff"/></svg>',
   10,
   10,
   'crosshair',

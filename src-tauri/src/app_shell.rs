@@ -119,7 +119,7 @@ pub(crate) fn setup_menu_bar(app: &tauri::App) -> Result<(), String> {
             }
         });
 
-    // Menu bar uses a dedicated monochrome template (alpha-only S glyph); the colored app
+    // Menu bar uses a dedicated monochrome template (alpha-only glyph); the colored app
     // icon would render as a solid blob under `icon_as_template`.
     tray = tray
         .icon(tauri::include_image!("icons/trayTemplate.png"))
@@ -201,6 +201,22 @@ mod tests {
     use super::*;
 
     #[test]
+    fn menu_bar_icon_uses_the_scan_translation_template() {
+        let icon = image::load_from_memory(include_bytes!("../icons/trayTemplate.png"))
+            .unwrap()
+            .to_rgba8();
+        for (x, y) in [(3, 3), (18, 3), (3, 18), (18, 18)] {
+            assert!(
+                icon.get_pixel(x * icon.width() / 22, y * icon.height() / 22)[3] > 200,
+                "The menu bar icon must include the new scan-frame corners"
+            );
+        }
+        assert_eq!(icon.dimensions(), (44, 44));
+        assert!(icon.get_pixel(22, 22)[3] < 64);
+        assert!(icon.pixels().all(|pixel| pixel.0[..3] == [0, 0, 0]));
+    }
+
+    #[test]
     fn menu_shortcuts_match_the_configured_actions() {
         let hotkeys = crate::domain::hotkey_config::default_hotkey_snapshot();
         for (id, expected) in [
@@ -209,7 +225,7 @@ mod tests {
             (SCREENSHOT_TRANSLATE_ID, Some("Alt+KeyS")),
             (SCREENSHOT_OCR_ID, Some("Shift+Alt+KeyS")),
             (SHOW_TRANSLATION_ID, Some("Alt+KeyA")),
-            (FILE_OCR_ID, None),
+            (FILE_OCR_ID, Some("Alt+KeyO")),
             (HISTORY_ID, None),
             (SETTINGS_ID, None),
             (ABOUT_ID, None),
@@ -253,7 +269,10 @@ mod tests {
             );
         }
         let hotkeys = configuration.reset_category(OCR_CATEGORY).unwrap();
-        assert_eq!(menu_shortcut(FILE_OCR_ID, &hotkeys).unwrap(), None);
+        assert_eq!(
+            menu_shortcut(FILE_OCR_ID, &hotkeys).unwrap(),
+            Some("Alt+KeyO".into())
+        );
     }
 
     #[cfg(target_os = "macos")]

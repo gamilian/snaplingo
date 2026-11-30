@@ -27,7 +27,7 @@ import type {
   Point,
 } from '../../domain/capture';
 
-export type CaptureSessionStatus =
+type CaptureSessionStatus =
   | 'idle'
   | 'loading'
   | 'selecting'

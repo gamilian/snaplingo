@@ -5,7 +5,6 @@ use semver::Version;
 use serde::{Deserialize, Serialize};
 use tokio::sync::Mutex;
 
-pub const RELEASES_URL: &str = "https://github.com/gamilian/snaplingo/releases/latest";
 pub const LATEST_RELEASE_API: &str =
     "https://api.github.com/repos/gamilian/snaplingo/releases/latest";
 pub const MAX_INSTALLER_SIZE: u64 = 512 * 1024 * 1024;
@@ -53,7 +52,6 @@ pub struct AppUpdateStatus {
 pub trait AppUpdateHost: Send + Sync {
     async fn latest_release(&self) -> crate::Result<Option<PublishedRelease>>;
     async fn download_and_open(&self, installer: &UpdateInstaller) -> crate::Result<String>;
-    fn open_release_page(&self) -> crate::Result<()>;
 }
 
 pub struct AppUpdates {
@@ -102,10 +100,6 @@ impl AppUpdates {
             .ok_or("请先检查更新，确认有适配当前系统的新版安装包。")?;
         self.host.download_and_open(installer).await
     }
-
-    pub fn open_release_page(&self) -> crate::Result<()> {
-        self.host.open_release_page()
-    }
 }
 
 fn select_update(
@@ -130,7 +124,8 @@ fn select_update(
         .tag_name
         .strip_prefix('v')
         .unwrap_or(&release.tag_name);
-    let latest = Version::parse(version_text).map_err(|_| "发布版本号无效，请前往发布页查看。")?;
+    let latest =
+        Version::parse(version_text).map_err(|_| "发布版本号无效，请稍后重新检查更新。")?;
     let current = Version::parse(current).map_err(|_| "无法识别当前应用版本。")?;
     if !latest.pre.is_empty() {
         return Ok((status, None));

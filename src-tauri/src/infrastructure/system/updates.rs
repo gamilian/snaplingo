@@ -10,7 +10,7 @@ use tokio::io::AsyncWriteExt;
 
 use crate::application::providers::HttpClient;
 use crate::application::updates::{
-    AppUpdateHost, PublishedRelease, UpdateInstaller, LATEST_RELEASE_API, RELEASES_URL,
+    AppUpdateHost, PublishedRelease, UpdateInstaller, LATEST_RELEASE_API,
 };
 use crate::infrastructure::http::ReqwestHttpClient;
 
@@ -45,7 +45,7 @@ impl AppUpdateHost for SystemAppUpdateHost {
             .await?;
         match response.status {
             404 => Ok(None),
-            403 | 429 => Err("更新检查暂时受 GitHub 限流，请稍后重试或打开发布页。".into()),
+            403 | 429 => Err("更新检查暂时受 GitHub 限流，请稍后重试。".into()),
             200 => Ok(Some(
                 serde_json::from_str(&response.body)
                     .map_err(|_| "无法读取发布信息，请稍后重试。")?,
@@ -81,15 +81,6 @@ impl AppUpdateHost for SystemAppUpdateHost {
                 format!("安装包已下载到 {}，但无法自动打开：{error}", path.display())
             })?;
         Ok(path.to_string_lossy().into_owned())
-    }
-
-    fn open_release_page(&self) -> crate::Result<()> {
-        #[allow(deprecated)]
-        self.app
-            .shell()
-            .open(RELEASES_URL, None)
-            .map_err(|error| error.to_string())?;
-        Ok(())
     }
 }
 

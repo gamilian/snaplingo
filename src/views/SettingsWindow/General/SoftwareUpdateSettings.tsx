@@ -32,8 +32,6 @@ export function SoftwareUpdateSettings() {
         <div className="flex flex-wrap justify-end gap-2" aria-busy={busy}>
           <button type="button" className={buttonClass} disabled={busy}
             onClick={() => void runtime.check().catch(() => undefined)}>检查更新</button>
-          <button type="button" className={buttonClass} disabled={busy}
-            onClick={() => void runtime.openReleasePage().catch(() => undefined)}>发布页面</button>
         </div>
       </SettingRow>
       <div aria-live="polite">
@@ -55,7 +53,7 @@ export function SoftwareUpdateSettings() {
                 </p>
               </>
             ) : (
-              <p className="text-xs text-muted">此版本暂未提供可验证的适配安装包，请前往发布页面查看。</p>
+              <p className="text-xs text-muted">此版本暂未提供可验证的适配安装包，请稍后重新检查更新。</p>
             )}
             {downloadedPath && <p className="mt-2 break-all text-xs text-muted">安装包位置：{downloadedPath}</p>}
             {status.notes && (

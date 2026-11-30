@@ -1,4 +1,5 @@
 import type { ReactNode } from 'react';
+import { useSettingsStore } from '../../../stores/settingsStore';
 import type {
   ResultWindowPosition,
   SelectionTextMode,
@@ -9,15 +10,8 @@ import { TRANSLATION_LANGUAGES } from '../../../application/translation/language
 import { CustomRange } from '../../../components/common/CustomRange';
 import { CustomSelect } from '../../../components/common/CustomSelect';
 import { useSettingsConfigStore } from '../../../stores/settingsConfigStore';
-import { FeatureHotkeysSection, HotkeyToolbar } from '../Hotkey/FeatureHotkeysSection';
 import { SettingRow, SettingsGroup, SettingsToggle } from '../SettingsControls';
 import { SettingsScrollPage } from '../SettingsScrollPage';
-
-const TRANSLATION_HOTKEYS = [
-  { key: 'selection-translate', label: '划词翻译' },
-  { key: 'screenshot-translate', label: '截图翻译' },
-  { key: 'show-window', label: '显示翻译窗口' },
-];
 
 const POSITION_OPTIONS = [
   { value: 'center', label: '居中' },
@@ -33,6 +27,8 @@ const INPUT_STATE_OPTIONS = [
 ];
 
 export function TranslationSettingsScrollPage() {
+  const requestedSection = useSettingsStore((state) => state.requestedSection);
+  const consumeRequestedSection = useSettingsStore((state) => state.consumeRequestedSection);
   const translation = useSettingsConfigStore((state) => state.translation);
   const updateTranslationSettings = useSettingsConfigStore(
     (state) => state.updateTranslationSettings,
@@ -54,21 +50,10 @@ export function TranslationSettingsScrollPage() {
   return (
     <SettingsScrollPage
       title="翻译"
-     
+      requestedSectionId={requestedSection}
+      onRequestedSectionHandled={consumeRequestedSection}
+      description="默认语种、划词取词与结果浮窗行为"
       sections={[
-        {
-          id: 'hotkeys',
-          label: '快捷键',
-          action: (
-            <HotkeyToolbar category="translation" actions={TRANSLATION_HOTKEYS} />
-          ),
-          content: (
-            <FeatureHotkeysSection
-              category="translation"
-              actions={TRANSLATION_HOTKEYS}
-            />
-          ),
-        },
         {
           id: 'language',
           label: '语言与取词',
@@ -131,7 +116,7 @@ export function TranslationSettingsScrollPage() {
               <SettingsGroup>
                 <SettingRow label="划词翻译与截图翻译">
                   <PositionSelect
-                    value={translation.selectionWindowPosition ?? 'below-cursor'}
+                    value={translation.selectionWindowPosition ?? 'cursor'}
                     onChange={(selectionWindowPosition) =>
                       updateTranslation({ selectionWindowPosition })
                     }

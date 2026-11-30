@@ -86,7 +86,8 @@ impl ProviderAdministration {
             .map(|provider| provider.id().to_string())
             .collect::<Vec<_>>();
         let inactive_ids = self.translation_configuration.inactive_provider_order();
-        order_provider_infos_for_display(providers, &active_ids, &inactive_ids)
+        let display_ids = self.translation_configuration.provider_order();
+        order_provider_infos_for_display(providers, &display_ids, &active_ids, &inactive_ids)
     }
 
     pub fn activate_translation_provider(&self, provider_id: String) -> Result<()> {
@@ -97,6 +98,11 @@ impl ProviderAdministration {
     pub fn deactivate_translation_provider(&self, provider_id: String) -> Result<()> {
         self.translation_configuration
             .deactivate_provider(provider_id)
+    }
+
+    pub fn reorder_translation_providers(&self, provider_ids: Vec<String>) -> Result<()> {
+        self.translation_configuration
+            .reorder_providers(provider_ids)
     }
 
     pub fn reorder_active_translation_providers(&self, provider_ids: Vec<String>) -> Result<()> {
@@ -245,6 +251,10 @@ impl ProviderAdministration {
             .collect()
     }
 
+    pub fn reorder_ocr_providers(&self, provider_ids: Vec<String>) -> Result<()> {
+        self.ocr.reorder_providers(provider_ids)
+    }
+
     pub fn activate_ocr_provider(&self, provider_id: String) -> Result<()> {
         self.ocr.activate(&provider_id)
     }
@@ -327,6 +337,7 @@ fn provider_info_from_custom_view(
 
 fn order_provider_infos_for_display(
     providers: Vec<ProviderInfo>,
+    display_ids: &[String],
     active_ids: &[String],
     inactive_ids: &[String],
 ) -> Vec<ProviderInfo> {
@@ -336,13 +347,7 @@ fn order_provider_infos_for_display(
         .collect();
     let mut ordered = Vec::new();
 
-    for id in active_ids {
-        if let Some(provider) = by_id.remove(id) {
-            ordered.push(provider);
-        }
-    }
-
-    for id in inactive_ids {
+    for id in display_ids.iter().chain(active_ids).chain(inactive_ids) {
         if let Some(provider) = by_id.remove(id) {
             ordered.push(provider);
         }
@@ -398,7 +403,7 @@ mod tests {
         ];
         let active_ids = vec!["custom-gpt".to_string(), "google-translate".to_string()];
 
-        let ordered = order_provider_infos_for_display(providers, &active_ids, &[]);
+        let ordered = order_provider_infos_for_display(providers, &[], &active_ids, &[]);
         let ordered_ids = ordered
             .iter()
             .map(|provider| provider.id.as_str())
@@ -407,6 +412,40 @@ mod tests {
         assert_eq!(
             ordered_ids,
             vec!["custom-gpt", "google-translate", "deeplx"]
+        );
+    }
+
+    #[test]
+    fn saved_display_order_can_place_the_only_active_provider_between_inactive_providers() {
+        let providers = vec![
+            provider_info("google-translate", "Google Translate", true),
+            provider_info("deeplx", "DeepLX", false),
+            provider_info("new-provider", "New", false),
+        ];
+        let ordered = order_provider_infos_for_display(
+            providers,
+            &[
+                "removed-provider".into(),
+                "deeplx".into(),
+                "google-translate".into(),
+            ],
+            &["google-translate".into()],
+            &[],
+        );
+        assert_eq!(
+            ordered
+                .iter()
+                .map(|provider| provider.id.as_str())
+                .collect::<Vec<_>>(),
+            vec!["deeplx", "google-translate", "new-provider"]
+        );
+        assert_eq!(
+            ordered
+                .iter()
+                .filter(|provider| provider.is_active)
+                .map(|provider| provider.id.as_str())
+                .collect::<Vec<_>>(),
+            vec!["google-translate"]
         );
     }
 

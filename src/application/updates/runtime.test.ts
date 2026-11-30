@@ -8,7 +8,7 @@ const available: AppUpdateStatus = {
 
 function createPort(overrides: Partial<AppUpdatesPort> = {}): AppUpdatesPort {
   return { check: vi.fn(async () => available), downloadAndOpen: vi.fn(async () => '/cache/update.dmg'),
-    openReleasePage: vi.fn(async () => undefined), ...overrides };
+    ...overrides };
 }
 
 describe('software updates runtime', () => {

@@ -7,17 +7,11 @@ import {
   saveLastCaptureSelection,
 } from './selectionMemory';
 import { restoreSelectionWithinBounds } from './selection';
-import type { CaptureSessionView, LogicalRect, Point } from '../../domain/capture';
+import type { LogicalRect } from '../../domain/capture';
 
 export type CaptureSelectionStorage = Parameters<
   typeof saveLastCaptureSelection
 >[0];
-
-export interface LoadedCaptureHostSession {
-  session: CaptureSessionView;
-  cursorPoint: Point | null;
-  hoverSelection: LogicalRect | null;
-}
 
 export function recordSuccessfulCaptureSelection(
   storage: CaptureSelectionStorage,

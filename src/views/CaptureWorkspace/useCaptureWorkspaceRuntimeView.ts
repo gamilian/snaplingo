@@ -31,7 +31,7 @@ import { virtualPointToViewportPoint } from '../../application/capture-workspace
 import { useCaptureWorkspacePorts } from './runtimeContext';
 
 const TOOLBAR_GAP = 14;
-const TOOLBAR_SIZE = { width: 900, height: 40 };
+const TOOLBAR_SIZE = { width: 680, height: 40 };
 
 interface CaptureWorkspaceRuntimeViewOptions {
   initialMode?: CaptureMode;
@@ -221,7 +221,7 @@ export function useCaptureWorkspaceRuntimeView({
     uiScale,
   });
 
-  const isMagnifierEnabled = screenshotPreferences?.showMagnifier ?? false;
+  const isMagnifierEnabled = screenshotPreferences?.showMagnifier ?? true;
   const isMagnifierRequested = shouldRequestCaptureMagnifierPixels({
     enabled: isMagnifierEnabled,
     requested: runtimeRenderState.isMagnifierRequested,

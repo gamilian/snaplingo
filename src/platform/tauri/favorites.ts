@@ -43,7 +43,7 @@ export function queryFavorites(query: FavoriteQuery) {
   return invoke<FavoritePage>('query_favorites', { query });
 }
 
-export function queryFavoriteKeys(keys: string[]) {
+function queryFavoriteKeys(keys: string[]) {
   return invoke<string[]>('query_favorite_keys', { keys });
 }
 
@@ -59,7 +59,7 @@ export function deleteFavorite(id: number) {
   return invoke<void>('delete_favorite', { id });
 }
 
-export async function rerunOcrFavorite(id: number) {
+async function rerunOcrFavorite(id: number) {
   const result = await invoke<{ text: string }>('rerun_ocr_favorite', { id });
   return result.text;
 }

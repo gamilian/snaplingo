@@ -1,4 +1,4 @@
-import { lazy, Suspense, useEffect, useState } from 'react';
+import { useEffect, useState } from 'react';
 import { CustomNumberInput } from '../../../components/common/CustomNumberInput';
 import { CustomSelect } from '../../../components/common/CustomSelect';
 import { useSettingsConfigStore } from '../../../stores/settingsConfigStore';
@@ -9,8 +9,6 @@ import { useSettingsRuntime } from '../runtimeContext';
 import { uiText } from '../uiText';
 import { PermissionControls, useRequiredPermissions } from '../../PermissionControls';
 import { SoftwareUpdateSettings } from './SoftwareUpdateSettings';
-import { ThemePicker } from './ThemePicker';
-const ThirdPartyNotices = lazy(() => import('./ThirdPartyNotices'));
 
 export function GeneralPage() {
   const t = useUiText();
@@ -33,7 +31,8 @@ export function GeneralPage() {
 
   return (
     <SettingsScrollPage
-      title={t('general')}
+      title="通用设置"
+      description="语言、启动项、权限、网络代理、数据容量与软件更新"
      
       autoSaveLabel={t('autoSave')}
       requestedSectionId={requestedSection}
@@ -44,10 +43,6 @@ export function GeneralPage() {
           label: t('interfaceAndStartup'),
           content: (
             <SettingsGroup>
-              <ThemePicker
-                value={general.interfaceTheme ?? 'native'}
-                onChange={(interfaceTheme) => updateGeneralSettings({ interfaceTheme })}
-              />
               <SettingRow label={t('interfaceLanguage')}>
                 <SelectField
                   value={general.language}
@@ -55,17 +50,6 @@ export function GeneralPage() {
                     { value: 'zh-CN', label: '中文简体' },
                   ]}
                   onChange={(language) => updateGeneral({ language })}
-                />
-              </SettingRow>
-              <SettingRow label={t('appearanceMode')}>
-                <SelectField
-                  value={general.theme}
-                  options={[
-                    { value: 'system', label: t('followSystem') },
-                    { value: 'light', label: t('light') },
-                    { value: 'dark', label: t('dark') },
-                  ]}
-                  onChange={(theme) => updateGeneral({ theme })}
                 />
               </SettingRow>
               <SettingRow label={t('startOnBoot')}>
@@ -89,6 +73,11 @@ export function GeneralPage() {
           content: <NetworkSettings />,
         },
         {
+          id: 'capacity',
+          label: '资料库容量',
+          content: <LibraryCapacitySettings />,
+        },
+        {
           id: 'maintenance',
           label: t('logsAndMaintenance'),
           content: <MaintenanceSettings />,
@@ -106,10 +95,6 @@ export function GeneralPage() {
               <SettingRow label={t('currentVersion')}>
                 <AppVersionValue />
               </SettingRow>
-              <SettingRow label={t('openSourceLicense')}>
-                <span className="text-xs font-medium text-ink">MIT License</span>
-              </SettingRow>
-              <AboutLinks />
               <SoftwareUpdateSettings />
             </SettingsGroup>
           ),
@@ -117,16 +102,6 @@ export function GeneralPage() {
       ]}
     />
   );
-}
-
-function AboutLinks() {
-  const runtime = useSettingsRuntime();
-  const [showNotices, setShowNotices] = useState(false);
-  return <>
-    <SettingRow label="项目主页"><ActionButton onClick={() => void runtime.window.openExternal('https://github.com/gamilian/snaplingo')}>GitHub</ActionButton></SettingRow>
-    <SettingRow label="第三方组件"><ActionButton onClick={() => setShowNotices(true)}>查看许可声明</ActionButton></SettingRow>
-    {showNotices && <Suspense fallback={<p className="py-3 text-xs text-muted">正在加载许可声明…</p>}><ThirdPartyNotices onClose={() => setShowNotices(false)} /></Suspense>}
-  </>;
 }
 
 function PermissionSettings() {
@@ -223,6 +198,18 @@ function NetworkSettings() {
       </SettingRow>
     </SettingsGroup>
   );
+}
+
+function LibraryCapacitySettings() {
+  const history = useSettingsConfigStore((state) => state.history);
+  const updateHistory = useSettingsConfigStore((state) => state.updateHistorySettings);
+  if (!history) return null;
+  return <SettingsGroup>
+    <SettingRow label="自动清理历史记录" description="自动清理超过保留天数的历史记录，收藏不受影响。"><SettingsToggle label="自动清理历史记录" checked={history.autoCleanupEnabled} onChange={(autoCleanupEnabled) => void updateHistory({ ...history, autoCleanupEnabled })} /></SettingRow>
+    <SettingRow label="历史记录保留天数"><CustomNumberInput value={history.retentionDays} min={1} max={365} step={1} suffix="天" className="w-[230px]" onChange={(retentionDays) => void updateHistory({ ...history, retentionDays })} /></SettingRow>
+    <SettingRow label="最多保留记录数"><CustomNumberInput value={history.maximumRecords} min={100} max={100000} step={100} className="w-[230px]" onChange={(maximumRecords) => void updateHistory({ ...history, maximumRecords })} /></SettingRow>
+    <SettingRow label="收藏夹容量"><CustomNumberInput value={history.maximumFavorites} min={100} max={100000} step={100} className="w-[230px]" onChange={(maximumFavorites) => void updateHistory({ ...history, maximumFavorites })} /></SettingRow>
+  </SettingsGroup>;
 }
 
 function MaintenanceSettings() {

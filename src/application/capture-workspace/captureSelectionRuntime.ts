@@ -21,7 +21,7 @@ import {
 import type { AnnotationCommand, LogicalRect, Point } from '../../domain/capture';
 import { nudgeVirtualPoint } from './virtualDesktop';
 
-export interface CaptureDraftSelectionStartState {
+interface CaptureDraftSelectionStartState {
   cursorPoint: Point;
   startPoint: Point;
   selection: null;

@@ -102,7 +102,7 @@ describe('Tauri settings command adapter', () => {
         pinBorder: false,
         pinPosition: 'original',
       pinBorderShortcut: 'b',
-      longshotMaxHeight: 30000,
+      longshotMaxHeight: 50000,
         captureUiScale: 'auto',
         annotationToolShortcuts: {},
         annotationColors: [[255, 77, 79, 255]],
@@ -119,7 +119,7 @@ describe('Tauri settings command adapter', () => {
         incrementalTranslation: false,
         windowAlwaysOnTop: true,
         hideOnBlur: false,
-        selectionWindowPosition: 'below-cursor',
+        selectionWindowPosition: 'cursor',
         inputWindowPosition: 'center',
         selectionInputState: 'last',
         screenshotInputState: 'last',
@@ -128,7 +128,7 @@ describe('Tauri settings command adapter', () => {
         selectionTextMode: 'smart',
       },
       ocr: {
-        gpuAcceleration: true,
+        gpuAcceleration: false,
         recognitionLanguage: 'auto',
         preserveFormatting: true,
         removeChineseSpaces: true,
@@ -144,6 +144,38 @@ describe('Tauri settings command adapter', () => {
       },
     });
     expect(invoke).toHaveBeenCalledWith('get_settings_snapshot');
+  });
+
+  it.each([
+    [undefined, true],
+    [true, true],
+    [false, false],
+  ])('normalizes magnifier preference %s to %s', async (saved, expected) => {
+    const { getSettingsSnapshot } = await import('./settings');
+    invoke.mockResolvedValueOnce({
+      ...backendSnapshot,
+      screenshot: { ...backendSnapshot.screenshot, show_magnifier: saved },
+    });
+
+    await expect(getSettingsSnapshot()).resolves.toMatchObject({
+      screenshot: { showMagnifier: expected },
+    });
+  });
+
+  it('preserves saved preferences instead of replacing them with new defaults', async () => {
+    const { getSettingsSnapshot } = await import('./settings');
+    invoke.mockResolvedValueOnce({
+      ...backendSnapshot,
+      screenshot: { ...backendSnapshot.screenshot, longshot_max_height: 30000 },
+      translation: { ...backendSnapshot.translation, selection_window_position: 'below-cursor' },
+      ocr: { ...backendSnapshot.ocr, gpu_acceleration: true },
+    });
+
+    await expect(getSettingsSnapshot()).resolves.toMatchObject({
+      screenshot: { longshotMaxHeight: 30000 },
+      translation: { selectionWindowPosition: 'below-cursor' },
+      ocr: { gpuAcceleration: true },
+    });
   });
 
   it('maps general settings updates to the backend payload shape', async () => {

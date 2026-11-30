@@ -20,7 +20,9 @@
   "bundle": {
     "resources": {
       "resources/ocr/": "ocr/",
-      "resources/windows-crt/": "./"
+      "resources/windows-crt/": "./",
+      "../LICENSE": "LICENSE",
+      "../src/domain/thirdPartyNotices.json": "licenses/THIRD_PARTY_NOTICES.json"
     },
     "active": true,
     "targets": "all",

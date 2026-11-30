@@ -1048,6 +1048,35 @@ impl ProviderConfiguration {
         Ok(())
     }
 
+    /// Persist the complete display order without changing provider activation.
+    pub fn reorder_providers(&self, ordered_ids: Vec<String>) -> crate::Result<()> {
+        let _guard = self.lock_provider_state()?;
+        let mut expected = self
+            .translation_coordinator
+            .list_all()
+            .iter()
+            .map(|provider| provider.id().to_string())
+            .collect::<Vec<_>>();
+        let mut received = ordered_ids.clone();
+        expected.sort();
+        received.sort();
+        if expected != received {
+            return Err(AppError::Other(
+                "Translation reorder must include each registered provider exactly once".into(),
+            ));
+        }
+        self.config_store
+            .save_translation_provider_order(&ordered_ids)?;
+        self.notify_changed();
+        Ok(())
+    }
+
+    pub fn provider_order(&self) -> Vec<String> {
+        self.config_store
+            .load_translation_provider_order()
+            .unwrap_or_default()
+    }
+
     pub fn inactive_provider_order(&self) -> Vec<String> {
         self.config_store
             .load_inactive_translation_providers()
@@ -1166,6 +1195,46 @@ mod provider_configuration_tests {
             ),
             database,
         )
+    }
+
+    #[test]
+    fn translation_display_order_survives_reload_without_changing_activation() {
+        let (config, database) = test_provider_configuration_with_database();
+        let active = config
+            .add(AddCustomTranslationProviderInput {
+                name: "Active translation".into(),
+                protocol: "openai".into(),
+                endpoint: "https://api.example.com/v1".into(),
+                model: "model".into(),
+                api_key: "test-key".into(),
+                reasoning_level: None,
+                prompt_strategy_id: None,
+                prompt_fallback_strategy_id: None,
+            })
+            .unwrap();
+        let active_before = config.translation_coordinator.active_ids();
+        let order = vec!["deeplx".to_string(), active.id];
+        config.reorder_providers(order.clone()).unwrap();
+        let reloaded = SqliteConfigStore::new(database);
+        assert_eq!(reloaded.load_translation_provider_order().unwrap(), order);
+        assert_eq!(config.provider_order(), order);
+        assert_eq!(config.translation_coordinator.active_ids(), active_before);
+    }
+
+    #[test]
+    fn invalid_translation_display_orders_preserve_the_saved_order_and_activation() {
+        let config = test_provider_configuration();
+        config.reorder_providers(vec!["deeplx".into()]).unwrap();
+        let active_before = config.translation_coordinator.active_ids();
+        for invalid in [
+            vec![],
+            vec!["deeplx".into(), "deeplx".into()],
+            vec!["missing".into()],
+        ] {
+            assert!(config.reorder_providers(invalid).is_err());
+            assert_eq!(config.provider_order(), vec!["deeplx"]);
+            assert_eq!(config.translation_coordinator.active_ids(), active_before);
+        }
     }
 
     #[test]

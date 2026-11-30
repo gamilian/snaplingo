@@ -15,7 +15,7 @@ import type {
 export type LibraryHistoryFilter = 'all' | 'translation' | 'ocr';
 export type LibraryFavoritesFilter = 'all' | FavoriteKind | 'screenshot';
 
-export interface LibraryPageRequest<Filter extends string> {
+interface LibraryPageRequest<Filter extends string> {
   filter: Filter;
   search: string;
   page: number;
@@ -50,12 +50,12 @@ export type FavoriteLibraryItem =
       entry: ScreenshotFavoriteItem;
     };
 
-export interface LibraryPage<Item> {
+interface LibraryPage<Item> {
   items: Item[];
   total: number;
 }
 
-export interface HistoryLibraryPage extends LibraryPage<HistoryLibraryItem> {
+interface HistoryLibraryPage extends LibraryPage<HistoryLibraryItem> {
   favoriteKeys: ReadonlySet<string>;
 }
 

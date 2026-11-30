@@ -1,3 +1,4 @@
+import { ChevronDownIcon } from './InterfaceIcons';
 import { useState, useRef, useEffect } from 'react';
 
 interface SelectOption {
@@ -84,18 +85,11 @@ export function CustomSelect({
         <span className={`text-ink ${isCentered ? 'min-w-0 flex-1 text-center' : ''}`}>
           {selectedLabel || selectedOption?.label || placeholder || '请选择'}
         </span>
-        <svg
-          className={`w-5 h-5 text-faint transition-transform duration-200 ${
+        <ChevronDownIcon className={`w-5 h-5 text-faint transition-transform duration-200 ${
             isCentered ? 'absolute right-4 top-1/2 -translate-y-1/2' : ''
           } ${
             isOpen ? 'rotate-180' : ''
-          }`}
-          fill="none"
-          stroke="currentColor"
-          viewBox="0 0 24 24"
-        >
-          <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M19 9l-7 7-7-7" />
-        </svg>
+          }`} />
       </button>
 
       {/* 下拉选项 */}

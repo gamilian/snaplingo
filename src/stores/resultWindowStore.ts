@@ -33,6 +33,7 @@ export function useResultWindowProjection(): ResultWindowProjection {
     (state) => state.translation,
   );
   const ocrSettings = useSettingsConfigStore((state) => state.ocr);
+  const ocrProvider = useProviderStore((state) => state.ocrProviders.find((provider) => provider.id === state.activeOcrProvider) ?? null);
 
   return {
     sourceText: resultWindow.sourceText,
@@ -45,11 +46,14 @@ export function useResultWindowProjection(): ResultWindowProjection {
     ocrDetectedLanguage: resultWindow.ocrDetectedLanguage,
     ocrImageBase64: resultWindow.ocrImageBase64,
     isOcrRunning: resultWindow.isOcrRunning,
+    isSelectingOcrFile: resultWindow.isSelectingOcrFile,
+    presentationRequestId: resultWindow.presentationRequestId,
     ocrError: resultWindow.ocrError,
     resultWindowVisible: resultWindow.resultWindowVisible,
     resultWindowMode: resultWindow.resultWindowMode,
     resultWindowOrigin: resultWindow.resultWindowOrigin,
     translationProviders,
+    ocrProvider,
     translationSettings,
     ocrSettings,
   };

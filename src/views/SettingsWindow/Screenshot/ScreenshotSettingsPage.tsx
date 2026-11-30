@@ -1,11 +1,8 @@
 import type { ReactNode } from 'react';
-import { AnnotationShortcutSettings } from './AnnotationShortcutSettings';
-import { PinBorderShortcutSettings } from './PinBorderShortcutSettings';
 import type { AnnotationColorPreset, ScreenshotSettings } from '../../../application/settings/ports';
 import { CustomRange } from '../../../components/common/CustomRange';
 import { CustomSelect } from '../../../components/common/CustomSelect';
 import { useSettingsConfigStore } from '../../../stores/settingsConfigStore';
-import { FeatureHotkeysSection, HotkeyToolbar } from '../Hotkey/FeatureHotkeysSection';
 import { SettingRow, SettingsGroup, SettingsToggle } from '../SettingsControls';
 import { SettingsScrollPage } from '../SettingsScrollPage';
 import { useSettingsRuntime } from '../runtimeContext';
@@ -34,14 +31,6 @@ const BORDER_COLORS: AnnotationColorPreset[] = [
   [250, 219, 20, 242],
   [255, 255, 255, 242],
   [0, 0, 0, 242],
-];
-
-const SCREENSHOT_HOTKEYS = [
-  { key: 'screenshot', label: '截屏' },
-  { key: 'screenshot-copy', label: '截屏并自动复制' },
-  { key: 'pin', label: '贴图' },
-  { key: 'pin-toggle-all', label: '隐藏 / 显示所有贴图' },
-  { key: 'pin-switch-group', label: '切换到另一贴图组' },
 ];
 
 export function ScreenshotSettingsPage() {
@@ -159,7 +148,7 @@ export function ScreenshotSettingsPage() {
         </SettingRow>
         <SettingRow label="长截图最大高度" description="单位：像素。到达上限后自动复制并保存 PNG；同时受总像素上限保护。">
           <div className="flex items-center gap-2">
-            <input type="number" aria-label="长截图最大高度" min={100} max={100000} step={1000} key={screenshot.longshotMaxHeight ?? 30000} defaultValue={screenshot.longshotMaxHeight ?? 30000}
+            <input type="number" aria-label="长截图最大高度" min={100} max={100000} step={1000} key={screenshot.longshotMaxHeight ?? 50000} defaultValue={screenshot.longshotMaxHeight ?? 50000}
               onBlur={(event) => { const value = Number(event.currentTarget.value); if (Number.isFinite(value) && value >= 100) updateScreenshot({ longshotMaxHeight: Math.min(100000, Math.round(value)) }); }}
               className="h-9 w-[140px] rounded-lg border border-line bg-surface px-3 text-xs text-ink outline-none focus:border-accent" />
             <span className="text-xs text-muted">px</span>
@@ -314,6 +303,11 @@ export function ScreenshotSettingsPage() {
           </RangeValue>
         </SettingRow>
       </SettingsGroup>
+
+    </>
+  );
+
+  const pinSettings = (
       <SettingsGroup>
         <SettingRow label="贴图默认透明度">
           <RangeValue value={`${screenshot.pinOpacity}%`}>
@@ -351,31 +345,14 @@ export function ScreenshotSettingsPage() {
           /></div>
         </SettingRow>
       </SettingsGroup>
-    </>
   );
 
   return (
     <SettingsScrollPage
       title="截图"
+      description="保存输出、长截图上限、选区外观与桌面贴图行为"
      
       sections={[
-        {
-          id: 'hotkeys',
-          label: '快捷键',
-          action: (
-            <HotkeyToolbar category="screenshot" actions={SCREENSHOT_HOTKEYS} />
-          ),
-          content: (
-            <>
-            <FeatureHotkeysSection
-              category="screenshot"
-              actions={SCREENSHOT_HOTKEYS}
-            />
-            <AnnotationShortcutSettings value={screenshot.annotationToolShortcuts} onUpdate={(annotationToolShortcuts) => updateScreenshotSettings({ annotationToolShortcuts })} />
-            <SettingsGroup><PinBorderShortcutSettings value={screenshot.pinBorderShortcut} onUpdate={(pinBorderShortcut) => updateScreenshotSettings({ pinBorderShortcut })} /></SettingsGroup>
-            </>
-          ),
-        },
         {
           id: 'output',
           label: '保存与输出',
@@ -383,9 +360,10 @@ export function ScreenshotSettingsPage() {
         },
         {
           id: 'capture-interface',
-          label: '截图界面',
+          label: '选区外观与放大镜',
           content: captureInterfaceSettings,
         },
+        { id: 'pin', label: '桌面贴图设置', content: pinSettings },
       ]}
     />
   );

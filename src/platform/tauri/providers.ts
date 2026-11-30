@@ -203,6 +203,9 @@ export const settingsProviders: SettingsProvidersPort = {
   deactivateTranslation(providerId) {
     return invoke<void>('deactivate_translation_provider', { providerId });
   },
+  reorderTranslation(providerIds) {
+    return invoke<void>('reorder_translation_providers', { providerIds });
+  },
   reorderActiveTranslation(providerIds) {
     return invoke<void>('reorder_active_translation_providers', {
       providerIds,
@@ -302,6 +305,9 @@ export const settingsProviders: SettingsProvidersPort = {
       'list_ocr_providers',
     );
     return providers.map(toOcrProviderInfo);
+  },
+  reorderOcr(providerIds) {
+    return invoke<void>('reorder_ocr_providers', { providerIds });
   },
   activateOcr(providerId) {
     return invoke<void>('activate_ocr_provider', { providerId });

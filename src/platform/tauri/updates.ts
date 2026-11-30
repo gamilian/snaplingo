@@ -4,5 +4,4 @@ import type { AppUpdatesPort, AppUpdateStatus } from '../../application/updates/
 export const appUpdates: AppUpdatesPort = {
   check: () => invoke<AppUpdateStatus>('check_app_update'),
   downloadAndOpen: () => invoke<string>('download_app_update'),
-  openReleasePage: () => invoke('open_app_release_page'),
 };

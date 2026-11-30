@@ -1,6 +1,5 @@
 use crate::error::AppError;
 
-#[allow(dead_code)]
 pub fn rgba_image_to_png(image: image::RgbaImage) -> Result<Vec<u8>, AppError> {
     use image::codecs::png::{CompressionType, FilterType, PngEncoder};
     use image::{ExtendedColorType, ImageEncoder};

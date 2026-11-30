@@ -395,17 +395,8 @@ function createProviderConfiguration(port: SettingsProvidersPort) {
         ),
       );
     },
-    async reorderTranslation(providerIds: string[]) {
-      const activeIds = projection.getState().activeTranslationProviders;
-      const reorderedActiveIds = providerIds.filter((id) => activeIds.includes(id));
-      if (reorderedActiveIds.length !== activeIds.length) {
-        console.warn('Reorder skipped: not all active providers included');
-        return;
-      }
-      await mutateTranslation(() =>
-        port.reorderActiveTranslation(reorderedActiveIds),
-      );
-    },
+    reorderTranslation: (providerIds: string[]) =>
+      mutateTranslation(() => port.reorderTranslation(providerIds)),
     async reorderInactiveTranslation(providerIds: string[]) {
       const { translationProviders, activeTranslationProviders } = projection.getState();
       const inactiveIds = translationProviders
@@ -417,6 +408,8 @@ function createProviderConfiguration(port: SettingsProvidersPort) {
         port.reorderInactiveTranslation(reorderedInactiveIds),
       );
     },
+    reorderOcr: (providerIds: string[]) =>
+      mutateOcr(() => port.reorderOcr(providerIds)),
     activateOcr: (providerId: string) =>
       mutateOcr(() => port.activateOcr(providerId)),
     configureOcr(providerId: string, credentials: Record<string, string>) {

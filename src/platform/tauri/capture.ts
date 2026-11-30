@@ -90,7 +90,7 @@ export function logCaptureFrontendPerf(input: {
   });
 }
 
-export async function currentCaptureCursorPosition(sessionId: string) {
+async function currentCaptureCursorPosition(sessionId: string) {
   return invoke<Point | null>('current_capture_cursor_position', { sessionId });
 }
 
@@ -111,11 +111,11 @@ export async function moveCaptureCursor(delta: Point) {
   });
 }
 
-export async function cancelCaptureSession(sessionId: string) {
+async function cancelCaptureSession(sessionId: string) {
   return invoke<void>('cancel_capture_session', { sessionId });
 }
 
-export async function restoreCaptureSnapshotWindowsForSession(
+async function restoreCaptureSnapshotWindowsForSession(
   sessionId: string,
 ) {
   return invoke<void>('restore_capture_snapshot_windows_for_session', {
@@ -137,7 +137,7 @@ function captureSavePathArgs(options?: CaptureSavePathOptions) {
   };
 }
 
-export async function defaultCaptureSavePath(options?: CaptureSavePathOptions) {
+async function defaultCaptureSavePath(options?: CaptureSavePathOptions) {
   return invoke<string>('default_capture_save_path', captureSavePathArgs(options));
 }
 
@@ -179,7 +179,7 @@ export async function outputCapture(input: OutputCaptureInput) {
   });
 }
 
-export async function runCaptureOcr(sessionId: string, rect: LogicalRect, language?: string) {
+async function runCaptureOcr(sessionId: string, rect: LogicalRect, language?: string) {
   return invoke<OcrResult>('run_capture_ocr', {
     sessionId,
     rect,
@@ -199,18 +199,6 @@ export async function prepareCaptureOcr(input: PrepareCaptureOcrInput) {
 
 export async function completeCaptureOcr(sessionId: string) {
   return invoke<void>('complete_capture_ocr', { sessionId });
-}
-
-export async function openResultWindow(text: string) {
-  return invoke<void>('open_result_window', { text });
-}
-
-export async function openOcrResultWindow(text: string) {
-  return invoke<void>('open_ocr_result_window', { text });
-}
-
-export async function openTranslationResultWindow(text: string) {
-  return invoke<void>('open_translation_result_window', { text });
 }
 
 export async function openCaptureOcrResultWindow(
@@ -246,7 +234,7 @@ export async function takeCaptureResultWindowPayload(requestId: string) {
   );
 }
 
-export async function copyTextToClipboard(text: string) {
+async function copyTextToClipboard(text: string) {
   return invoke<void>('copy_text_to_clipboard', { text });
 }
 

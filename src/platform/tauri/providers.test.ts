@@ -308,6 +308,7 @@ describe('Tauri providers command adapter', () => {
 
     await settingsProviders.activateTranslation('deeplx');
     await settingsProviders.deactivateTranslation('deeplx');
+    await settingsProviders.reorderTranslation(['deeplx', 'google-translate']);
     await settingsProviders.reorderActiveTranslation(['deeplx']);
     await settingsProviders.getTranslationCredentialSchema('deeplx');
     await settingsProviders.getOcrCredentialSchema('system-ocr');
@@ -317,12 +318,16 @@ describe('Tauri providers command adapter', () => {
     await settingsProviders.removeCustomTranslation('custom-gpt');
     await settingsProviders.testCustomTranslation('custom-gpt');
     await settingsProviders.activateOcr('system-ocr');
+    await settingsProviders.reorderOcr(['baidu-ocr', 'system-ocr']);
 
     expect(invoke).toHaveBeenCalledWith('activate_translation_provider', {
       providerId: 'deeplx',
     });
     expect(invoke).toHaveBeenCalledWith('deactivate_translation_provider', {
       providerId: 'deeplx',
+    });
+    expect(invoke).toHaveBeenCalledWith('reorder_translation_providers', {
+      providerIds: ['deeplx', 'google-translate'],
     });
     expect(invoke).toHaveBeenCalledWith('reorder_active_translation_providers', {
       providerIds: ['deeplx'],
@@ -342,6 +347,9 @@ describe('Tauri providers command adapter', () => {
     });
     expect(invoke).toHaveBeenCalledWith('test_custom_translation_provider', {
       providerId: 'custom-gpt',
+    });
+    expect(invoke).toHaveBeenCalledWith('reorder_ocr_providers', {
+      providerIds: ['baidu-ocr', 'system-ocr'],
     });
     expect(invoke).toHaveBeenCalledWith('activate_ocr_provider', {
       providerId: 'system-ocr',

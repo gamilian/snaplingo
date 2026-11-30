@@ -156,7 +156,12 @@ mod tests {
         let result = coordinator.recognize(&request).await.unwrap();
         assert_eq!(result.provider_id.as_deref(), Some("paddle-ocr"));
         assert_eq!(result.detected_language.as_deref(), Some("zh"));
-        settings.update_ocr(OcrSettings::default()).unwrap();
+        settings
+            .update_ocr(OcrSettings {
+                gpu_acceleration: true,
+                ..OcrSettings::default()
+            })
+            .unwrap();
         coordinator.recognize(&request).await.unwrap();
         assert_eq!(*engine.calls.lock(), vec![false, true]);
         assert_eq!(
@@ -171,22 +176,28 @@ mod tests {
     }
 
     #[test]
-    fn existing_settings_default_to_gpu_enabled_and_preserve_an_explicit_disable() {
+    fn existing_settings_default_to_gpu_disabled_and_preserve_an_explicit_enable() {
         let old: OcrSettings = serde_json::from_str("{}").unwrap();
-        assert!(old.gpu_acceleration);
+        assert!(!old.gpu_acceleration);
         let settings = OcrSettings {
-            gpu_acceleration: false,
+            gpu_acceleration: true,
             ..old
         };
         let restored: OcrSettings =
             serde_json::from_value(serde_json::to_value(settings).unwrap()).unwrap();
-        assert!(!restored.gpu_acceleration);
+        assert!(restored.gpu_acceleration);
     }
 
     #[tokio::test]
     async fn cpu_only_engine_ignores_gpu_preference_without_changing_saved_settings() {
         let store = Arc::new(SqliteConfigStore::new_temp());
         let settings = Arc::new(SettingsConfiguration::new(store));
+        settings
+            .update_ocr(OcrSettings {
+                gpu_acceleration: true,
+                ..OcrSettings::default()
+            })
+            .unwrap();
         let engine = Arc::new(StubEngine {
             gpu_supported: false,
             calls: Mutex::new(vec![]),

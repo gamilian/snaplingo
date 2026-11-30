@@ -18,7 +18,7 @@ interface CapturePointerEvent {
 }
 
 export type SelectionHistoryStep = 'previous' | 'next';
-export type SelectionArrowActionMode = 'move' | 'expand' | 'shrink';
+type SelectionArrowActionMode = 'move' | 'expand' | 'shrink';
 export interface SelectionArrowAction {
   mode: SelectionArrowActionMode;
   direction: ArrowKey;
@@ -271,7 +271,7 @@ export function isCopyCaptureKeyboardShortcut(event: CaptureShortcutEvent) {
   );
 }
 
-export function isPlainCaptureCompletionShortcut(event: CaptureShortcutEvent) {
+function isPlainCaptureCompletionShortcut(event: CaptureShortcutEvent) {
   return (
     event.key === 'Enter' &&
     !event.metaKey &&

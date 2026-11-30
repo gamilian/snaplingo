@@ -3,6 +3,8 @@ node_modules/
 
 # Build outputs
 dist/
+release-assets/
+*.log
 
 # Tauri
 src-tauri/target/
@@ -29,4 +31,6 @@ Thumbs.db
 # User data
 .snaplingo/
 .superpowers/
+.claude/
 .worktrees/
+designs/

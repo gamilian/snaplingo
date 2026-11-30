@@ -5,7 +5,7 @@ export interface LogicalRect {
   height: number;
 }
 
-export interface PhysicalRect {
+interface PhysicalRect {
   x: number;
   y: number;
   width: number;
@@ -70,6 +70,10 @@ export const CAPTURE_MODES = [
 
 export type CaptureMode = (typeof CAPTURE_MODES)[number];
 
+export function isCaptureMode(value: unknown): value is CaptureMode {
+  return typeof value === 'string' && CAPTURE_MODES.includes(value as CaptureMode);
+}
+
 export interface CaptureLaunch {
   mode: CaptureMode;
   sessionId?: string;
@@ -85,13 +89,13 @@ export interface OcrResult {
   provider_id?: string | null;
 }
 
-export interface OcrLine {
+interface OcrLine {
   text: string;
   confidence: number | null;
   bounding_box: OcrBoundingBox | null;
 }
 
-export interface OcrBoundingBox {
+interface OcrBoundingBox {
   /** Normalized coordinates with an origin at the image's lower-left corner. */
   x: number;
   y: number;
@@ -108,7 +112,7 @@ export interface RectangleAnnotationCommand {
   corner_radius?: number;
 }
 
-export interface EllipseAnnotationCommand {
+interface EllipseAnnotationCommand {
   type: 'ellipse';
   rect: LogicalRect;
   color: [number, number, number, number];
@@ -126,7 +130,7 @@ export interface ArrowAnnotationCommand {
   control2?: Point;
 }
 
-export interface LineAnnotationCommand {
+interface LineAnnotationCommand {
   type: 'line';
   start: Point;
   end: Point;
@@ -134,28 +138,28 @@ export interface LineAnnotationCommand {
   stroke_width: number;
 }
 
-export interface FreehandAnnotationCommand {
+interface FreehandAnnotationCommand {
   type: 'freehand';
   points: Point[];
   color: [number, number, number, number];
   stroke_width: number;
 }
 
-export interface HighlightAnnotationCommand {
+interface HighlightAnnotationCommand {
   type: 'highlight';
   points: Point[];
   color: [number, number, number, number];
   stroke_width: number;
 }
 
-export interface MosaicAnnotationCommand {
+interface MosaicAnnotationCommand {
   type: 'mosaic';
   points: Point[];
   stroke_width: number;
   block_size: number;
 }
 
-export interface EraserAnnotationCommand {
+interface EraserAnnotationCommand {
   type: 'eraser';
   points: Point[];
   stroke_width: number;
@@ -172,7 +176,7 @@ export interface TextAnnotationCommand {
   italic?: boolean;
 }
 
-export interface RegionHighlightAnnotationCommand {
+interface RegionHighlightAnnotationCommand {
   type: 'region-highlight';
   rect: LogicalRect;
   color: [number, number, number, number];
@@ -186,7 +190,7 @@ export interface BlurAnnotationCommand {
   radius: number;
 }
 
-export interface SpotlightAnnotationCommand {
+interface SpotlightAnnotationCommand {
   type: 'spotlight';
   rect: LogicalRect;
   corner_radius?: number;

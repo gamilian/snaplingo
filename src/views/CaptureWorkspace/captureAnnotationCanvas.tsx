@@ -252,7 +252,7 @@ function roundedRegionPath(context: CanvasRenderingContext2D, rect: LogicalRect,
   context.closePath();
 }
 
-export function drawCaptureSpotlights(context: CanvasRenderingContext2D, annotations: readonly AnnotationCommand[], selection: LogicalRect) {
+function drawCaptureSpotlights(context: CanvasRenderingContext2D, annotations: readonly AnnotationCommand[], selection: LogicalRect) {
   const spotlights = annotations.filter((annotation) => annotation.type === 'spotlight');
   if (!spotlights.length) return;
   context.save();

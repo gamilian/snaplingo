@@ -1,6 +1,8 @@
 # Tesseract OCR 安装指南
 
-SnapLingo 使用 Tesseract OCR 作为本地 OCR 提供商。本文档介绍如何在不同平台上安装 Tesseract。
+> **平台说明**：macOS 与 Windows 官方发行版默认使用**系统原生 OCR**（Apple Vision / Windows OCR），并全平台随包内置完全离线的 **PaddleOCR small**（MNN CPU），**无需额外安装 Tesseract**。Tesseract 目前用于 **Linux** 默认本地识别引擎，以及在 macOS 上通过 `cargo ... --features tesseract-ocr` 显式开启的可选开发构建。
+
+本文档介绍在需要启用 Tesseract OCR 时的安装与排障方法。
 
 ## macOS 安装
 
@@ -161,9 +163,11 @@ export PATH="/opt/homebrew/bin:$PATH"
 
 ## 备选方案
 
-如果无法安装 Tesseract，SnapLingo 提供远程 OCR 选项：
+如果无法安装 Tesseract，SnapLingo 还内置或支持以下 OCR 选项：
 
-1. **Baidu OCR** - 需要 API Key 和 Secret Key
+1. **System OCR**（macOS Apple Vision / Windows OCR，官方版默认激活，免配置）
+2. **PaddleOCR small**（随包内置，完全离线 CPU 推理）
+3. **Baidu OCR** - 远程 OCR，需要 API Key 和 Secret Key
    - 访问：https://ai.baidu.com/tech/ocr
    - 在 SnapLingo 设置中配置凭证
 

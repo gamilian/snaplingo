@@ -19,15 +19,7 @@ pub struct OpenAILLMClient {
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
-enum OpenAIEndpointKind {
-    ChatCompletions,
-    Responses,
-}
-
-#[derive(Clone, Copy, PartialEq, Eq)]
-#[allow(dead_code)]
 enum OpenAIAPIMode {
-    Auto,
     ChatCompletions,
     Responses,
 }
@@ -58,35 +50,7 @@ pub(crate) fn openai_compatible_models_url(endpoint: &str) -> String {
     )
 }
 
-fn openai_compatible_v1_base_url(endpoint: &str) -> String {
-    complete_standard_endpoint(
-        endpoint,
-        "/v1",
-        &[
-            "/v1/chat/completions",
-            "/v1/chat",
-            "/v1/responses",
-            "/v1/models",
-            "/v1",
-        ],
-    )
-}
-
-fn is_official_openai_endpoint(endpoint: &str) -> bool {
-    openai_compatible_v1_base_url(endpoint.trim_end_matches('/')) == "https://api.openai.com/v1"
-}
-
 impl OpenAILLMClient {
-    #[allow(dead_code)]
-    pub fn new(
-        http_client: Arc<dyn HttpClient>,
-        endpoint: String,
-        model: String,
-        api_key: String,
-    ) -> Self {
-        Self::with_mode(http_client, endpoint, model, api_key, OpenAIAPIMode::Auto)
-    }
-
     pub fn new_chat_completions(
         http_client: Arc<dyn HttpClient>,
         endpoint: String,
@@ -139,33 +103,7 @@ impl OpenAILLMClient {
     }
 
     fn uses_responses_api(&self) -> bool {
-        match self.api_mode {
-            OpenAIAPIMode::ChatCompletions => false,
-            OpenAIAPIMode::Responses => true,
-            OpenAIAPIMode::Auto => match self.explicit_endpoint_kind() {
-                Some(OpenAIEndpointKind::ChatCompletions) => false,
-                Some(OpenAIEndpointKind::Responses) => true,
-                None => {
-                    self.model.starts_with("gpt-5") && is_official_openai_endpoint(&self.endpoint)
-                }
-            },
-        }
-    }
-
-    fn endpoint_base(&self) -> &str {
-        self.endpoint.trim_end_matches('/')
-    }
-
-    fn explicit_endpoint_kind(&self) -> Option<OpenAIEndpointKind> {
-        let endpoint = self.endpoint_base();
-
-        if endpoint.ends_with("/v1/chat/completions") || endpoint.ends_with("/v1/chat") {
-            Some(OpenAIEndpointKind::ChatCompletions)
-        } else if endpoint.ends_with("/v1/responses") {
-            Some(OpenAIEndpointKind::Responses)
-        } else {
-            None
-        }
+        self.api_mode == OpenAIAPIMode::Responses
     }
 
     fn chat_completions_url(&self) -> String {
@@ -498,7 +436,7 @@ mod tests {
             status: 200,
             body: r#"{"data":[{"id":"DeepSeek-V4-Pro"},{"id":"GLM-5.1"}]}"#.to_string(),
         });
-        let client = OpenAILLMClient::new(
+        let client = OpenAILLMClient::new_chat_completions(
             mock,
             "https://api.openai.com".to_string(),
             "unused".to_string(),
@@ -517,7 +455,7 @@ mod tests {
             status: 200,
             body: r#"{"object":"list"}"#.to_string(),
         });
-        let client = OpenAILLMClient::new(
+        let client = OpenAILLMClient::new_chat_completions(
             mock,
             "https://api.openai.com".to_string(),
             "unused".to_string(),
@@ -541,7 +479,7 @@ mod tests {
             },
         });
 
-        let client = OpenAILLMClient::new(
+        let client = OpenAILLMClient::new_chat_completions(
             mock,
             "https://api.openai.com".to_string(),
             "gpt-4".to_string(),
@@ -568,7 +506,7 @@ mod tests {
             },
         });
 
-        let client = OpenAILLMClient::new(
+        let client = OpenAILLMClient::new_chat_completions(
             mock,
             "https://api.openai.com".to_string(),
             "gpt-4".to_string(),
@@ -589,7 +527,7 @@ mod tests {
     async fn test_o1_model_no_temperature() {
         // o1 模型不应该传 temperature
         // 这个测试验证静默忽略行为
-        let client = OpenAILLMClient::new(
+        let client = OpenAILLMClient::new_chat_completions(
             Arc::new(MockHttpClient {
                 response: HttpResponse {
                     status: 200,
@@ -606,7 +544,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn test_gpt5_models_use_responses_api() {
+    async fn test_responses_api_serializes_reasoning_and_output() {
         let posts = Arc::new(std::sync::Mutex::new(Vec::new()));
         let mock = Arc::new(RecordingHttpClient {
             response: HttpResponse {
@@ -617,7 +555,7 @@ mod tests {
             posts: posts.clone(),
         });
 
-        let client = OpenAILLMClient::new(
+        let client = OpenAILLMClient::new_responses(
             mock,
             "https://api.openai.com".to_string(),
             "gpt-5-mini".to_string(),
@@ -661,7 +599,7 @@ mod tests {
             posts: posts.clone(),
         });
 
-        let client = OpenAILLMClient::new(
+        let client = OpenAILLMClient::new_chat_completions(
             mock,
             "https://llm.example.test/v1/chat/completions".to_string(),
             "gpt-5-mini".to_string(),
@@ -697,7 +635,7 @@ mod tests {
             posts: posts.clone(),
         });
 
-        let client = OpenAILLMClient::new(
+        let client = OpenAILLMClient::new_chat_completions(
             mock,
             "https://llm.example.test".to_string(),
             "gpt-5-mini".to_string(),

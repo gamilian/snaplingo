@@ -4,7 +4,7 @@ import {
   type LLMProtocol,
 } from './customTranslationProviderFormModel';
 
-export interface CustomProviderIntrospectionClients {
+interface CustomProviderIntrospectionClients {
   listOpenAICompatibleModels(request: {
     endpoint: string;
     api_key: string;

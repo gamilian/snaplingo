@@ -1,3 +1,4 @@
+import { ForwardIcon } from '../../../components/common/InterfaceIcons';
 import { useEffect, useMemo, useState } from 'react';
 import { ocrFavoriteKey, translationFavoriteKey } from '../../../application/favorites/identity';
 import type {
@@ -243,7 +244,7 @@ function TranslationHistoryDetail({
         <span className="rounded-lg bg-surface px-3 py-2 shadow-sm">
           {entry.sourceLang}
         </span>
-        <span>→</span>
+        <ForwardIcon className="h-3.5 w-3.5" />
         <span className="rounded-lg bg-surface px-3 py-2 shadow-sm">
           {entry.targetLang}
         </span>

@@ -10,9 +10,9 @@ import type {
   Point,
 } from '../../domain/capture';
 
-export type CaptureWorkspaceUnsubscribe = () => void;
+type CaptureWorkspaceUnsubscribe = () => void;
 
-export interface CaptureWorkspacePrintPort {
+interface CaptureWorkspacePrintPort {
   printImage(imageBase64: string): void | Promise<void>;
 }
 
@@ -24,7 +24,7 @@ export interface CaptureWorkspacePorts {
   print: CaptureWorkspacePrintPort;
 }
 
-export type CaptureHotkeyHandler = (
+type CaptureHotkeyHandler = (
   launch: CaptureLaunch,
 ) => void | Promise<void>;
 
@@ -123,6 +123,6 @@ export interface CaptureSavePathOptions {
   customFileName?: string;
 }
 
-export interface CaptureWorkspaceClipboardPort {
+interface CaptureWorkspaceClipboardPort {
   writeText(text: string): Promise<void>;
 }

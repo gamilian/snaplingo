@@ -46,7 +46,7 @@ interface BackendScreenshotSettings {
   default_font_size: number;
   remember_last_tool: boolean;
   show_selection_size: boolean;
-  show_magnifier: boolean;
+  show_magnifier?: boolean;
   magnifier_zoom?: number;
   pin_opacity: number;
   pin_shadow: boolean;
@@ -235,14 +235,14 @@ function normalizeSnapshot(snapshot: BackendSettingsSnapshot) {
       defaultFontSize: snapshot.screenshot.default_font_size,
       rememberLastTool: snapshot.screenshot.remember_last_tool,
       showSelectionSize: snapshot.screenshot.show_selection_size,
-      showMagnifier: snapshot.screenshot.show_magnifier,
+      showMagnifier: snapshot.screenshot.show_magnifier ?? true,
       magnifierZoom: snapshot.screenshot.magnifier_zoom ?? 12,
       pinOpacity: snapshot.screenshot.pin_opacity,
       pinShadow: snapshot.screenshot.pin_shadow,
       pinBorder: snapshot.screenshot.pin_border ?? false,
       pinPosition: snapshot.screenshot.pin_position ?? 'original',
       pinBorderShortcut: snapshot.screenshot.pin_border_shortcut ?? 'b',
-      longshotMaxHeight: snapshot.screenshot.longshot_max_height ?? 30_000,
+      longshotMaxHeight: snapshot.screenshot.longshot_max_height ?? 50_000,
       captureUiScale: snapshot.screenshot.capture_ui_scale ?? 'auto',
       annotationToolShortcuts: snapshot.screenshot.annotation_tool_shortcuts ?? {},
       annotationColors: snapshot.screenshot.annotation_colors,
@@ -261,7 +261,7 @@ function normalizeSnapshot(snapshot: BackendSettingsSnapshot) {
       windowAlwaysOnTop: snapshot.translation.window_always_on_top,
       hideOnBlur: snapshot.translation.hide_on_blur,
       selectionWindowPosition:
-        snapshot.translation.selection_window_position ?? 'below-cursor',
+        snapshot.translation.selection_window_position ?? 'cursor',
       inputWindowPosition: snapshot.translation.input_window_position ?? 'center',
       selectionInputState: snapshot.translation.selection_input_state ?? 'last',
       screenshotInputState: snapshot.translation.screenshot_input_state ?? 'last',
@@ -270,7 +270,7 @@ function normalizeSnapshot(snapshot: BackendSettingsSnapshot) {
       selectionTextMode: snapshot.translation.selection_text_mode ?? 'smart',
     },
     ocr: {
-      gpuAcceleration: snapshot.ocr.gpu_acceleration ?? true,
+      gpuAcceleration: snapshot.ocr.gpu_acceleration ?? false,
       recognitionLanguage: snapshot.ocr.recognition_language,
       preserveFormatting: snapshot.ocr.preserve_formatting,
       removeChineseSpaces: snapshot.ocr.remove_chinese_spaces,

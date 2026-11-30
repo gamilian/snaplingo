@@ -2,22 +2,23 @@
 
 ## Project Name
 
-**SnapLingo** is a cross-platform screenshot, OCR, and translation desktop application.
+**SnapLingo** is a cross-platform desktop application for screenshot capture & annotation, scrolling capture, OCR, multi-provider translation, pinned images, and a unified library.
 
 ## Core Concepts
 
+### App Shell
+
+SnapLingo uses a menu-bar / tray resident app shell. Startup initializes the application runtime, global shortcuts, and tray status menu without automatically opening the Settings Window. Settings opens only through explicit entrypoints (`Settings`, `History`, `About`, or single-instance activation).
+
 ### Provider
 
-A pluggable implementation of translation or OCR. A Provider owns its provider-specific request, authentication, response parsing, and credential validation rules. The current built-in implementations include Google Translate, DeepL, Baidu Translation, Tesseract, macOS and Windows System OCR, and Baidu OCR.
+A pluggable implementation of translation or OCR. A Provider owns its provider-specific request, authentication, response parsing, and credential validation rules. Built-in implementations include Google Translate, DeepL / DeepLX, Baidu Translation, System OCR (macOS Apple Vision and Windows OCR), local PaddleOCR (`PP-OCRv6 small` via MNN CPU), Tesseract (Linux default; opt-in `--features tesseract-ocr` on macOS), and Baidu OCR, alongside user-configured custom LLM translation providers (OpenAI, Anthropic, and Gemini API formats).
 
 ### Coordinator
 
-The Application module that owns Provider registration, active-provider state, persistence through its narrow store port, and request coordination.
+The Application module that owns Provider registration, active-provider state, persistence through its narrow store port, and request coordination (`TranslationCoordinator` supports multiple active Providers concurrently; `OcrCoordinator` supports one active Provider).
 
-- `TranslationCoordinator` supports multiple active Providers and runs them concurrently.
-- `OcrCoordinator` supports one active Provider.
-
-Execution Commands may call a Coordinator. Provider administration Commands call `ProviderAdministration`; Commands do not read Coordinator state, select an implementation, or persist Provider state themselves.
+Execution Commands call a Coordinator. Provider administration Commands call `ProviderAdministration`; Commands do not read Coordinator state, select an implementation, or persist Provider state themselves.
 
 ### Workflow Application
 
@@ -60,11 +61,9 @@ On macOS, the session pins the selection window and frontend monitor view to the
 
 The workflow that reads one image file, uses those same bytes for both OCR input and its preview, and returns recognition metadata. File access is supplied by an adapter; Provider selection and execution remain with the OCR Coordinator.
 
-The local PaddleOCR provider uses the same small MNN CPU models and dictionary on
-macOS, Windows and Linux, in a worker that exits after each request. It starts
-before Tauri initialization, returns through temporary files, and retains no model
-session in the desktop process. Requests are serialized; no model warmup or idle
-inference is performed. OCR GPU selection and ORT/DirectML loading are removed.
+### Local PaddleOCR
+
+The built-in offline `paddle-ocr` Provider shared by screenshot OCR and file OCR. It bundles the same `PP-OCRv6 small` MNN CPU models and dictionary on macOS, Windows, and Linux, executing in a short-lived worker subprocess launched from the application executable before Tauri initialization. The worker returns results through temporary files and exits after each request so no model session remains resident in the desktop process. Requests are serialized (at most one running request and one waiter) without prewarming or idle inference.
 
 ### Selection Translation
 
@@ -72,7 +71,7 @@ The workflow that reads the current selection-text mode, acquires selected text,
 
 ### Capture OCR Delivery
 
-The handoff of a Capture Session OCR result to the OCR window, translation window, or clipboard. After releasing the capture overlay, window handoffs open a recognizing state before Provider initialization or inference. Loading, completion, failure and cancellation share a Result Window request identity; completion updates the existing window without showing or focusing it again. A newer request supersedes older results and errors, and closing or editing the result dismisses late updates from that request. Clipboard delivery does not open a result window or replace a pending Result Window request.
+The handoff of a Capture Session OCR result to the OCR window, translation window, or clipboard. After releasing the capture overlay, window handoffs prepare a hidden Result Window. The frontend applies the current payload, sizes and positions the rendered content, then requests native presentation with the current request identity; stale or repeated presentation acknowledgements do not show the window. Loading, completion, failure and cancellation share a Result Window request identity; completion updates the existing window without showing or focusing it again. A newer request supersedes older results and errors, and closing or editing the result dismisses late updates from that request. Clipboard delivery does not open a result window or replace a pending Result Window request.
 
 ### Capture Editing
 
@@ -82,7 +81,7 @@ Each new capture starts editing with the rectangle tool. Tool changes persist wi
 
 ### Scrolling Capture
 
-A sequence of images from one selected viewport while the user scrolls its content. Matching overlapping content produces one long image spanning the initial viewport and the current viewport, retaining fixed headers and footers once. Scrolling back retracts the excess rows; crossing the initial position starts extending in the other direction. The latest retained appended segment can be undone without discarding earlier content. A Scrolling Capture is distinct from the frozen desktop image of an ordinary Capture Session. Complete copies and saves a PNG; reaching its configured height limit invokes the same output. A separate transparent Preview observes the task and passes mouse input through. A transparent viewport outline indicates the original capture region and also passes mouse input through.
+A sequence of images from one selected viewport while the user scrolls its content. Matching overlapping content produces one long image spanning the initial viewport and the current viewport, retaining fixed headers and footers once. Scrolling back retracts the excess rows; crossing the initial position starts extending in the other direction. The latest retained appended segment can be undone without discarding earlier content. A Scrolling Capture is distinct from the frozen desktop image of an ordinary Capture Session. Complete copies and saves a PNG; reaching its configured height limit (default 50,000 px) invokes the same output. A separate transparent Preview observes the task and passes mouse input through. A transparent viewport outline indicates the original capture region and also passes mouse input through.
 
 ### Result Window and Pinned Image
 
@@ -94,7 +93,7 @@ Application runtimes that own their workflows and request runtime-host effects. 
 
 ### Settings
 
-`application/settings` owns durable setting defaults, normalization, and section updates. Its frontend Settings Configuration module owns hydration, mutation serialization, Provider reload policy, Hotkey snapshots, and cross-window invalidation through narrow ports. Frontend stores only project Application state for Views. UI navigation state is view-local and not durable settings.
+`application/settings` owns durable setting defaults, normalization, and section updates. Its frontend Settings Configuration module owns hydration, mutation serialization, Provider reload policy, Hotkey snapshots, and cross-window invalidation through narrow ports. Settings uses a single-level sidebar navigation and single-scroll section pages; UI navigation state is view-local and not durable settings.
 
 ### System Speech
 
@@ -118,13 +117,13 @@ Favorite Capacity is the backend Application module that owns the global maximum
 
 ### Release Verification
 
-`script/release-verification.mjs` is the shared release module used by local npm commands and native CI. It requires the package, Cargo, and Tauri versions to match, discovers the Cargo target directory through metadata, invokes the Tauri bundle build, and verifies the expected macOS, Linux, or Windows artifacts. macOS verification also mounts the final DMG and checks signing identity, bundled dependencies, architecture, and deployment targets. Official macOS builds use system OCR; Tesseract is opt-in via `tesseract-ocr`. Windows installation smoke tests run on GitHub Actions. `.github/workflows/release.yml` imports a persistent self-signed macOS identity from GitHub Secrets, pins its certificate fingerprint, builds macOS and unsigned Windows installers, and creates draft releases for version tags. The importer uses a temporary keychain without changing system trust; ordinary CI stays ad-hoc and never imports release keys. See `docs/RELEASING.md` for setup and manual acceptance.
+`script/release-verification.mjs` is the shared release module used by local npm commands and native CI. It requires the package, Cargo, and Tauri versions to match, discovers the Cargo target directory through metadata, invokes the Tauri bundle build, and verifies the expected macOS, Linux, or Windows artifacts. macOS verification also mounts the final DMG and checks signing identity, bundled dependencies, architecture, and deployment targets. Official macOS builds use system OCR and bundled offline PaddleOCR small; Tesseract is opt-in via `tesseract-ocr`. Windows installation smoke tests run on GitHub Actions. `.github/workflows/release.yml` imports a persistent self-signed macOS identity from GitHub Secrets, pins its certificate fingerprint, builds macOS and unsigned Windows installers, and creates draft releases for version tags. The importer uses a temporary keychain without changing system trust; ordinary CI stays ad-hoc and never imports release keys. See `docs/RELEASING.md` for setup and manual acceptance.
 
 ### Permissions and Software Updates
 
 `application/required_permissions` reads current OS grants and targets explicit requests/repairs to one permission. The system adapter detects temporary macOS installs, scopes TCC resets to this app and one service, and handles user-requested restarts. The first-use guide is confined to the Settings Window; the persistent General permissions section shares its frontend runtime.
 
-`application/updates` selects newer stable GitHub releases and verified installers for the running platform/architecture. Its system adapter downloads to a private temporary directory, checks size and SHA-256, marks the internet origin, and opens the system installer. The frontend runtime checks once per settings session and serializes explicit checks/downloads. This uses the existing free release packages and requires no Apple Developer ID; it does not silently replace the app. Stable self-signed releases keep the same code identity; migrating from historical ad-hoc builds may require granting permissions again, and macOS controls permission retention.
+`application/updates` selects newer stable GitHub releases and verified installers for the running platform/architecture. Its system adapter downloads to a private temporary directory, checks size and SHA-256, marks the internet origin, and opens the system installer. The frontend runtime checks once per settings session and serializes explicit checks/downloads. This uses the standard GitHub release packages and requires no Apple Developer ID; it does not silently replace the app. Stable self-signed releases keep the same code identity across upgrades, while macOS retains control over TCC permission retention.
 
 ## Dependency Direction
 
@@ -141,5 +140,5 @@ Backend:  Commands -> Application <- Infrastructure
 
 - Frontend production views and Application modules do not import Platform modules or Tauri packages.
 - Backend Application production modules do not import `crate::infrastructure` or crate-root startup adapters.
-- Architecture tests enforce these rules; no migration allowlist is retained.
+- Architecture tests enforce these rules strictly across all production modules.
 - Native CI runs the frontend test/build and backend format/test/check commands on macOS, Ubuntu, and Windows. It is native verification, not a cross-compilation claim.

@@ -2,6 +2,21 @@ import { annotationColorToCss } from '../../components/common/annotationColorPre
 import { useRef, useState, type MouseEvent, type ReactNode, type RefObject } from "react";
 import IconActionButton from "../../components/common/IconActionButton";
 import {
+  RectangleIcon as RectangleGlyph,
+  EllipseIcon as EllipseGlyph,
+  PenIcon as PenGlyph,
+  TextIcon as TextGlyph,
+  MosaicIcon as MosaicGlyph,
+  EraserIcon as EraserGlyph,
+  SaveIcon as SaveGlyph,
+  CopyIcon as CopyGlyph,
+  UndoIcon as UndoGlyph,
+  RedoIcon as RedoGlyph,
+  PinIcon as PinGlyph,
+  FavoriteIcon as FavoriteGlyph,
+  ChevronDownIcon, HighlightIcon, BlurIcon, MoreIcon, BoldIcon, PlusIcon, MinusIcon, CloseIcon,
+} from "../../components/common/InterfaceIcons";
+import {
   MAX_ANNOTATION_STROKE_WIDTH,
   MAX_TEXT_FONT_SIZE,
   MIN_ANNOTATION_STROKE_WIDTH,
@@ -202,6 +217,11 @@ export function CaptureEditorToolbar({
   const hasBlurControl = activeAnnotationTool === 'blur' || selectedAnnotationType === 'blur';
   const sizeValue = isTextSizingActive ? textFontSize : annotationStyle.strokeWidth;
   const sizeLabel = isTextSizingActive ? 'Text font size' : 'Annotation stroke width';
+  const [red, green, blue] = annotationStyle.color.slice(0, 3).map((channel) => {
+    const value = channel / 255;
+    return value <= 0.04045 ? value / 12.92 : ((value + 0.055) / 1.055) ** 2.4;
+  });
+  const filledLabelColor = red * 0.2126 + green * 0.7152 + blue * 0.0722 > 0.179 ? '#000' : '#fff';
 
   const handleSaveClick = (event: MouseEvent<HTMLButtonElement>) => {
     const action = getSaveCapturePointerAction(event);
@@ -314,6 +334,9 @@ export function CaptureEditorToolbar({
     void persistColorPresets(nextColors, null);
   };
 
+  const quickPropertiesAbove = position.y + 92 * uiScale > window.innerHeight;
+  const toolLabel = activeAnnotationTool ? ({ rectangle: '矩形', ellipse: '椭圆', arrow: '箭头', line: '直线', pen: '画笔', highlight: '荧光笔', 'region-highlight': '区域高亮', blur: '模糊', spotlight: '聚光灯', mosaic: '马赛克', text: '文字', eraser: '橡皮擦' })[activeAnnotationTool] : '标注';
+
   return (
     <div
       ref={toolbarRef}
@@ -421,110 +444,6 @@ export function CaptureEditorToolbar({
         <RedoIcon />
       </IconActionButton>
       <div className={getCaptureEditorDividerClassName()} />
-      <div className="relative flex h-7 shrink-0">
-        <IconActionButton
-          className="h-7 w-7 shrink-0 rounded-sm shadow-[inset_0_0_0_1px_rgba(0,0,0,0.18)] disabled:cursor-not-allowed disabled:opacity-40"
-          style={{
-            backgroundColor: annotationColorToCss(annotationStyle.color),
-          }}
-          disabled={isRenderingOutput}
-          title="Annotation color"
-          tooltipPlacement="bottom"
-          aria-label="Annotation color"
-          aria-haspopup="dialog"
-          aria-expanded={openPicker === "color"}
-          onClick={openColorPicker}
-        >
-          <span className="sr-only">Annotation color</span>
-        </IconActionButton>
-        {openPicker === "color" && (
-          <ColorPickerPopover
-            colors={visibleColorPresets}
-            draftColor={colorDraft}
-            selectedIndex={selectedColorPresetIndex}
-            error={colorPresetError}
-            opensUpward={position.y + 292 > window.innerHeight}
-            onClose={() => setOpenPicker(null)}
-            onSelect={(color, index) => {
-              setSelectedColorPresetIndex(index);
-              applyColor(color);
-            }}
-            onDraftChange={updateColorDraft}
-            onAdd={addColorPreset}
-            onReplace={replaceColorPreset}
-            onDelete={deleteColorPreset}
-          />
-        )}
-      </div>
-      <div className="flex shrink-0 items-center gap-1.5 pl-1 pr-0.5">
-        <input
-          className="h-7 w-[86px] accent-accent disabled:opacity-40"
-          type="range"
-          min={
-            isTextSizingActive ? Math.min(MIN_TEXT_FONT_SIZE, textFontSize) : MIN_ANNOTATION_STROKE_WIDTH
-          }
-          max={
-            isTextSizingActive ? Math.max(MAX_TEXT_FONT_SIZE, textFontSize) : MAX_ANNOTATION_STROKE_WIDTH
-          }
-          step={1}
-          value={sizeValue}
-          disabled={isRenderingOutput}
-          title={
-            sizeLabel
-          }
-          aria-label={
-            sizeLabel
-          }
-          onInput={(event) => {
-            const value = Number(event.currentTarget.value);
-            pendingSizeDefaultRef.current = {
-              kind: isTextSizingActive ? "font" : "stroke",
-              value,
-            };
-            if (textDraftActive) {
-              onTextDraftFontSizeChange(value);
-              return;
-            }
-
-            if (isTextSizingActive) {
-              onApplyAnnotationStyle(annotationStyle, value);
-              return;
-            }
-
-            onApplyAnnotationStyle(
-              {
-                ...annotationStyle,
-                strokeWidth: value,
-              },
-              textFontSize,
-            );
-          }}
-          onPointerUp={commitSizeDefault}
-          onKeyUp={commitSizeDefault}
-          onBlur={commitSizeDefault}
-        />
-        <span className="w-7 text-right font-mono text-hint tabular-nums text-muted" title={sizeLabel}>
-          {sizeValue}
-        </span>
-      </div>
-      <input
-        className="h-4 w-4 accent-accent disabled:opacity-40"
-        type="checkbox"
-        checked={annotationStyle.filled}
-        disabled={isRenderingOutput || !isFillModeActive}
-        title="Fill shape"
-        aria-label="Fill shape"
-        onChange={(event) => {
-          onApplyAnnotationStyle(
-            {
-              ...annotationStyle,
-              filled: event.currentTarget.checked,
-            },
-            textFontSize,
-          );
-        }}
-      />
-      <div className={getCaptureEditorDividerClassName()} />
       <button
         type="button"
         className={getCaptureEditorCommandButtonClassName()}
@@ -546,13 +465,13 @@ export function CaptureEditorToolbar({
           aria-expanded={openPicker === "properties"}
           onClick={() => togglePicker("properties")}
         >
-          ···
+          <MoreIcon className="h-[17px] w-[17px]" />
         </IconActionButton>
       )}
       {openPicker === "properties" && (isTextSizingActive || hasCornerControl || hasBlurControl) && (
         <div
           className="absolute left-0 flex w-full flex-wrap items-center gap-2 rounded-md border border-line bg-surface px-3 py-2 text-xs text-ink shadow-lg"
-          style={position.y + 120 * uiScale > window.innerHeight ? { bottom: 'calc(100% + 8px)' } : { top: 'calc(100% + 8px)' }}
+          style={quickPropertiesAbove ? { bottom: 'calc(100% + 56px)' } : { top: 'calc(100% + 56px)' }}
           role="group"
           aria-label="Annotation properties"
         >
@@ -566,12 +485,12 @@ export function CaptureEditorToolbar({
               <option value="">默认字体</option>
               {fontFamilies.map((family) => <option key={family} value={family}>{family}</option>)}
             </select>
-            <button type="button" className={`h-7 w-7 rounded border border-line font-bold hover:bg-raised ${annotationStyle.bold ? 'bg-accent-soft text-accent-text' : ''}`} aria-label="Bold annotation text" aria-pressed={annotationStyle.bold ?? false} onClick={() => onApplyAnnotationStyle({ ...annotationStyle, bold: !annotationStyle.bold }, textFontSize)}>B</button>
+            <button type="button" className={`h-7 w-7 rounded border border-line font-bold hover:bg-raised ${annotationStyle.bold ? 'bg-accent-soft text-accent-text' : ''}`} aria-label="Bold annotation text" aria-pressed={annotationStyle.bold ?? false} onClick={() => onApplyAnnotationStyle({ ...annotationStyle, bold: !annotationStyle.bold }, textFontSize)}><BoldIcon className="mx-auto h-4 w-4" /></button>
             <button type="button" className={`h-7 w-7 rounded border border-line italic hover:bg-raised ${annotationStyle.italic ? 'bg-accent-soft text-accent-text' : ''}`} aria-label="Italic annotation text" aria-pressed={annotationStyle.italic ?? false} onClick={() => onApplyAnnotationStyle({ ...annotationStyle, italic: !annotationStyle.italic }, textFontSize)}>I</button>
             <div className="flex items-center gap-1">
-              <button type="button" className="h-7 w-7 rounded border border-line hover:bg-raised" aria-label="Decrease text font size" onClick={() => { const size = nextTextFontSize(textFontSize, 'decrease', 2); onApplyAnnotationStyle(annotationStyle, size); if (textDraftActive) onTextDraftFontSizeChange(size); }}>−</button>
+              <button type="button" className="h-7 w-7 rounded border border-line hover:bg-raised" aria-label="Decrease text font size" onClick={() => { const size = nextTextFontSize(textFontSize, 'decrease', 2); onApplyAnnotationStyle(annotationStyle, size); if (textDraftActive) onTextDraftFontSizeChange(size); }}><MinusIcon className="mx-auto h-4 w-4" /></button>
               <span className="min-w-7 text-center tabular-nums">{textFontSize}</span>
-              <button type="button" className="h-7 w-7 rounded border border-line hover:bg-raised" aria-label="Increase text font size" onClick={() => { const size = nextTextFontSize(textFontSize, 'increase', 2); onApplyAnnotationStyle(annotationStyle, size); if (textDraftActive) onTextDraftFontSizeChange(size); }}>+</button>
+              <button type="button" className="h-7 w-7 rounded border border-line hover:bg-raised" aria-label="Increase text font size" onClick={() => { const size = nextTextFontSize(textFontSize, 'increase', 2); onApplyAnnotationStyle(annotationStyle, size); if (textDraftActive) onTextDraftFontSizeChange(size); }}><PlusIcon className="mx-auto h-4 w-4" /></button>
             </div>
           </>}
           {hasBlurControl && <label className="flex items-center gap-2">模糊强度
@@ -640,6 +559,113 @@ export function CaptureEditorToolbar({
       >
         <CopyIcon />
       </button>
+      <div className="capture-quick-properties" role="group" aria-label="标注快捷属性" style={quickPropertiesAbove ? { bottom: 'calc(100% + 8px)' } : { top: 'calc(100% + 8px)' }}>
+        <span className="font-semibold text-accent">{toolLabel}</span>
+        <div className="capture-quick-colors">
+          {visibleColorPresets.slice(0, 5).map((color, index) => <button key={index} type="button" className="capture-quick-color" style={{ backgroundColor: annotationColorToCss(color) }} aria-label={`选择颜色 ${annotationColorToHex(color)}`} aria-pressed={annotationColorsEqual(color, annotationStyle.color)} disabled={isRenderingOutput} onClick={() => applyColor(color)} />)}
+        </div>
+      <div className="relative flex h-7 shrink-0">
+        <IconActionButton
+          className="h-7 shrink-0 rounded-md disabled:cursor-not-allowed disabled:opacity-40"
+          disabled={isRenderingOutput}
+          title="Annotation color"
+          tooltipPlacement="bottom"
+          aria-label="Annotation color"
+          aria-haspopup="dialog"
+          aria-expanded={openPicker === "color"}
+          onClick={openColorPicker}
+        >
+          <span className="capture-quick-palette"><span />调色板</span>
+        </IconActionButton>
+        {openPicker === "color" && (
+          <ColorPickerPopover
+            colors={visibleColorPresets}
+            draftColor={colorDraft}
+            selectedIndex={selectedColorPresetIndex}
+            error={colorPresetError}
+            opensUpward={quickPropertiesAbove || position.y + 380 * uiScale > window.innerHeight}
+            onClose={() => setOpenPicker(null)}
+            onSelect={(color, index) => {
+              setSelectedColorPresetIndex(index);
+              applyColor(color);
+            }}
+            onDraftChange={updateColorDraft}
+            onAdd={addColorPreset}
+            onReplace={replaceColorPreset}
+            onDelete={deleteColorPreset}
+          />
+        )}
+      </div>
+      <div className="flex shrink-0 items-center gap-1.5 pl-1 pr-0.5">
+        <span>{isTextSizingActive ? '字号' : '粗细'}</span>
+        <input
+          className="h-7 w-[86px] accent-accent disabled:opacity-40"
+          type="range"
+          min={
+            isTextSizingActive ? Math.min(MIN_TEXT_FONT_SIZE, textFontSize) : MIN_ANNOTATION_STROKE_WIDTH
+          }
+          max={
+            isTextSizingActive ? Math.max(MAX_TEXT_FONT_SIZE, textFontSize) : MAX_ANNOTATION_STROKE_WIDTH
+          }
+          step={1}
+          value={sizeValue}
+          disabled={isRenderingOutput}
+          title={
+            sizeLabel
+          }
+          aria-label={
+            sizeLabel
+          }
+          onInput={(event) => {
+            const value = Number(event.currentTarget.value);
+            pendingSizeDefaultRef.current = {
+              kind: isTextSizingActive ? "font" : "stroke",
+              value,
+            };
+            if (textDraftActive) {
+              onTextDraftFontSizeChange(value);
+              return;
+            }
+
+            if (isTextSizingActive) {
+              onApplyAnnotationStyle(annotationStyle, value);
+              return;
+            }
+
+            onApplyAnnotationStyle(
+              {
+                ...annotationStyle,
+                strokeWidth: value,
+              },
+              textFontSize,
+            );
+          }}
+          onPointerUp={commitSizeDefault}
+          onKeyUp={commitSizeDefault}
+          onBlur={commitSizeDefault}
+        />
+        <span className="w-7 text-right font-mono text-hint tabular-nums text-muted" title={sizeLabel}>
+          {sizeValue}{isTextSizingActive ? '' : 'px'}
+        </span>
+      </div>
+      <button
+        type="button"
+        className="settings-action"
+        style={{
+          borderColor: annotationColorToCss(annotationStyle.color),
+          backgroundColor: annotationStyle.filled ? annotationColorToCss(annotationStyle.color) : 'rgb(var(--surface))',
+          color: annotationStyle.filled ? filledLabelColor : 'rgb(var(--ink))',
+        }}
+        disabled={isRenderingOutput || !isFillModeActive}
+        title="Fill shape"
+        aria-label="Fill shape"
+        aria-pressed={annotationStyle.filled}
+        onClick={() => onApplyAnnotationStyle({ ...annotationStyle, filled: !annotationStyle.filled }, textFontSize)}
+      >
+        {annotationStyle.filled ? '填充模式' : '边框模式'}
+      </button>
+
+      </div>
     </div>
   );
 }
@@ -702,7 +728,7 @@ function ColorPickerPopover({
           aria-label="Close color palette"
           onClick={onClose}
         >
-          ×
+          <CloseIcon className="mx-auto h-4 w-4" />
         </button>
       </div>
 
@@ -844,51 +870,15 @@ function ShapeGroupIcon() {
 }
 
 function RectangleIcon() {
-  return (
-    <svg viewBox="0 0 24 24" className="h-[17px] w-[17px]" aria-hidden="true">
-      <rect
-        x="4.5"
-        y="6"
-        width="15"
-        height="12"
-        rx="2"
-        fill="none"
-        stroke="currentColor"
-        strokeWidth="1.65"
-      />
-    </svg>
-  );
+  return <RectangleGlyph className="h-[17px] w-[17px]" />;
 }
 
 function ChevronIcon() {
-  return (
-    <svg viewBox="0 0 24 24" className="ml-[-2px] h-2 w-2" aria-hidden="true">
-      <path
-        d="m7.5 9.5 4.5 4.5 4.5-4.5"
-        fill="none"
-        stroke="currentColor"
-        strokeLinecap="round"
-        strokeLinejoin="round"
-        strokeWidth="1.65"
-      />
-    </svg>
-  );
+  return <ChevronDownIcon className="ml-[-2px] h-2 w-2" />;
 }
 
 function EllipseIcon() {
-  return (
-    <svg viewBox="0 0 24 24" className="h-[17px] w-[17px]" aria-hidden="true">
-      <ellipse
-        cx="12"
-        cy="12"
-        rx="7.8"
-        ry="5.8"
-        fill="none"
-        stroke="currentColor"
-        strokeWidth="1.65"
-      />
-    </svg>
-  );
+  return <EllipseGlyph className="h-[17px] w-[17px]" />;
 }
 
 function ArrowIcon() {
@@ -921,194 +911,43 @@ function LineIcon() {
 }
 
 function PenIcon() {
-  return (
-    <svg viewBox="0 0 24 24" className="h-[17px] w-[17px]" aria-hidden="true">
-      <path
-        d="m5 19 1.15-4.45 9.15-9.15 3.3 3.3-9.15 9.15L5 19Z"
-        fill="none"
-        stroke="currentColor"
-        strokeLinejoin="round"
-        strokeWidth="1.65"
-      />
-      <path
-        d="m13.9 6.8 3.3 3.3"
-        fill="none"
-        stroke="currentColor"
-        strokeLinecap="round"
-        strokeWidth="1.65"
-      />
-      <path
-        d="m5 19 4.45-1.15-3.3-3.3L5 19Z"
-        fill="none"
-        stroke="currentColor"
-        strokeLinejoin="round"
-        strokeWidth="1.65"
-      />
-    </svg>
-  );
+  return <PenGlyph className="h-[17px] w-[17px]" />;
 }
 
 function TextIcon() {
-  return (
-    <svg viewBox="0 0 24 24" className="h-[17px] w-[17px]" aria-hidden="true">
-      <path
-        d="M6.5 5.5h11M12 5.5v13M8.8 18.5h6.4"
-        fill="none"
-        stroke="currentColor"
-        strokeLinecap="round"
-        strokeWidth="1.65"
-      />
-    </svg>
-  );
+  return <TextGlyph className="h-[17px] w-[17px]" />;
 }
 
 function MosaicIcon() {
-  return (
-    <svg viewBox="0 0 24 24" className="h-[17px] w-[17px]" aria-hidden="true">
-      <rect
-        x="4.5"
-        y="4.5"
-        width="15"
-        height="15"
-        rx="1.3"
-        fill="none"
-        stroke="currentColor"
-        strokeWidth="1.65"
-      />
-      <path
-        d="M9.5 4.5v15M14.5 4.5v15M4.5 9.5h15M4.5 14.5h15"
-        fill="none"
-        stroke="currentColor"
-        strokeWidth="1.65"
-        opacity="0.55"
-      />
-      <path
-        d="M4.5 4.5h5v5h-5zM14.5 4.5h5v5h-5zM9.5 9.5h5v5h-5zM4.5 14.5h5v5h-5zM14.5 14.5h5v5h-5z"
-        fill="currentColor"
-      />
-    </svg>
-  );
+  return <MosaicGlyph className="h-[17px] w-[17px]" />;
 }
 
 function EraserIcon() {
-  return (
-    <svg viewBox="0 0 24 24" className="h-[17px] w-[17px]" aria-hidden="true">
-      <path
-        d="m5 15.2 8.7-8.7 4.8 4.8-7.2 7.2H8.2L5 15.2Z"
-        fill="none"
-        stroke="currentColor"
-        strokeLinejoin="round"
-        strokeWidth="1.65"
-      />
-      <path
-        d="m10.1 10.1 4.8 4.8M11.3 18.5h7.2"
-        fill="none"
-        stroke="currentColor"
-        strokeLinecap="round"
-        strokeWidth="1.65"
-      />
-    </svg>
-  );
+  return <EraserGlyph className="h-[17px] w-[17px]" />;
 }
 
 function SaveIcon() {
-  return (
-    <svg viewBox="0 0 24 24" className="h-[17px] w-[17px]" aria-hidden="true">
-      <path
-        d="M12 4.5v10M8.5 11l3.5 3.5 3.5-3.5M5 19h14"
-        fill="none"
-        stroke="currentColor"
-        strokeLinecap="round"
-        strokeLinejoin="round"
-        strokeWidth="1.65"
-      />
-    </svg>
-  );
+  return <SaveGlyph className="h-[17px] w-[17px]" />;
 }
 
 function CopyIcon() {
-  return (
-    <svg viewBox="0 0 24 24" className="h-[17px] w-[17px]" aria-hidden="true">
-      <rect
-        x="8"
-        y="7.5"
-        width="11.5"
-        height="12"
-        rx="2"
-        fill="none"
-        stroke="currentColor"
-        strokeLinejoin="round"
-        strokeWidth="1.65"
-      />
-      <path
-        d="M15.5 7.5V6A1.8 1.8 0 0 0 13.7 4.2H6A1.8 1.8 0 0 0 4.2 6v8A1.8 1.8 0 0 0 6 15.8h2"
-        fill="none"
-        stroke="currentColor"
-        strokeLinecap="round"
-        strokeLinejoin="round"
-        strokeWidth="1.65"
-      />
-    </svg>
-  );
+  return <CopyGlyph className="h-[17px] w-[17px]" />;
 }
 
 function UndoIcon() {
-  return (
-    <svg viewBox="0 0 24 24" className="h-[17px] w-[17px]" aria-hidden="true">
-      <path
-        d="M8.5 7.5H5V4M5.4 7.2a7.5 7.5 0 1 1-.1 9.8"
-        fill="none"
-        stroke="currentColor"
-        strokeLinecap="round"
-        strokeLinejoin="round"
-        strokeWidth="1.65"
-      />
-    </svg>
-  );
+  return <UndoGlyph className="h-[17px] w-[17px]" />;
 }
 
 function RedoIcon() {
-  return (
-    <svg viewBox="0 0 24 24" className="h-[17px] w-[17px]" aria-hidden="true">
-      <path
-        d="M15.5 7.5H19V4M18.6 7.2a7.5 7.5 0 1 0 .1 9.8"
-        fill="none"
-        stroke="currentColor"
-        strokeLinecap="round"
-        strokeLinejoin="round"
-        strokeWidth="1.65"
-      />
-    </svg>
-  );
+  return <RedoGlyph className="h-[17px] w-[17px]" />;
 }
 
 function PinIcon() {
-  return (
-    <svg viewBox="0 0 24 24" className="h-[17px] w-[17px]" aria-hidden="true">
-      <path
-        d="m14.3 3.4 6.3 6.3-2 2-1.6-1.6-3.2 3.2.7 2.7-1.4 1.4-3.6-3.6-5.2 5.2-1-1 5.2-5.2-3.6-3.6 1.4-1.4 2.7.7 3.2-3.2-1.6-1.6 2-2Z"
-        fill="currentColor"
-      />
-    </svg>
-  );
+  return <PinGlyph className="h-[17px] w-[17px]" />;
 }
 
 function FavoriteIcon() {
-  return (
-    <svg viewBox="0 0 24 24" className="h-[17px] w-[17px]" aria-hidden="true">
-      <path
-        d="M6.2 4.5h11.6v15l-5.8-3.4-5.8 3.4v-15Z"
-        fill="none"
-        stroke="currentColor"
-        strokeLinejoin="round"
-        strokeWidth="1.65"
-      />
-      <path
-        d="m12 7.2 1.1 2.2 2.4.3-1.7 1.7.4 2.4-2.2-1.1-2.2 1.1.4-2.4-1.7-1.7 2.4-.3L12 7.2Z"
-        fill="currentColor"
-      />
-    </svg>
-  );
+  return <FavoriteGlyph className="h-[17px] w-[17px]" />;
 }
 
 function ToolGroupButton({
@@ -1199,8 +1038,6 @@ function ToolPicker({
 }
 
 function EffectIcon({ kind }: { kind: 'highlight' | 'blur' }) {
-  return <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" aria-hidden="true">
-    {kind === 'highlight' ? <><path d="m6 14 8-8 4 4-8 8-4-4Z" /><path d="m4 20 3-4 3 3-4 3" /></> : <rect x="4" y="5" width="16" height="14" rx="3" />}
-    {kind === 'blur' && <path d="M7 8h10M7 12h10M7 16h10M9 7v10M15 7v10" opacity="0.5" />}
-  </svg>;
+  const Icon = kind === 'highlight' ? HighlightIcon : BlurIcon;
+  return <Icon width={17} height={17} />;
 }

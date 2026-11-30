@@ -66,6 +66,7 @@ jobs:
           node-version: 22
       - uses: dtolnay/rust-toolchain@stable
       - run: npm ci
+      - run: npm run check
       - run: npm test
       - run: npm run ocr:prepare
       - run: cargo fmt --manifest-path src-tauri/Cargo.toml --check
