@@ -1,100 +1,160 @@
 import { useState } from 'react';
+import type { ProviderTranslationStatus } from '../../stores/appStore';
+import {
+  ChevronDownIcon,
+  ChevronUpIcon,
+  CopyIcon,
+  RetryIcon,
+  VolumeIcon,
+} from './icons';
+import IconActionButton from './IconActionButton';
+import { resultWindowAdaptiveTextStyle } from './presentation';
+import { speakResultWindowText } from './speech';
+import { writeClipboardText } from '../../tauri/clipboard';
 
 interface TranslationCardProps {
   providerId: string;
+  providerName?: string;
+  status: ProviderTranslationStatus;
   text: string;
   detectedLanguage?: string;
+  languageCode?: string;
+  bodyHeightPx?: number;
+  onRetry?: () => void;
 }
 
-// Provider品牌色映射
 const providerColors: Record<string, string> = {
-  'google': '#4285f4',
-  'deepl': '#0f2b46',
-  'baidu': '#2932e1',
-  'openai': '#10a37f',
+  google: '#4285f4',
+  deeplx: '#0f2b46',
+  baidu: '#2932e1',
+  openai: '#10a37f',
 };
 
 export default function TranslationCard({
   providerId,
+  providerName,
+  status,
   text,
-  detectedLanguage,
+  languageCode,
+  bodyHeightPx = 62,
+  onRetry,
 }: TranslationCardProps) {
   const [isExpanded, setIsExpanded] = useState(true);
 
   const providerColor = providerColors[providerId.toLowerCase()] || '#6b7280';
+  const isPending = status === 'pending';
+  const isError = status === 'error';
+  const displayText = text.trim();
 
   return (
-    <div className="border border-gray-200 rounded-lg overflow-hidden transition-all duration-150 hover:shadow-sm">
-      <button
-        onClick={() => setIsExpanded(!isExpanded)}
-        className="w-full px-4 py-3 bg-gray-50 hover:bg-gray-100 flex items-center justify-between text-left transition-colors duration-150"
-      >
-        <div className="flex items-center gap-2">
-          {/* Provider品牌色条 */}
+    <div className="overflow-hidden rounded-[14px] border border-slate-200 bg-white">
+      <div className="flex min-h-9 items-center justify-between gap-3 border-b border-slate-100 bg-slate-50/80 px-3 py-2">
+        <button
+          type="button"
+          onClick={() => setIsExpanded(!isExpanded)}
+          className="flex min-w-0 flex-1 items-center gap-3 text-left"
+        >
           <div
-            className="w-1 h-4 rounded"
+            className="h-5 w-1 shrink-0 rounded-full"
             style={{ background: providerColor }}
           />
-          <span className="font-semibold text-gray-900">{providerId}</span>
-          {detectedLanguage && (
-            <span className="text-xs text-gray-500 bg-gray-200 px-2 py-1 rounded">
-              Detected: {detectedLanguage}
+          <span className="truncate text-[13px] font-semibold text-slate-900">
+            {providerName || providerId}
+          </span>
+          {isPending && (
+            <span className="shrink-0 rounded-[7px] bg-blue-50 px-2 py-0.5 text-[11px] font-semibold text-blue-700">
+              翻译中
             </span>
           )}
-        </div>
+          {isError && (
+            <span className="shrink-0 rounded-[7px] bg-red-50 px-2 py-0.5 text-[11px] font-semibold text-red-700">
+              失败
+            </span>
+          )}
+        </button>
 
-        <div className="flex items-center gap-2">
-          {/* 朗读按钮 */}
-          <button
-            onClick={(e) => {
-              e.stopPropagation();
-              console.log('朗读:', text);
-            }}
-            className="p-1 px-2 bg-white border border-gray-200 rounded hover:bg-gray-50 transition-colors"
+        <div className="flex shrink-0 items-center gap-2">
+          {onRetry && !isPending && (
+            <IconActionButton
+              title="重试"
+              className="grid h-6 w-6 place-items-center rounded-[7px] border border-slate-200 bg-white text-slate-500 transition-colors duration-150 hover:border-slate-300 hover:bg-slate-50 hover:text-slate-700"
+              tooltipPlacement="bottom"
+              onClick={(event) => {
+                event.stopPropagation();
+                onRetry();
+              }}
+            >
+              <RetryIcon className="h-[15px] w-[15px]" />
+            </IconActionButton>
+          )}
+
+          <IconActionButton
             title="朗读"
-          >
-            <svg className="w-4 h-4 text-gray-600" fill="none" stroke="currentColor" viewBox="0 0 16 16">
-              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M7 4L4 7H2v2h2l3 3V4zM13 8c0-1.5-1-3-2-3M15 8c0-2.5-1.5-5-3-5"/>
-            </svg>
-          </button>
-
-          {/* 复制按钮 */}
-          <button
-            onClick={(e) => {
-              e.stopPropagation();
-              navigator.clipboard.writeText(text);
+            className="grid h-6 w-6 place-items-center rounded-[7px] border border-slate-200 bg-white text-slate-500 transition-colors duration-150 hover:border-slate-300 hover:bg-slate-50 hover:text-slate-700"
+            tooltipPlacement="bottom"
+            onClick={(event) => {
+              event.stopPropagation();
+              void speakResultWindowText(displayText, languageCode);
             }}
-            className="p-1 px-2 bg-white border border-gray-200 rounded hover:bg-gray-50 transition-colors"
-            title="复制"
           >
-            <svg className="w-4 h-4 text-gray-600" fill="none" stroke="currentColor" viewBox="0 0 16 16">
-              <rect x="4" y="4" width="8" height="8" rx="1"/>
-              <path d="M8 4V2a1 1 0 0 1 1-1h5a1 1 0 0 1 1 1v5a1 1 0 0 1-1 1h-2"/>
-            </svg>
-          </button>
+            <VolumeIcon className="h-[15px] w-[15px]" />
+          </IconActionButton>
 
-          {/* 展开/收起图标 */}
-          <svg
-            className={`w-5 h-5 text-gray-500 transition-transform duration-150 ${
-              isExpanded ? 'rotate-180' : ''
-            }`}
-            fill="none"
-            stroke="currentColor"
-            viewBox="0 0 24 24"
+          <IconActionButton
+            title="复制"
+            className="grid h-6 w-6 place-items-center rounded-[7px] border border-slate-200 bg-white text-slate-500 transition-colors duration-150 hover:border-slate-300 hover:bg-slate-50 hover:text-slate-700"
+            tooltipPlacement="bottom"
+            onClick={(event) => {
+              event.stopPropagation();
+              void writeClipboardText(displayText);
+            }}
           >
-            <path
-              strokeLinecap="round"
-              strokeLinejoin="round"
-              strokeWidth={2}
-              d="M19 9l-7 7-7-7"
-            />
-          </svg>
+            <CopyIcon className="h-[15px] w-[15px]" />
+          </IconActionButton>
+
+          <IconActionButton
+            title={isExpanded ? '收起' : '展开'}
+            className="grid h-6 w-6 place-items-center rounded-[7px] border border-slate-200 bg-white text-slate-500 transition-colors duration-150 hover:border-slate-300 hover:bg-slate-50 hover:text-slate-700"
+            tooltipPlacement="bottom"
+            onClick={(event) => {
+              event.stopPropagation();
+              setIsExpanded(!isExpanded);
+            }}
+          >
+            {isExpanded ? (
+              <ChevronUpIcon className="h-[15px] w-[15px]" />
+            ) : (
+              <ChevronDownIcon className="h-[15px] w-[15px]" />
+            )}
+          </IconActionButton>
         </div>
-      </button>
+      </div>
 
       {isExpanded && (
-        <div className="p-4 bg-white animate-[expandIn_0.2s_ease-out]">
-          <p className="text-gray-800 whitespace-pre-wrap leading-relaxed">{text}</p>
+        <div className="bg-white">
+          {isPending ? (
+            <div
+              className="space-y-2 overflow-hidden px-3 py-2"
+              style={{
+                height: `${bodyHeightPx}px`,
+                maxHeight: `${bodyHeightPx}px`,
+              }}
+              aria-label="翻译中"
+            >
+              <div className="h-2.5 w-11/12 rounded-full bg-slate-100 animate-pulse" />
+              <div className="h-2.5 w-3/4 rounded-full bg-slate-100 animate-pulse" />
+              <div className="h-2.5 w-1/2 rounded-full bg-slate-100 animate-pulse" />
+            </div>
+          ) : (
+            <p
+              className={`whitespace-pre-wrap break-words px-3 py-2 text-[13px] leading-[1.38] ${
+                isError ? 'text-red-700' : 'text-slate-800'
+              }`}
+              style={resultWindowAdaptiveTextStyle(displayText, 'result')}
+            >
+              {displayText}
+            </p>
+          )}
         </div>
       )}
     </div>

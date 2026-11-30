@@ -1,3 +1,8 @@
+import {
+  prepareCaptureWindowForReveal as prepareNativeCaptureWindowForReveal,
+  revealCaptureWindow as revealNativeCaptureWindow,
+} from '../../tauri/captureSession';
+
 type CaptureWindowVisibilityStatus =
   | 'idle'
   | 'loading'
@@ -17,58 +22,78 @@ export interface CaptureWindowHandle {
   setFocus: () => Promise<void>;
 }
 
-export type CaptureWindowRevealInvoke = (
-  command: string,
-  args?: Record<string, unknown>,
-) => Promise<unknown>;
+export interface CaptureWindowRevealClient {
+  prepareCaptureWindowForReveal?: () => Promise<void>;
+  revealCaptureWindow: () => Promise<void>;
+  restoreCaptureSnapshotWindowsForSession?: (sessionId: string) => Promise<void>;
+}
+
+const tauriCaptureWindowRevealClient: CaptureWindowRevealClient = {
+  prepareCaptureWindowForReveal: prepareNativeCaptureWindowForReveal,
+  revealCaptureWindow: revealNativeCaptureWindow,
+};
 
 interface RevealCaptureWindowForSessionOptions {
   window: CaptureWindowHandle;
-  invoke: CaptureWindowRevealInvoke;
+  client?: CaptureWindowRevealClient;
   sessionId: string;
+  prepareSurface?: () => void | Promise<void>;
 }
 
 export function getCaptureWindowRevealPermissions() {
-  return ['core:window:allow-show', 'core:window:allow-set-focus'] as const;
+  return [] as const;
 }
 
 export function shouldRevealCaptureWindow({
   status,
   hasSession,
-  hasCaptureImagesReady,
+  hasCaptureImagesReady: _hasCaptureImagesReady,
   hasRevealed,
 }: CaptureWindowRevealState) {
   if (hasRevealed) return false;
   if (status === 'error') return true;
 
-  return (
-    hasSession &&
-    hasCaptureImagesReady &&
-    (status === 'selecting' || status === 'preview')
-  );
+  return hasSession && (status === 'selecting' || status === 'preview');
 }
 
-export async function revealCaptureWindow(window: CaptureWindowHandle) {
-  await window.show();
-  await window.setFocus();
+export async function revealCaptureWindow(
+  _window: CaptureWindowHandle,
+  client: CaptureWindowRevealClient = tauriCaptureWindowRevealClient,
+) {
+  await client.revealCaptureWindow();
 }
 
 export async function waitForCaptureSurfacePaint(
   requestAnimationFrame: typeof globalThis.requestAnimationFrame =
     globalThis.requestAnimationFrame,
+  timeoutMs = 48,
 ) {
-  await new Promise<void>((resolve) => {
+  const paint = new Promise<void>((resolve) => {
     requestAnimationFrame(() => {
       requestAnimationFrame(() => resolve());
     });
   });
+
+  if (timeoutMs <= 0) {
+    await paint;
+    return;
+  }
+
+  await Promise.race([
+    paint,
+    new Promise<void>((resolve) => {
+      globalThis.setTimeout(resolve, timeoutMs);
+    }),
+  ]);
 }
 
 export async function revealCaptureWindowForSession({
   window,
-  invoke,
-  sessionId,
+  client = tauriCaptureWindowRevealClient,
+  sessionId: _sessionId,
+  prepareSurface,
 }: RevealCaptureWindowForSessionOptions) {
-  await revealCaptureWindow(window);
-  await invoke('restore_capture_snapshot_windows_for_session', { sessionId });
+  await client.prepareCaptureWindowForReveal?.();
+  await prepareSurface?.();
+  await revealCaptureWindow(window, client);
 }

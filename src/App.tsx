@@ -1,9 +1,16 @@
-import { useEffect } from 'react';
-import { listen } from '@tauri-apps/api/event';
-import { getCurrentWebviewWindow } from '@tauri-apps/api/webviewWindow';
+import { useCallback, useEffect, useState } from 'react';
 import { SettingsWindow } from './components/SettingsWindow';
 import ResultWindow from './components/ResultWindow';
-import { parseInputTranslationPayload } from './components/ResultWindow/translationInput';
+import { runOcrFileWorkflow } from './components/ResultWindow/ocrFileWorkflow';
+import {
+  ocrPayloadDisplayText,
+  shouldApplyOcrPayloadText,
+  shouldClearOcrResultsForPayload,
+  shouldStartFileOcrForPayload,
+  shouldApplyTranslationPayloadText,
+  shouldClearTranslationResultsForPayload,
+  translationPayloadSourceText,
+} from './components/ResultWindow/resultPayload';
 import {
   PinnedImageWindow,
   readPinnedImageLaunch,
@@ -15,63 +22,157 @@ import {
   readCaptureLaunch,
 } from './components/ScreenshotSession/windowMode';
 import { useAppStore } from './stores/appStore';
-import { useSettingsStore } from './stores/settingsStore';
+import { useHotkeyConfigStore } from './stores/hotkeyConfigStore';
+import { useSettingsConfigStore } from './stores/settingsConfigStore';
+import { recognizeImageFile, selectImageFile } from './tauri/ocr';
+import { takeCaptureResultWindowPayload } from './tauri/captureSession';
+import {
+  isCaptureResultWindowLaunch,
+  isSettingsWindowLaunch,
+} from './appWindowRouting';
+import { listenTauriEvent } from './tauri/events';
+import { getCurrentAppWebviewWindow } from './tauri/window';
 
-const currentWindow = getCurrentWebviewWindow();
+const currentWindow = getCurrentAppWebviewWindow();
 const captureLaunch = readCaptureLaunch(window.location.search);
 const pinnedImageId = readPinnedImageLaunch(window.location.search);
+const isCaptureResultWindow = isCaptureResultWindowLaunch(
+  currentWindow.label,
+  window.location.search,
+);
+const isSettingsWindow = isSettingsWindowLaunch(
+  currentWindow.label,
+  window.location.search,
+);
 
 function App() {
   const resultWindowVisible = useAppStore((state) => state.resultWindowVisible);
   const setSourceText = useAppStore((state) => state.setSourceText);
+  const clearTranslationResults = useAppStore((state) => state.clearTranslationResults);
+  const setOcrText = useAppStore((state) => state.setOcrText);
+  const setOcrImageBase64 = useAppStore((state) => state.setOcrImageBase64);
+  const setOcrRunning = useAppStore((state) => state.setOcrRunning);
+  const setOcrError = useAppStore((state) => state.setOcrError);
   const requestAutoTranslate = useAppStore((state) => state.requestAutoTranslate);
   const showResultWindow = useAppStore((state) => state.showResultWindow);
-  const setActiveMainTab = useSettingsStore((state) => state.setActiveMainTab);
-  const setScreenshotSubTab = useSettingsStore((state) => state.setScreenshotSubTab);
-  const setCapturedScreenshot = useSettingsStore((state) => state.setCapturedScreenshot);
+  const showOcrWindow = useAppStore((state) => state.showOcrWindow);
+  const applyTranslationDefaults = useAppStore(
+    (state) => state.applyTranslationDefaults,
+  );
+  const hydrateSettings = useSettingsConfigStore((state) => state.hydrate);
+  const hydrateHotkeys = useHotkeyConfigStore((state) => state.hydrate);
   const isCaptureWindow =
     currentWindow.label === CAPTURE_WINDOW_LABEL || captureLaunch !== null;
-  const isPinnedImageWindow = pinnedImageId !== null;
+  const [hasLoadedCaptureResultPayload, setHasLoadedCaptureResultPayload] =
+    useState(false);
 
   useEffect(() => {
-    if (isCaptureWindow || isPinnedImageWindow) return;
+    let disposed = false;
 
-    const unlistenCapturedPromise = listen<string>('screenshot-captured', (event) => {
-      setCapturedScreenshot(`data:image/png;base64,${event.payload}`);
-      setActiveMainTab('screenshot');
-      setScreenshotSubTab('editor');
-    });
-    const unlistenErrorPromise = listen<string>('screenshot-error', (event) => {
-      alert(event.payload);
-    });
+    hydrateSettings()
+      .then((snapshot) => {
+        if (!disposed) {
+          applyTranslationDefaults(snapshot.translation);
+        }
+      })
+      .catch((err) => {
+        console.warn('Failed to hydrate durable settings:', err);
+      });
 
     return () => {
-      unlistenCapturedPromise.then((unlisten) => unlisten());
-      unlistenErrorPromise.then((unlisten) => unlisten());
+      disposed = true;
     };
+  }, [applyTranslationDefaults, hydrateSettings]);
+
+  const startFileOcr = useCallback(() => {
+    showOcrWindow();
+    setOcrText('');
+    setOcrImageBase64(null);
+    setOcrError(null);
+    void runOcrFileWorkflow({
+      selectImageFile,
+      recognizeImageFile,
+      setText: setOcrText,
+      setRunning: setOcrRunning,
+      setError: setOcrError,
+    });
   }, [
-    isCaptureWindow,
-    isPinnedImageWindow,
-    setActiveMainTab,
-    setCapturedScreenshot,
-    setScreenshotSubTab,
+    setOcrError,
+    setOcrImageBase64,
+    setOcrRunning,
+    setOcrText,
+    showOcrWindow,
   ]);
 
   useEffect(() => {
-    if (isCaptureWindow || isPinnedImageWindow) return;
+    if (!isSettingsWindow) return;
+
+    hydrateHotkeys().catch((err) => {
+      console.warn('Failed to hydrate hotkey configuration:', err);
+    });
+  }, [hydrateHotkeys, isSettingsWindow]);
+
+  const loadCaptureResultPayload = useCallback(async () => {
+    const payload = await takeCaptureResultWindowPayload();
+    if (!payload) return;
+
+    setHasLoadedCaptureResultPayload(true);
+
+    if (payload.mode === 'translation') {
+      if (shouldClearTranslationResultsForPayload(payload)) {
+        clearTranslationResults();
+      }
+      if (shouldApplyTranslationPayloadText(payload)) {
+        setSourceText(translationPayloadSourceText(payload));
+      }
+      if (payload.autoTranslate) {
+        requestAutoTranslate();
+      }
+      showResultWindow();
+      return;
+    }
+
+    if (shouldClearOcrResultsForPayload(payload)) {
+      setOcrText('');
+      setOcrImageBase64(null);
+      setOcrError(null);
+    }
+    if (shouldApplyOcrPayloadText(payload)) {
+      setOcrText(ocrPayloadDisplayText(payload));
+      setOcrImageBase64(payload.imageBase64 ?? null);
+    }
+    if (shouldStartFileOcrForPayload(payload)) {
+      startFileOcr();
+      return;
+    }
+    showOcrWindow();
+  }, [
+    requestAutoTranslate,
+    clearTranslationResults,
+    setOcrError,
+    setOcrImageBase64,
+    setOcrText,
+    setSourceText,
+    showOcrWindow,
+    showResultWindow,
+    startFileOcr,
+  ]);
+
+  useEffect(() => {
+    if (!isCaptureResultWindow) return;
 
     let disposed = false;
     let unlisten: (() => void) | undefined;
 
-    listen<unknown>('input-translation', (event) => {
-      const input = parseInputTranslationPayload(event.payload);
-      if (!input) return;
+    loadCaptureResultPayload().catch((err) => {
+      console.error('Failed to load capture result window payload:', err);
+    });
 
-      setSourceText(input.text);
-      if (input.autoTranslate) {
-        requestAutoTranslate();
-      }
-      showResultWindow();
+    listenTauriEvent('capture-result-payload-ready', () => {
+      if (disposed) return;
+      void loadCaptureResultPayload().catch((err) => {
+        console.error('Failed to reload capture result window payload:', err);
+      });
     })
       .then((nextUnlisten) => {
         if (disposed) {
@@ -81,25 +182,35 @@ function App() {
         }
       })
       .catch((err) => {
-        console.error('Failed to listen for translation input:', err);
+        console.error('Failed to subscribe to capture result payload event:', err);
       });
 
     return () => {
       disposed = true;
       unlisten?.();
     };
+  }, [isCaptureResultWindow, loadCaptureResultPayload]);
+
+  useEffect(() => {
+    if (
+      !isCaptureResultWindow ||
+      !hasLoadedCaptureResultPayload ||
+      resultWindowVisible
+    ) {
+      return;
+    }
+
+    void currentWindow.hide();
   }, [
-    isCaptureWindow,
-    isPinnedImageWindow,
-    requestAutoTranslate,
-    setSourceText,
-    showResultWindow,
+    hasLoadedCaptureResultPayload,
+    isCaptureResultWindow,
+    resultWindowVisible,
   ]);
 
   if (isCaptureWindow) {
     return (
       <ScreenshotSession
-        initialMode={captureLaunch?.mode ?? 'screenshot'}
+        initialMode={captureLaunch?.mode}
         initialSessionId={captureLaunch?.sessionId}
         onInactive={() => hideInactiveCaptureWindow(currentWindow)}
       />
@@ -108,6 +219,14 @@ function App() {
 
   if (pinnedImageId) {
     return <PinnedImageWindow imageId={pinnedImageId} />;
+  }
+
+  if (isCaptureResultWindow) {
+    return <ResultWindow presentation="standalone" />;
+  }
+
+  if (!isSettingsWindow) {
+    return null;
   }
 
   return (

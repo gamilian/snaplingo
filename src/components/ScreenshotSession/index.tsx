@@ -1,87 +1,45 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { invoke } from '@tauri-apps/api/core';
-import { listen } from '@tauri-apps/api/event';
-import { getCurrentWebviewWindow } from '@tauri-apps/api/webviewWindow';
-import { useSettingsStore } from '../../stores/settingsStore';
+import { useSettingsConfigStore } from '../../stores/settingsConfigStore';
+import { writeClipboardText } from '../../tauri/clipboard';
+import { getCurrentAppWebviewWindow } from '../../tauri/window';
+import {
+  createCaptureSession,
+  currentCaptureCursorPosition,
+  getCaptureSession,
+  hydrateCaptureSessionSnapshots,
+  logCaptureFrontendPerf,
+} from '../../tauri/captureSession';
 import {
   getToolbarPosition,
-  constrainSelectionPoint,
-  moveDraftSelectionByDelta,
-  moveSelectionByDelta,
-  normalizeSelection,
-  nudgeDraftSelection,
-  nudgeMovedSelection,
-  nudgeResizedSelection,
-  nudgeSelection,
-  resizeSelectionBoundaryByArrow,
-  resizeSelectionByHandle,
-  restoreSelectionWithinBounds,
-  snapMovedSelectionToRects,
   snapPointToRects,
-  snapResizedSelectionToRects,
   type SelectionHandle,
 } from './selection';
-import {
-  getMagnifierImageStyle,
-  getMagnifierPosition,
-  shouldShowMagnifier,
-} from './magnifier';
 import {
   colorSampleToClipboardText,
   type ColorSample,
   type ColorSampleFormat,
   isColorSampleCopyShortcut,
   isColorSampleFormatToggleShortcut,
-  sampleCanvasColor,
 } from './colorSampler';
 import {
   buildCaptureCandidates,
   getBestCandidateAtPoint,
-  getNextCandidateAtPoint,
 } from './captureCandidates';
 import {
-  addAnnotationToHistory,
   clearAnnotationHistory,
   emptyAnnotationHistory,
   removeAnnotationFromHistory,
-  replaceAnnotationInHistory,
   redoAnnotationHistory,
   undoAnnotationHistory,
 } from './annotationHistory';
-import { eraseAnnotationAtPoint } from './annotationEraser';
 import {
-  constrainAnnotationMoveDelta,
-  getAnnotationKeyboardNudgeDelta,
-  getAnnotationBounds,
-  hitTestAnnotations,
-  moveAnnotationByDelta,
-} from './annotationGeometry';
-import {
-  ANNOTATION_COLORS,
   DEFAULT_TEXT_FONT_SIZE,
   DEFAULT_ANNOTATION_STYLE,
-  MAX_ANNOTATION_STROKE_WIDTH,
-  MAX_TEXT_FONT_SIZE,
-  MIN_ANNOTATION_STROKE_WIDTH,
-  MIN_TEXT_FONT_SIZE,
-  applyAnnotationStyle,
-  appendAnnotationGesturePoint,
-  appendAnnotationPoint,
   annotationColorFromShortcut,
-  annotationFromGestureDraft,
   annotationSizeDirectionFromShortcut,
-  annotationSizeDirectionFromWheel,
   annotationToolFromShortcut,
-  annotationColorToCss,
-  completeAnnotationGesture,
-  annotationFromGesture,
-  arrowHeadPoints,
   isAnnotationFillToggleShortcut,
-  isPointStrokeAnnotationTool,
   nextAnnotationToolFromCycleShortcut,
-  nextAnnotationStrokeWidth,
-  nextTextFontSize,
-  undoAnnotationGesturePoint,
   type AnnotationColor,
   type AnnotationGestureDraft,
   type AnnotationStyle,
@@ -89,127 +47,171 @@ import {
   type AnnotationTool,
 } from './annotationStyle';
 import {
-  commitTextAnnotationDraft,
-  startTextAnnotationDraftFromAnnotation,
   startTextAnnotationDraft,
   updateTextAnnotationDraft,
   type TextAnnotationDraft,
 } from './textAnnotationDraft';
 import {
   canToggleCapturedCursor,
-  copyCaptureSelection,
+  type CaptureCompletionAction,
   type HoverSelectionCompletionAction,
+  type PreviewCaptureCompletionAction,
   getCaptureKeyboardToolbarAction,
-  getCaptureSelectionFlowForMode,
   getCandidateCycleDirectionFromShortcut,
-  getCancelCapturePointerAction,
   getCursorNudgeDeltaFromShortcut,
   getHoverSelectionCompletionActionFromShortcut,
-  getHoverSelectionCompletionActionFromPointer,
-  getSaveCapturePointerAction,
+  getPreviewCaptureCompletionActionFromShortcut,
   getSelectionArrowActionFromShortcut,
   getSelectionHistoryStepFromShortcut,
   getUndoRedoActionFromShortcut,
-  isCancelCapturePointer,
   isClearAnnotationsShortcut,
   isCopyCaptureDoubleClick,
-  isCopyCaptureKeyboardShortcut,
   isDeleteSelectedAnnotationShortcut,
   isFinishAnnotationGestureDoubleClick,
   isMoveDraftSelectionShortcut,
   isMagnifierShortcut,
-  isPinCapturePointer,
-  isPinCaptureShortcut,
-  isPrintCaptureShortcut,
-  isQuickSaveCaptureShortcut,
   isRefreshCaptureShortcut,
-  isSaveCaptureShortcut,
   isSelectAllCaptureShortcut,
   isToggleCapturedCursorShortcut,
   isUndoAnnotationGesturePointShortcut,
-  printCaptureSelection,
-  quickSaveCaptureSelection,
   refreshCaptureSession,
-  saveCaptureSelection,
-  shouldCancelCaptureOnBlur,
-  shouldRecordSuccessfulCaptureSelection,
   shouldRestoreLastSelectionFromShortcut,
 } from './captureActions';
 import {
+  planManualSelectionCompletion,
+  type CaptureRuntimeEffect,
+} from './captureInteractionRuntime';
+import {
+  prepareCaptureSurfaceForReveal as prepareHostCaptureSurfaceForReveal,
+  ensureCaptureHostSnapshotsHydrated,
+  recordSuccessfulCaptureSelection as recordHostSuccessfulCaptureSelection,
+  restoreCaptureSelectionFromHistory as restoreSelectionFromHostHistory,
+  restoreLastSuccessfulCaptureSelection,
+  loadCaptureHostSession,
+  runCaptureHostCompletionFlow,
+  runCaptureHostPreviewRender,
+  runCaptureHostSessionRefresh,
+  runCaptureHostSessionStart,
+  runCaptureHostTransitionEffects,
+  runCaptureCompletionAction as runHostCaptureCompletionAction,
+  runCaptureRuntimeEffects as runHostCaptureRuntimeEffects,
+  type CaptureHostSnapshotHydration,
+  type LoadedCaptureHostSession,
+} from './captureHostRuntime';
+import {
+  useCaptureHostSubscriptions,
+  useCaptureHostWindowReveal,
+} from './captureHostRuntimeHooks';
+import { useCaptureKeyboardHostEvents } from './captureKeyboardHostRuntimeHooks';
+import {
+  applyStyleToSelectedAnnotationHistory,
+  commitCaptureEditorTextDraft,
+  completeCaptureEditorGesture,
+  createCapturePreviewResetState,
+  getCaptureEditorDismissAction,
+  getCaptureSelectedAnnotationBounds,
+  planCaptureAnnotationColorSelection,
+  planCaptureAnnotationToolActivation,
+  planCaptureAnnotationFillToggle,
+  planCaptureAnnotationErase,
+  planCaptureAnnotationGestureMove,
+  planCaptureSelectedAnnotationKeyboardNudge,
+  planCaptureExistingAnnotationPointerDown,
+  planCaptureAnnotationMove,
+  planCaptureAnnotationMoveCommit,
+  planCaptureAnnotationSizeAdjustment,
+  planCaptureAnnotationToolStart,
+  planCapturePolylineAnnotationContinue,
+  planCaptureManualSelectionTransition,
+  type CaptureAnnotationMoveGesture,
+  undoPolylineCaptureGesture,
+} from './captureEditorRuntime';
+import {
+  planCaptureDraftSelectionMoveShortcutStart,
+  planCaptureDraftSelectionKeyboardNudge,
+  planCaptureDraftSelectionCommit,
+  planCaptureDraftSelectionMove,
+  planCaptureDraftSelectionPointerMove,
+  planCaptureDraftSelectionStart,
+  planCaptureHoverSelectionCycle,
+  planCapturePreviewSelectionMoveStart,
+  planCaptureSelectionArrowPreview,
+  planCaptureSelectionCursorKeyboardNudge,
+  planCaptureSelectionEditCommit,
+  planCaptureSelectionEditKeyboardNudge,
+  planCaptureSelectionEditMove,
+  planCaptureSelectionResizeStart,
+  type CaptureDraftSelectionMoveGesture,
+  type CaptureSelectionEditGesture,
+} from './captureSelectionRuntime';
+import {
+  getCapturePointerMoveAction,
+  getCapturePointerUpAction,
+  getCaptureSelectionLocalPoint,
+  planCapturePointerWheelSizeAdjustment,
+  planCapturePreviewPointerDown,
+  planCaptureRootPointerDown,
+  shouldSyncHoverSelectionOnPointerMove,
+} from './capturePointerInteractionRuntime';
+import {
+  cancelCaptureSessionFlow,
   closeInactiveCaptureSession,
   finishCaptureSession,
 } from './captureSessionLifecycle';
 import {
-  getCaptureEditorCommandButtonClassName,
-  getCaptureEditorDividerClassName,
-  getCaptureEditorIconButtonClassName,
+  shouldPollCaptureHoverSelection,
+  startCaptureHoverSelectionPolling,
+} from './captureHoverPolling';
+import { CaptureEditorToolbar } from './captureEditorToolbar';
+import { CaptureMagnifierOverlay } from './captureMagnifierOverlay';
+import {
   getCaptureEditorSelectionClassName,
-  getCaptureEditorToolbarClassName,
+  getCaptureRootCursorStyle,
   getCaptureRootClassName,
   shouldShowCaptureLoadingMask,
 } from './capturePresentation';
 import {
-  revealCaptureWindow,
-  revealCaptureWindowForSession,
-  shouldRevealCaptureWindow,
-  waitForCaptureSurfacePaint,
-} from './captureWindowVisibility';
-import { printBase64PngImage } from './capturePrint';
+  CaptureDraftAnnotationOverlay,
+  CapturePreviewImage,
+  CaptureRenderingOutputBar,
+  CaptureSelectedAnnotationBoundsOverlay,
+  CaptureSelectionResizeHandles,
+  CaptureTextDraftEditor,
+  rectStyle,
+} from './capturePreviewPresentation';
 import {
-  getSelectionHistoryEntry,
-  loadCaptureSelectionHistory,
-  loadLastCaptureSelection,
-  saveLastCaptureSelection,
-} from './selectionMemory';
-import { parseCaptureLaunchPayload } from './windowMode';
+  CaptureSelectionOverlayCanvas,
+  useCaptureSelectionOverlay,
+} from './captureSelectionOverlayRuntime';
 import {
-  getMonitorAtVirtualPoint,
-  getMonitorViewportRect,
+  getCaptureMagnifierRuntimeState,
+  useCaptureMagnifierPixelSource,
+} from './captureMagnifierRuntime';
+import {
+  getCurrentMonitorBounds,
   getVirtualDesktopBounds,
-  nudgeVirtualPoint,
   viewportPointToVirtualPoint,
   virtualPointToViewportPoint,
   virtualRectToViewportRect,
 } from './virtualDesktop';
 import type {
   AnnotationCommand,
+  CaptureLaunch,
   CaptureMode,
   CaptureSessionView,
   ArrowKey,
   LogicalRect,
-  MonitorSnapshotView,
-  OcrResult,
   Point,
 } from './types';
 
-const captureWindow = getCurrentWebviewWindow();
+const captureWindow = getCurrentAppWebviewWindow();
 
 type SessionStatus = 'idle' | 'loading' | 'selecting' | 'preview' | 'error';
-type EditGesture =
-  | {
-      type: 'move';
-      startPoint: Point;
-      startSelection: LogicalRect;
-    }
-  | {
-      type: 'resize';
-      handle: SelectionHandle;
-      startPoint: Point;
-      startSelection: LogicalRect;
-    };
-type AnnotationMoveGesture = {
-  annotationIndex: number;
-  startPoint: Point;
-  startAnnotation: AnnotationCommand;
-};
-type DraftSelectionMoveGesture = {
-  startPoint: Point;
-  startSelection: LogicalRect;
-  startAnchorPoint: Point;
-};
-type CaptureImageReadiness = {
+type CaptureFrontendPerfState = {
+  mode: CaptureMode;
   sessionId: string | null;
-  monitorIds: Set<string>;
+  startMs: number;
+  hasLoggedImagesReady: boolean;
 };
 
 const MIN_SELECTION_SIZE = 10;
@@ -218,332 +220,22 @@ const KEYBOARD_NUDGE_STEP = 1;
 const KEYBOARD_FAST_NUDGE_STEP = 10;
 const TOOLBAR_GAP = 14;
 const TOOLBAR_SIZE = { width: 1220, height: 56 };
-const MAGNIFIER_GAP = 14;
-const MAGNIFIER_SIZE = { width: 120, height: 96 };
-const MAGNIFIER_ZOOM = 4;
+const CAPTURE_HOVER_POLL_INTERVAL_MS = 16;
 const ARROW_KEYS: ArrowKey[] = ['ArrowUp', 'ArrowRight', 'ArrowDown', 'ArrowLeft'];
-const SELECTION_HANDLES: SelectionHandle[] = ['nw', 'n', 'ne', 'e', 'se', 's', 'sw', 'w'];
-
-const handleClassNames: Record<SelectionHandle, string> = {
-  nw: '-left-1.5 -top-1.5 cursor-nwse-resize',
-  n: 'left-1/2 -top-1.5 -translate-x-1/2 cursor-ns-resize',
-  ne: '-right-1.5 -top-1.5 cursor-nesw-resize',
-  e: '-right-1.5 top-1/2 -translate-y-1/2 cursor-ew-resize',
-  se: '-bottom-1.5 -right-1.5 cursor-nwse-resize',
-  s: '-bottom-1.5 left-1/2 -translate-x-1/2 cursor-ns-resize',
-  sw: '-bottom-1.5 -left-1.5 cursor-nesw-resize',
-  w: '-left-1.5 top-1/2 -translate-y-1/2 cursor-ew-resize',
-};
-
-function rectStyle(rect: LogicalRect) {
-  return {
-    left: `${rect.x}px`,
-    top: `${rect.y}px`,
-    width: `${rect.width}px`,
-    height: `${rect.height}px`,
-  };
-}
 
 function isArrowKey(key: string): key is ArrowKey {
   return ARROW_KEYS.includes(key as ArrowKey);
 }
 
-function clamp(value: number, min: number, max: number) {
-  return Math.min(Math.max(value, min), max);
-}
-
-function clampPointToRect(point: Point, rect: LogicalRect): Point {
-  return {
-    x: clamp(point.x, 0, rect.width),
-    y: clamp(point.y, 0, rect.height),
-  };
-}
-
-function annotationRectToViewportRect(
-  rect: LogicalRect,
-  selectionViewportRect: LogicalRect,
-) {
-  return {
-    x: selectionViewportRect.x + rect.x,
-    y: selectionViewportRect.y + rect.y,
-    width: rect.width,
-    height: rect.height,
-  };
-}
-
-function sameAnnotationColor(a: AnnotationColor, b: AnnotationColor) {
-  return a.every((channel, index) => channel === b[index]);
-}
-
-function svgPolylinePoints(points: Point[]) {
-  return points.map((point) => `${point.x},${point.y}`).join(' ');
-}
-
-function DimMask({ rect }: { rect: LogicalRect }) {
-  const right = rect.x + rect.width;
-  const bottom = rect.y + rect.height;
+function areRectsEqual(a: LogicalRect | null, b: LogicalRect | null) {
+  if (a === b) return true;
+  if (!a || !b) return false;
 
   return (
-    <>
-      <div
-        className="absolute left-0 top-0 w-full bg-black/45"
-        style={{ height: `${rect.y}px` }}
-      />
-      <div
-        className="absolute left-0 bg-black/45"
-        style={{
-          top: `${bottom}px`,
-          width: '100%',
-          height: `calc(100% - ${bottom}px)`,
-        }}
-      />
-      <div
-        className="absolute left-0 bg-black/45"
-        style={{
-          top: `${rect.y}px`,
-          width: `${rect.x}px`,
-          height: `${rect.height}px`,
-        }}
-      />
-      <div
-        className="absolute bg-black/45"
-        style={{
-          left: `${right}px`,
-          top: `${rect.y}px`,
-          width: `calc(100% - ${right}px)`,
-          height: `${rect.height}px`,
-        }}
-      />
-    </>
-  );
-}
-
-function PointerIcon() {
-  return (
-    <svg viewBox="0 0 24 24" className="h-5 w-5" aria-hidden="true">
-      <path
-        d="M7 4.8v13.9l3.2-3.5 2.4 4.9 2.3-1.1-2.4-4.8h5.1L7 4.8Z"
-        fill="currentColor"
-      />
-    </svg>
-  );
-}
-
-function RectangleIcon() {
-  return (
-    <svg viewBox="0 0 24 24" className="h-5 w-5" aria-hidden="true">
-      <rect
-        x="5"
-        y="8"
-        width="14"
-        height="8"
-        fill="none"
-        stroke="currentColor"
-        strokeWidth="2"
-      />
-    </svg>
-  );
-}
-
-function EllipseIcon() {
-  return (
-    <svg viewBox="0 0 24 24" className="h-5 w-5" aria-hidden="true">
-      <circle
-        cx="12"
-        cy="12"
-        r="7"
-        fill="none"
-        stroke="currentColor"
-        strokeWidth="2"
-      />
-    </svg>
-  );
-}
-
-function ArrowIcon() {
-  return (
-    <svg viewBox="0 0 24 24" className="h-5 w-5" aria-hidden="true">
-      <path
-        d="M5 12h13m-5-5 5 5-5 5"
-        fill="none"
-        stroke="currentColor"
-        strokeLinecap="round"
-        strokeLinejoin="round"
-        strokeWidth="2"
-      />
-    </svg>
-  );
-}
-
-function LineIcon() {
-  return (
-    <svg viewBox="0 0 24 24" className="h-5 w-5" aria-hidden="true">
-      <path
-        d="M5 12h14"
-        fill="none"
-        stroke="currentColor"
-        strokeLinecap="round"
-        strokeWidth="2"
-      />
-    </svg>
-  );
-}
-
-function PenIcon() {
-  return (
-    <svg viewBox="0 0 24 24" className="h-5 w-5" aria-hidden="true">
-      <path
-        d="M5 17.5 15.7 6.8l2.5 2.5L7.5 20H5v-2.5Z"
-        fill="none"
-        stroke="currentColor"
-        strokeLinejoin="round"
-        strokeWidth="2"
-      />
-      <path
-        d="m14.5 8 1.5-1.5a1.8 1.8 0 0 1 2.5 2.5L17 10.5"
-        fill="none"
-        stroke="currentColor"
-        strokeLinecap="round"
-        strokeWidth="2"
-      />
-    </svg>
-  );
-}
-
-function TextIcon() {
-  return (
-    <span className="text-lg font-semibold leading-none" aria-hidden="true">
-      T
-    </span>
-  );
-}
-
-function MosaicIcon() {
-  return (
-    <svg viewBox="0 0 24 24" className="h-5 w-5" aria-hidden="true">
-      <path
-        d="M5 5h14v14H5V5Zm4 0v14M15 5v14M5 9h14M5 15h14"
-        fill="none"
-        stroke="currentColor"
-        strokeWidth="1.6"
-      />
-    </svg>
-  );
-}
-
-function BlurIcon() {
-  return (
-    <svg viewBox="0 0 24 24" className="h-5 w-5" aria-hidden="true">
-      <circle
-        cx="12"
-        cy="12"
-        r="7"
-        fill="none"
-        stroke="currentColor"
-        strokeWidth="2"
-      />
-      <path d="M12 5a7 7 0 0 1 0 14V5Z" fill="currentColor" opacity="0.45" />
-    </svg>
-  );
-}
-
-function EraserIcon() {
-  return (
-    <svg viewBox="0 0 24 24" className="h-5 w-5" aria-hidden="true">
-      <path
-        d="m5 15 8.6-8.6a2 2 0 0 1 2.8 0l2.2 2.2a2 2 0 0 1 0 2.8L12 18H8l-3-3Z"
-        fill="none"
-        stroke="currentColor"
-        strokeLinejoin="round"
-        strokeWidth="2"
-      />
-      <path
-        d="M12 18h7"
-        fill="none"
-        stroke="currentColor"
-        strokeLinecap="round"
-        strokeWidth="2"
-      />
-    </svg>
-  );
-}
-
-function Magnifier({
-  imageBase64,
-  viewportCursor,
-  imageCursor,
-  viewportBounds,
-  imageSize,
-  selection,
-  color,
-  colorFormat,
-}: {
-  imageBase64: string;
-  viewportCursor: Point;
-  imageCursor: Point;
-  viewportBounds: LogicalRect;
-  imageSize: { width: number; height: number };
-  selection: LogicalRect | null;
-  color: ColorSample | null;
-  colorFormat: ColorSampleFormat;
-}) {
-  const position = getMagnifierPosition(
-    viewportCursor,
-    viewportBounds,
-    MAGNIFIER_SIZE,
-    MAGNIFIER_GAP,
-  );
-  const imageStyle = getMagnifierImageStyle(
-    imageBase64,
-    imageCursor,
-    imageSize,
-    MAGNIFIER_SIZE,
-    MAGNIFIER_ZOOM,
-  );
-  const sizeText = selection
-    ? `${Math.round(selection.width)} x ${Math.round(selection.height)}`
-    : '';
-  const colorText = color ? colorSampleToClipboardText(color, colorFormat) : '';
-
-  return (
-    <div
-      className="pointer-events-none absolute overflow-hidden rounded border border-white/70 bg-neutral-950 text-[10px] text-white shadow-2xl ring-1 ring-black/50"
-      style={{
-        left: `${position.x}px`,
-        top: `${position.y}px`,
-        width: `${MAGNIFIER_SIZE.width}px`,
-      }}
-    >
-      <div
-        className="relative border-b border-white/20"
-        style={{
-          ...imageStyle,
-          width: `${MAGNIFIER_SIZE.width}px`,
-          height: `${MAGNIFIER_SIZE.height}px`,
-          backgroundRepeat: 'no-repeat',
-        }}
-      >
-        <div className="absolute left-1/2 top-0 h-full w-px bg-red-400/90" />
-        <div className="absolute left-0 top-1/2 h-px w-full bg-red-400/90" />
-      </div>
-      <div className="flex items-center justify-between px-1.5 py-1 font-mono leading-none">
-        <span>
-          {Math.round(imageCursor.x)}, {Math.round(imageCursor.y)}
-        </span>
-        <span className="flex items-center gap-1">
-          {color && (
-            <>
-              <span
-                className="h-2.5 w-2.5 border border-white/60"
-                style={{ backgroundColor: color.hex }}
-              />
-              <span>{colorText}</span>
-            </>
-          )}
-          {sizeText && <span>{sizeText}</span>}
-        </span>
-      </div>
-    </div>
+    a.x === b.x &&
+    a.y === b.y &&
+    a.width === b.width &&
+    a.height === b.height
   );
 }
 
@@ -558,11 +250,20 @@ export default function ScreenshotSession({
   initialSessionId,
   onInactive,
 }: ScreenshotSessionProps) {
-  const screenshotSavePath = useSettingsStore((state) => state.screenshotSavePath);
-  const sampleCanvasByMonitorRef = useRef<Map<string, HTMLCanvasElement>>(new Map());
+  const screenshotSavePath = useSettingsConfigStore(
+    (state) => state.screenshot?.savePath,
+  );
+  const startPointRef = useRef<Point | null>(null);
+  const cursorPointRef = useRef<Point | null>(null);
+  const draftSelectionRef = useRef<LogicalRect | null>(null);
+  const hoverSelectionRef = useRef<LogicalRect | null>(null);
   const textDraftInputRef = useRef<HTMLTextAreaElement | null>(null);
   const keyboardDraftCursorPointRef = useRef<Point | null>(null);
   const keyboardEditCursorPointRef = useRef<Point | null>(null);
+  const isCancellingSessionRef = useRef(false);
+  const captureSnapshotHydrationRef =
+    useRef<CaptureHostSnapshotHydration | null>(null);
+  const isCompletingCaptureRef = useRef(false);
   const [status, setStatus] = useState<SessionStatus>('idle');
   const [mode, setMode] = useState<CaptureMode>('screenshot');
   const [session, setSession] = useState<CaptureSessionView | null>(null);
@@ -570,7 +271,8 @@ export default function ScreenshotSession({
   const [cursorPoint, setCursorPoint] = useState<Point | null>(null);
   const [selection, setSelection] = useState<LogicalRect | null>(null);
   const [hoverSelection, setHoverSelection] = useState<LogicalRect | null>(null);
-  const [editGesture, setEditGesture] = useState<EditGesture | null>(null);
+  const [editGesture, setEditGesture] =
+    useState<CaptureSelectionEditGesture | null>(null);
   const [activeAnnotationTool, setActiveAnnotationTool] =
     useState<AnnotationTool | null>(null);
   const [annotationGesture, setAnnotationGesture] =
@@ -580,9 +282,9 @@ export default function ScreenshotSession({
     null,
   );
   const [annotationMoveGesture, setAnnotationMoveGesture] =
-    useState<AnnotationMoveGesture | null>(null);
+    useState<CaptureAnnotationMoveGesture | null>(null);
   const [draftSelectionMoveGesture, setDraftSelectionMoveGesture] =
-    useState<DraftSelectionMoveGesture | null>(null);
+    useState<CaptureDraftSelectionMoveGesture | null>(null);
   const [textDraft, setTextDraft] = useState<TextAnnotationDraft | null>(null);
   const [textDraftAnnotationIndex, setTextDraftAnnotationIndex] =
     useState<number | null>(null);
@@ -597,18 +299,19 @@ export default function ScreenshotSession({
   const [colorSampleFormat, setColorSampleFormat] =
     useState<ColorSampleFormat>('hex');
   const [isMagnifierRequested, setIsMagnifierRequested] = useState(false);
-  const [sampleCanvasVersion, setSampleCanvasVersion] = useState(0);
   const [isRenderingOutput, setIsRenderingOutput] = useState(false);
   const [includeCapturedCursor, setIncludeCapturedCursor] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [hasStartedInitialSession, setHasStartedInitialSession] = useState(false);
-  const [isCaptureSurfaceVisible, setIsCaptureSurfaceVisible] = useState(false);
-  const [captureImageReadiness, setCaptureImageReadiness] =
-    useState<CaptureImageReadiness>(() => ({
-      sessionId: null,
-      monitorIds: new Set(),
-    }));
+  const [hydratedCaptureSessionId, setHydratedCaptureSessionId] =
+    useState<string | null>(null);
   const hasRevealedCaptureWindowRef = useRef(false);
+  const captureFrontendPerfRef = useRef<CaptureFrontendPerfState | null>(null);
+  const isRenderingOutputRef = useRef(false);
+  const setRenderingOutput = useCallback((nextIsRendering: boolean) => {
+    isRenderingOutputRef.current = nextIsRendering;
+    setIsRenderingOutput(nextIsRendering);
+  }, []);
 
   const isActive = status !== 'idle';
   const annotations = annotationHistory.annotations;
@@ -635,12 +338,6 @@ export default function ScreenshotSession({
     activeAnnotationTool === 'ellipse' ||
     selectedAnnotation?.type === 'rectangle' ||
     selectedAnnotation?.type === 'ellipse';
-  const sizeLabel = selection
-    ? `${Math.round(selection.width)} x ${Math.round(selection.height)}`
-    : '';
-  const hoverSizeLabel = hoverSelection
-    ? `${Math.round(hoverSelection.width)} x ${Math.round(hoverSelection.height)}`
-    : '';
   const captureCandidates = useMemo(() => {
     if (!session) return [];
 
@@ -648,13 +345,8 @@ export default function ScreenshotSession({
   }, [session]);
   const areCaptureImagesReady = useMemo(() => {
     if (!session) return false;
-    if (session.monitors.length === 0) return true;
-    if (captureImageReadiness.sessionId !== session.id) return false;
-
-    return session.monitors.every((monitor) =>
-      captureImageReadiness.monitorIds.has(monitor.id),
-    );
-  }, [captureImageReadiness, session]);
+    return hydratedCaptureSessionId === session.id;
+  }, [hydratedCaptureSessionId, session]);
   const snapTargetRects = useMemo(
     () => captureCandidates.map((candidate) => candidate.rect),
     [captureCandidates],
@@ -674,83 +366,138 @@ export default function ScreenshotSession({
       height: selectionBounds.height,
     };
   }, [selectionBounds]);
+  const {
+    canvasRef: selectionOverlayCanvasRef,
+    cssSize: selectionOverlayCssSize,
+    pixelRatio: selectionOverlayPixelRatio,
+    paintFrame: paintSelectionOverlayFrame,
+    schedulePaint: scheduleSelectionOverlayPaint,
+    reset: resetSelectionOverlay,
+    getCurrentFrame: getSelectionOverlayCurrentFrame,
+  } = useCaptureSelectionOverlay({
+    status,
+    selectionBounds,
+    selection,
+    viewportBounds,
+    cursorPointRef,
+    draftSelectionRef,
+    hoverSelectionRef,
+  });
   const selectionViewportRect = useMemo<LogicalRect | null>(() => {
     if (!selection || !selectionBounds) return null;
 
     return virtualRectToViewportRect(selection, selectionBounds);
   }, [selection, selectionBounds]);
-  const hoverSelectionViewportRect = useMemo<LogicalRect | null>(() => {
-    if (!hoverSelection || !selectionBounds || selection) return null;
-
-    return virtualRectToViewportRect(hoverSelection, selectionBounds);
-  }, [hoverSelection, selection, selectionBounds]);
   const cursorViewportPoint = useMemo<Point | null>(() => {
     if (!cursorPoint || !selectionBounds) return null;
 
     return virtualPointToViewportPoint(cursorPoint, selectionBounds);
   }, [cursorPoint, selectionBounds]);
+  const {
+    cursorInMonitorPoint,
+    cursorMonitor,
+    hasHydratedPixelSource,
+    isMagnifierShown,
+    shouldTrackMagnifierCursor,
+  } = useMemo(
+    () =>
+      getCaptureMagnifierRuntimeState({
+        session,
+        status,
+        cursorPoint,
+        cursorViewportPoint,
+        viewportBounds,
+        isMagnifierRequested,
+      }),
+    [
+      cursorPoint,
+      cursorViewportPoint,
+      isMagnifierRequested,
+      session,
+      status,
+      viewportBounds,
+    ],
+  );
   const selectedAnnotationBounds = useMemo<LogicalRect | null>(() => {
-    if (
-      annotationMoveGesture ||
-      selectedAnnotationIndex === null ||
-      !annotations[selectedAnnotationIndex]
-    ) {
-      return null;
-    }
-
-    return getAnnotationBounds(annotations[selectedAnnotationIndex]);
+    return getCaptureSelectedAnnotationBounds({
+      annotations,
+      selectedAnnotationIndex,
+      annotationMoveGesture,
+    });
   }, [annotationMoveGesture, annotations, selectedAnnotationIndex]);
-  const cursorMonitor = useMemo<MonitorSnapshotView | null>(() => {
-    if (!session || !cursorPoint) return null;
-
-    return getMonitorAtVirtualPoint(session.monitors, cursorPoint);
-  }, [cursorPoint, session]);
-  const cursorInMonitorPoint = useMemo<Point | null>(() => {
-    if (!cursorPoint || !cursorMonitor) return null;
-
-    return {
-      x: cursorPoint.x - cursorMonitor.logical_bounds.x,
-      y: cursorPoint.y - cursorMonitor.logical_bounds.y,
-    };
-  }, [cursorMonitor, cursorPoint]);
   const toolbarPosition = useMemo(() => {
     if (!selectionViewportRect || !viewportBounds || status !== 'preview') return null;
 
     return getToolbarPosition(selectionViewportRect, viewportBounds, TOOLBAR_SIZE, TOOLBAR_GAP);
   }, [selectionViewportRect, status, viewportBounds]);
-  const isMagnifierShown = shouldShowMagnifier({
-    requested: isMagnifierRequested,
-    automatic: status === 'selecting',
-    hasCursorMonitor: Boolean(cursorMonitor),
-    hasViewportCursor: Boolean(cursorViewportPoint),
-    hasImageCursor: Boolean(cursorInMonitorPoint),
-    hasViewportBounds: Boolean(viewportBounds),
-  });
 
-  const resetCaptureImageReadiness = useCallback(() => {
-    setCaptureImageReadiness({
-      sessionId: null,
-      monitorIds: new Set(),
-    });
+  const setStartPointWithRef = useCallback((point: Point | null) => {
+    startPointRef.current = point;
+    setStartPoint(point);
   }, []);
 
-  const markCaptureImageReady = useCallback((sessionId: string, monitorId: string) => {
-    setCaptureImageReadiness((previous) => {
-      const monitorIds =
-        previous.sessionId === sessionId ? previous.monitorIds : new Set<string>();
-      if (monitorIds.has(monitorId)) return previous;
+  const syncHoverSelection = useCallback(
+    (nextHoverSelection: LogicalRect | null) => {
+      if (areRectsEqual(hoverSelectionRef.current, nextHoverSelection)) return;
 
-      const nextMonitorIds = new Set(monitorIds);
-      nextMonitorIds.add(monitorId);
+      hoverSelectionRef.current = nextHoverSelection;
+      setHoverSelection(nextHoverSelection);
+      scheduleSelectionOverlayPaint(null, nextHoverSelection, null);
+    },
+    [scheduleSelectionOverlayPaint],
+  );
 
-      return {
-        sessionId,
-        monitorIds: nextMonitorIds,
-      };
+  useEffect(() => {
+    if (!session || !selectionBounds) return;
+
+    const canPoll = () =>
+      shouldPollCaptureHoverSelection({
+        status,
+        hasSession: Boolean(session),
+        hasSelectionBounds: Boolean(selectionBounds),
+        hasActiveStartPoint: Boolean(startPointRef.current ?? startPoint),
+        hasEditGesture: Boolean(editGesture),
+      });
+
+    return startCaptureHoverSelectionPolling({
+      sessionId: session.id,
+      candidates: captureCandidates,
+      shouldTrackMagnifierCursor,
+      intervalMs: CAPTURE_HOVER_POLL_INTERVAL_MS,
+      canPoll,
+      getCursorPosition: currentCaptureCursorPosition,
+      setCursorPointRef: (point) => {
+        cursorPointRef.current = point;
+      },
+      setCursorPoint,
+      scheduleSelectionOverlayPaint,
+      syncHoverSelection,
+      setTimeout: window.setTimeout,
+      clearTimeout: window.clearTimeout,
     });
+  }, [
+    captureCandidates,
+    editGesture,
+    selectionBounds,
+    session,
+    scheduleSelectionOverlayPaint,
+    shouldTrackMagnifierCursor,
+    startPoint,
+    status,
+    syncHoverSelection,
+  ]);
+
+  const resetCaptureImageReadiness = useCallback(() => {
+    captureSnapshotHydrationRef.current = null;
+    setHydratedCaptureSessionId(null);
   }, []);
 
   const resetCaptureInteractionState = useCallback(() => {
+    startPointRef.current = null;
+    cursorPointRef.current = null;
+    draftSelectionRef.current = null;
+    hoverSelectionRef.current = null;
+    resetSelectionOverlay();
     setStartPoint(null);
     setCursorPoint(null);
     setSelection(null);
@@ -770,13 +517,12 @@ export default function ScreenshotSession({
     setCursorColor(null);
     setColorSampleFormat('hex');
     setIsMagnifierRequested(false);
-    setSampleCanvasVersion(0);
-    setIsRenderingOutput(false);
+    setRenderingOutput(false);
+    isCompletingCaptureRef.current = false;
     setIncludeCapturedCursor(false);
     setError(null);
-    setIsCaptureSurfaceVisible(false);
     resetCaptureImageReadiness();
-  }, [resetCaptureImageReadiness]);
+  }, [resetCaptureImageReadiness, resetSelectionOverlay]);
 
   const resetSessionState = useCallback(() => {
     setStatus('idle');
@@ -784,10 +530,58 @@ export default function ScreenshotSession({
     resetCaptureInteractionState();
   }, [resetCaptureInteractionState]);
 
+  const applyLoadedCaptureHostSession = useCallback(({
+    cursorPoint,
+    hoverSelection,
+    session: nextSession,
+  }: LoadedCaptureHostSession) => {
+    cursorPointRef.current = cursorPoint;
+    hoverSelectionRef.current = hoverSelection;
+    setHoverSelection(hoverSelection);
+    setSession(nextSession);
+    setStatus('selecting');
+  }, []);
+
+  const markCaptureFrontendPerf = useCallback(
+    (event: string, sessionId?: string | null) => {
+      const perf = captureFrontendPerfRef.current;
+      if (!perf) return;
+
+      void logCaptureFrontendPerf({
+        event,
+        mode: perf.mode,
+        sessionId: sessionId ?? perf.sessionId,
+        elapsedMs: performance.now() - perf.startMs,
+      }).catch(() => undefined);
+    },
+    [],
+  );
+
+  const ensureCaptureSnapshotsHydrated = useCallback((sessionId: string) => {
+    return ensureCaptureHostSnapshotsHydrated({
+      sessionId,
+      getCurrentHydration: () => captureSnapshotHydrationRef.current,
+      setCurrentHydration: (hydration) => {
+        captureSnapshotHydrationRef.current = hydration;
+      },
+      hydrateSnapshots: hydrateCaptureSessionSnapshots,
+      clearHydratedSession: () => setHydratedCaptureSessionId(null),
+      applyHydratedSession: (hydratedSessionId, hydratedSession) => {
+        setSession((currentSession) =>
+          currentSession?.id === hydratedSessionId
+            ? hydratedSession
+            : currentSession,
+        );
+      },
+      markHydratedSession: setHydratedCaptureSessionId,
+      markSnapshotsHydrated: (hydratedSessionId) =>
+        markCaptureFrontendPerf('snapshots_hydrated', hydratedSessionId),
+    });
+  }, [markCaptureFrontendPerf]);
+
   const finishCurrentCaptureSession = useCallback(
     async (sessionId: string) => {
       await finishCaptureSession({
-        invoke,
         sessionId,
         onInactive,
         resetSessionState,
@@ -797,59 +591,133 @@ export default function ScreenshotSession({
   );
 
   const cancelSession = useCallback(async () => {
-    const sessionId = session?.id;
-
-    if (sessionId) {
-      try {
-        await invoke('cancel_capture_session', { sessionId });
-      } catch (err) {
-        console.error('Failed to cancel capture session:', err);
-      }
-    }
-
-    try {
-      await closeInactiveCaptureSession({ onInactive, resetSessionState });
-    } catch (err) {
-      setError(err instanceof Error ? err.message : String(err));
-      setStatus('error');
-    }
-  }, [onInactive, resetSessionState, session?.id]);
+    await cancelCaptureSessionFlow({
+      sessionId: session?.id,
+      isCancelling: () => isCancellingSessionRef.current,
+      setCancelling: (isCancelling) => {
+        isCancellingSessionRef.current = isCancelling;
+      },
+      finishSession: finishCurrentCaptureSession,
+      closeInactiveSession: () =>
+        closeInactiveCaptureSession({ onInactive, resetSessionState }),
+      onError: (err) => {
+        setError(err instanceof Error ? err.message : String(err));
+        setStatus('error');
+      },
+    });
+  }, [finishCurrentCaptureSession, onInactive, resetSessionState, session?.id]);
 
   const startSession = useCallback(async (nextMode: CaptureMode, sessionId?: string) => {
-    hasRevealedCaptureWindowRef.current = false;
-    setStatus('loading');
-    setMode(nextMode);
-    resetCaptureInteractionState();
-
-    try {
-      const nextSession = sessionId
-        ? await invoke<CaptureSessionView>('get_capture_session', { sessionId })
-        : await invoke<CaptureSessionView>('create_capture_session');
-      setSession(nextSession);
-      setStatus('selecting');
-    } catch (err) {
-      setError(err instanceof Error ? err.message : String(err));
-      setStatus('error');
-    }
-  }, [resetCaptureInteractionState]);
-
-  const recordLastSelection = useCallback((rect: LogicalRect) => {
-    try {
-      saveLastCaptureSelection(window.localStorage, rect);
-    } catch (err) {
-      console.warn('Failed to remember capture selection:', err);
-    }
-  }, []);
+    await runCaptureHostSessionStart({
+      mode: nextMode,
+      sessionId,
+      now: () => performance.now(),
+      setCancelling: (isCancelling) => {
+        isCancellingSessionRef.current = isCancelling;
+      },
+      setRevealed: (hasRevealed) => {
+        hasRevealedCaptureWindowRef.current = hasRevealed;
+      },
+      showLoading: (mode) => {
+        setStatus('loading');
+        setMode(mode);
+      },
+      resetInteractionState: resetCaptureInteractionState,
+      setPerfState: (state) => {
+        captureFrontendPerfRef.current = state;
+      },
+      setLoadedPerfSessionId: (loadedSessionId) => {
+        if (captureFrontendPerfRef.current) {
+          captureFrontendPerfRef.current.sessionId = loadedSessionId;
+        }
+      },
+      markPerf: markCaptureFrontendPerf,
+      loadSession: () =>
+        loadCaptureHostSession({
+          loadSession: () =>
+            sessionId ? getCaptureSession(sessionId) : createCaptureSession(),
+          getCurrentCursorPosition: currentCaptureCursorPosition,
+        }),
+      applyLoadedSession: applyLoadedCaptureHostSession,
+      onError: (err) => {
+        setError(err instanceof Error ? err.message : String(err));
+        setStatus('error');
+      },
+    });
+  }, [
+    applyLoadedCaptureHostSession,
+    markCaptureFrontendPerf,
+    resetCaptureInteractionState,
+  ]);
 
   const recordSuccessfulSelection = useCallback(
     (
-      action: Parameters<typeof shouldRecordSuccessfulCaptureSelection>[0],
+      action: CaptureCompletionAction,
       rect: LogicalRect,
     ) => {
-      if (!shouldRecordSuccessfulCaptureSelection(action)) return;
-      recordLastSelection(rect);
+      try {
+        recordHostSuccessfulCaptureSelection(window.localStorage, action, rect);
+      } catch (err) {
+        console.warn('Failed to remember capture selection:', err);
+      }
     },
-    [recordLastSelection],
+    [],
+  );
+
+  const runCaptureRuntimeEffects = useCallback(
+    async (
+      effects: CaptureRuntimeEffect[],
+      rect: LogicalRect,
+      nextAnnotations: AnnotationCommand[] = [],
+    ) => {
+      if (!session) return;
+
+      await runHostCaptureRuntimeEffects(effects, {
+        sessionId: session.id,
+        rect,
+        annotations: nextAnnotations,
+        includeCursor: shouldIncludeCapturedCursor,
+        screenshotSavePath,
+        recordSuccessfulSelection,
+        finishCaptureSession: finishCurrentCaptureSession,
+      });
+    },
+    [
+      finishCurrentCaptureSession,
+      recordSuccessfulSelection,
+      runHostCaptureRuntimeEffects,
+      screenshotSavePath,
+      session,
+      shouldIncludeCapturedCursor,
+    ],
+  );
+
+  const runCaptureCompletionAction = useCallback(
+    async (
+      action: CaptureCompletionAction,
+      rect: LogicalRect,
+      nextAnnotations: AnnotationCommand[] = [],
+    ) => {
+      if (!session) return;
+
+      await runHostCaptureCompletionAction(action, {
+        sessionId: session.id,
+        rect,
+        annotations: nextAnnotations,
+        includeCursor: shouldIncludeCapturedCursor,
+        screenshotSavePath,
+        recordSuccessfulSelection,
+        finishCaptureSession: finishCurrentCaptureSession,
+      });
+    },
+    [
+      finishCurrentCaptureSession,
+      recordSuccessfulSelection,
+      runHostCaptureCompletionAction,
+      screenshotSavePath,
+      session,
+      shouldIncludeCapturedCursor,
+    ],
   );
 
   const renderSelectionPreview = useCallback(
@@ -860,101 +728,104 @@ export default function ScreenshotSession({
     ) => {
       if (!session) return;
 
-      setIsRenderingOutput(true);
-      setPreviewImageBase64(null);
-      setError(null);
-
-      try {
-        const base64 = await invoke<string>('render_capture_output', {
-          sessionId: session.id,
-          rect,
-          annotations: nextAnnotations,
-          ...(includeCursor ? { includeCursor } : {}),
-        });
-        setPreviewImageBase64(base64);
-
-        const selectionFlow = getCaptureSelectionFlowForMode(mode);
-        if (selectionFlow !== 'preview') {
-          const ocrResult = await invoke<OcrResult>('run_capture_ocr', {
-            sessionId: session.id,
-            rect,
-          });
-          await invoke(
-            selectionFlow === 'ocr-translate'
-              ? 'open_translation_result_window'
-              : 'open_result_window',
-            { text: ocrResult.text },
-          );
-          recordSuccessfulSelection('ocr', rect);
-          await finishCurrentCaptureSession(session.id);
-        }
-      } catch (err) {
-        setError(err instanceof Error ? err.message : String(err));
-        setStatus('error');
-      } finally {
-        setIsRenderingOutput(false);
-      }
+      await runCaptureHostPreviewRender({
+        sessionId: session.id,
+        rect,
+        annotations: nextAnnotations,
+        includeCursor,
+        setRendering: setRenderingOutput,
+        clearPreview: () => setPreviewImageBase64(null),
+        clearError: () => setError(null),
+        setPreviewImage: setPreviewImageBase64,
+        onError: (err) => {
+          setError(err instanceof Error ? err.message : String(err));
+          setStatus('error');
+        },
+      });
     },
     [
       annotations,
-      finishCurrentCaptureSession,
-      mode,
-      recordSuccessfulSelection,
       session,
       shouldIncludeCapturedCursor,
     ],
   );
 
   const commitTextDraftToHistory = useCallback(() => {
-    if (!textDraft) return annotationHistory;
-
-    const nextHistory = commitTextAnnotationDraft(
+    const commitResult = commitCaptureEditorTextDraft({
       annotationHistory,
+      selectedAnnotationIndex,
       textDraft,
       annotationStyle,
-      textDraftAnnotationIndex ?? undefined,
-    );
-    setTextDraft(null);
-    setTextDraftAnnotationIndex(null);
-    if (nextHistory !== annotationHistory) {
-      setSelectedAnnotationIndex(null);
-      setAnnotationHistory(nextHistory);
+      textDraftAnnotationIndex,
+    });
+
+    setTextDraft(commitResult.textDraft);
+    setTextDraftAnnotationIndex(commitResult.textDraftAnnotationIndex);
+    if (commitResult.selectedAnnotationIndex !== selectedAnnotationIndex) {
+      setSelectedAnnotationIndex(commitResult.selectedAnnotationIndex);
+    }
+    if (commitResult.annotationHistory !== annotationHistory) {
+      setAnnotationHistory(commitResult.annotationHistory);
     }
 
-    return nextHistory;
-  }, [annotationHistory, annotationStyle, textDraft, textDraftAnnotationIndex]);
+    return commitResult.annotationHistory;
+  }, [
+    annotationHistory,
+    annotationStyle,
+    selectedAnnotationIndex,
+    textDraft,
+    textDraftAnnotationIndex,
+  ]);
 
-  const copySelection = useCallback(async () => {
+  const completePreviewSelection = useCallback(async (
+    action: PreviewCaptureCompletionAction,
+    {
+      commitTextDraft = true,
+      guardCompletion = false,
+    }: {
+      commitTextDraft?: boolean;
+      guardCompletion?: boolean;
+    } = {},
+  ) => {
     if (!session || !selection) return;
 
-    setIsRenderingOutput(true);
-    setError(null);
+    await runCaptureHostCompletionFlow({
+      guardCompletion,
+      isCompleting: () => isCompletingCaptureRef.current,
+      setCompleting: (isCompleting) => {
+        isCompletingCaptureRef.current = isCompleting;
+      },
+      setRendering: setRenderingOutput,
+      clearError: () => setError(null),
+      runCompletion: async () => {
+        if (commitTextDraft) {
+          const outputHistory = commitTextDraftToHistory();
+          await runCaptureCompletionAction(
+            action,
+            selection,
+            outputHistory.annotations,
+          );
+          return;
+        }
 
-    try {
-      const outputHistory = commitTextDraftToHistory();
-      await copyCaptureSelection(
-        invoke,
-        session.id,
-        selection,
-        outputHistory.annotations,
-        shouldIncludeCapturedCursor,
-      );
-      recordSuccessfulSelection('copy', selection);
-      await finishCurrentCaptureSession(session.id);
-    } catch (err) {
-      setError(err instanceof Error ? err.message : String(err));
-      setStatus('error');
-    } finally {
-      setIsRenderingOutput(false);
-    }
+        await runCaptureCompletionAction(action, selection);
+      },
+      onError: (err) => {
+        setError(err instanceof Error ? err.message : String(err));
+        setStatus('error');
+      },
+    });
   }, [
     commitTextDraftToHistory,
-    finishCurrentCaptureSession,
-    recordSuccessfulSelection,
+    runCaptureCompletionAction,
     selection,
     session,
-    shouldIncludeCapturedCursor,
   ]);
+
+  const copySelection = useCallback(
+    () => completePreviewSelection('copy', { guardCompletion: true }),
+    [completePreviewSelection],
+  );
 
   const completeCandidateSelection = useCallback(async (
     rect: LogicalRect,
@@ -962,86 +833,55 @@ export default function ScreenshotSession({
   ) => {
     if (!session) return;
 
-    setIsRenderingOutput(true);
-    setError(null);
+    await runCaptureHostCompletionFlow({
+      guardCompletion: true,
+      isCompleting: () => isCompletingCaptureRef.current,
+      setCompleting: (isCompleting) => {
+        isCompletingCaptureRef.current = isCompleting;
+      },
+      setRendering: setRenderingOutput,
+      clearError: () => setError(null),
+      runCompletion: () => runCaptureCompletionAction(action, rect),
+      onError: (err) => {
+        setError(err instanceof Error ? err.message : String(err));
+        setStatus('error');
+      },
+    });
+  }, [
+    runCaptureCompletionAction,
+    session,
+  ]);
 
-    try {
-      if (action === 'copy') {
-        await copyCaptureSelection(
-          invoke,
-          session.id,
-          rect,
-          [],
-          shouldIncludeCapturedCursor,
-        );
-      } else if (action === 'save') {
-        await saveCaptureSelection(
-          invoke,
-          session.id,
-          rect,
-          [],
-          shouldIncludeCapturedCursor,
-        );
-      } else if (action === 'quick-save') {
-        await quickSaveCaptureSelection(
-          invoke,
-          session.id,
-          rect,
-          [],
-          screenshotSavePath,
-          shouldIncludeCapturedCursor,
-        );
-      } else if (action === 'print') {
-        await printCaptureSelection(
-          invoke,
-          session.id,
-          rect,
-          [],
-          printBase64PngImage,
-          shouldIncludeCapturedCursor,
-        );
-      } else if (action === 'ocr' || action === 'ocr-translate') {
-        const ocrResult = await invoke<OcrResult>('run_capture_ocr', {
-          sessionId: session.id,
-          rect,
-        });
-        await invoke(
-          action === 'ocr-translate'
-            ? 'open_translation_result_window'
-            : 'open_result_window',
-          { text: ocrResult.text },
-        );
-      } else {
-        await invoke('output_capture', {
-          sessionId: session.id,
-          rect,
-          annotations: [],
-          ...(shouldIncludeCapturedCursor ? { includeCursor: true } : {}),
-          action: { type: 'pin' },
-        });
-      }
+  const handleNativeCopyRequest = useCallback(() => {
+    if (status === 'preview') {
+      void copySelection();
+      return;
+    }
 
-      recordSuccessfulSelection(action, rect);
-      await finishCurrentCaptureSession(session.id);
-    } catch (err) {
-      setError(err instanceof Error ? err.message : String(err));
-      setStatus('error');
-    } finally {
-      setIsRenderingOutput(false);
+    const activeStartPoint = startPointRef.current ?? startPoint;
+    const activeHoverSelection = hoverSelectionRef.current ?? hoverSelection;
+    if (
+      status === 'selecting' &&
+      !textDraft &&
+      activeStartPoint === null &&
+      activeHoverSelection
+    ) {
+      void completeCandidateSelection(activeHoverSelection, 'copy');
     }
   }, [
-    finishCurrentCaptureSession,
-    recordSuccessfulSelection,
-    screenshotSavePath,
-    session,
-    shouldIncludeCapturedCursor,
+    completeCandidateSelection,
+    copySelection,
+    hoverSelection,
+    startPoint,
+    status,
+    textDraft,
   ]);
 
   const copyCurrentColor = useCallback(async () => {
     if (!cursorColor) return;
 
     try {
-      await navigator.clipboard.writeText(
+      await writeClipboardText(
         colorSampleToClipboardText(cursorColor, colorSampleFormat),
       );
     } catch (err) {
@@ -1050,180 +890,50 @@ export default function ScreenshotSession({
     }
   }, [colorSampleFormat, cursorColor]);
 
-  const saveSelection = useCallback(async () => {
-    if (!session || !selection) return;
+  const saveSelection = useCallback(
+    () => completePreviewSelection('save'),
+    [completePreviewSelection],
+  );
 
-    setIsRenderingOutput(true);
-    setError(null);
+  const quickSaveSelection = useCallback(
+    () => completePreviewSelection('quick-save'),
+    [completePreviewSelection],
+  );
 
-    try {
-      const outputHistory = commitTextDraftToHistory();
-      await saveCaptureSelection(
-        invoke,
-        session.id,
-        selection,
-        outputHistory.annotations,
-        shouldIncludeCapturedCursor,
-      );
-      recordSuccessfulSelection('save', selection);
-      await finishCurrentCaptureSession(session.id);
-    } catch (err) {
-      setError(err instanceof Error ? err.message : String(err));
-      setStatus('error');
-    } finally {
-      setIsRenderingOutput(false);
-    }
-  }, [
-    commitTextDraftToHistory,
-    finishCurrentCaptureSession,
-    recordSuccessfulSelection,
-    selection,
-    session,
-    shouldIncludeCapturedCursor,
-  ]);
+  const runOcrSelection = useCallback(
+    () => completePreviewSelection('ocr', { commitTextDraft: false }),
+    [completePreviewSelection],
+  );
 
-  const quickSaveSelection = useCallback(async () => {
-    if (!session || !selection) return;
-
-    setIsRenderingOutput(true);
-    setError(null);
-
-    try {
-      const outputHistory = commitTextDraftToHistory();
-      await quickSaveCaptureSelection(
-        invoke,
-        session.id,
-        selection,
-        outputHistory.annotations,
-        screenshotSavePath,
-        shouldIncludeCapturedCursor,
-      );
-      recordSuccessfulSelection('quick-save', selection);
-      await finishCurrentCaptureSession(session.id);
-    } catch (err) {
-      setError(err instanceof Error ? err.message : String(err));
-      setStatus('error');
-    } finally {
-      setIsRenderingOutput(false);
-    }
-  }, [
-    commitTextDraftToHistory,
-    finishCurrentCaptureSession,
-    recordSuccessfulSelection,
-    screenshotSavePath,
-    selection,
-    session,
-    shouldIncludeCapturedCursor,
-  ]);
-
-  const runOcrSelection = useCallback(async () => {
-    if (!session || !selection) return;
-
-    setIsRenderingOutput(true);
-    setError(null);
-
-    try {
-      const ocrResult = await invoke<OcrResult>('run_capture_ocr', {
-        sessionId: session.id,
-        rect: selection,
-      });
-      await invoke('open_result_window', { text: ocrResult.text });
-      recordSuccessfulSelection('ocr', selection);
-      await finishCurrentCaptureSession(session.id);
-    } catch (err) {
-      setError(err instanceof Error ? err.message : String(err));
-      setStatus('error');
-    } finally {
-      setIsRenderingOutput(false);
-    }
-  }, [
-    finishCurrentCaptureSession,
-    recordSuccessfulSelection,
-    selection,
-    session,
-  ]);
-
-  const pinSelection = useCallback(async () => {
-    if (!session || !selection) return;
-
-    setIsRenderingOutput(true);
-    setError(null);
-
-    try {
-      const outputHistory = commitTextDraftToHistory();
-      await invoke('output_capture', {
-        sessionId: session.id,
-        rect: selection,
-        annotations: outputHistory.annotations,
-        ...(shouldIncludeCapturedCursor ? { includeCursor: true } : {}),
-        action: { type: 'pin' },
-      });
-      recordSuccessfulSelection('pin', selection);
-      await finishCurrentCaptureSession(session.id);
-    } catch (err) {
-      setError(err instanceof Error ? err.message : String(err));
-      setStatus('error');
-    } finally {
-      setIsRenderingOutput(false);
-    }
-  }, [
-    commitTextDraftToHistory,
-    finishCurrentCaptureSession,
-    recordSuccessfulSelection,
-    selection,
-    session,
-    shouldIncludeCapturedCursor,
-  ]);
-
-  const printSelection = useCallback(async () => {
-    if (!session || !selection) return;
-
-    setIsRenderingOutput(true);
-    setError(null);
-
-    try {
-      const outputHistory = commitTextDraftToHistory();
-      await printCaptureSelection(
-        invoke,
-        session.id,
-        selection,
-        outputHistory.annotations,
-        printBase64PngImage,
-        shouldIncludeCapturedCursor,
-      );
-      recordSuccessfulSelection('print', selection);
-      await finishCurrentCaptureSession(session.id);
-    } catch (err) {
-      setError(err instanceof Error ? err.message : String(err));
-      setStatus('error');
-    } finally {
-      setIsRenderingOutput(false);
-    }
-  }, [
-    commitTextDraftToHistory,
-    finishCurrentCaptureSession,
-    recordSuccessfulSelection,
-    selection,
-    session,
-    shouldIncludeCapturedCursor,
-  ]);
+  const pinSelection = useCallback(
+    () => completePreviewSelection('pin'),
+    [completePreviewSelection],
+  );
 
   const refreshSession = useCallback(async () => {
-    if (!session) return;
-
-    hasRevealedCaptureWindowRef.current = false;
-    setStatus('loading');
-    resetCaptureInteractionState();
-
-    try {
-      const nextSession = await refreshCaptureSession(invoke, session.id);
-      setSession(nextSession);
-      setStatus('selecting');
-    } catch (err) {
-      setError(err instanceof Error ? err.message : String(err));
-      setStatus('error');
-    }
-  }, [resetCaptureInteractionState, session]);
+    await runCaptureHostSessionRefresh({
+      sessionId: session?.id,
+      setRevealed: (hasRevealed) => {
+        hasRevealedCaptureWindowRef.current = hasRevealed;
+      },
+      showLoading: () => setStatus('loading'),
+      resetInteractionState: resetCaptureInteractionState,
+      loadSession: (sessionId) =>
+        loadCaptureHostSession({
+          loadSession: () => refreshCaptureSession(sessionId),
+          getCurrentCursorPosition: currentCaptureCursorPosition,
+        }),
+      applyLoadedSession: applyLoadedCaptureHostSession,
+      onError: (err) => {
+        setError(err instanceof Error ? err.message : String(err));
+        setStatus('error');
+      },
+    });
+  }, [
+    applyLoadedCaptureHostSession,
+    resetCaptureInteractionState,
+    session?.id,
+  ]);
 
   const undoAnnotation = useCallback(() => {
     if (!selection || !canUndoAnnotation) return;
@@ -1250,26 +960,20 @@ export default function ScreenshotSession({
       return false;
     }
 
-    const nextGesture = undoAnnotationGesturePoint(annotationGesture);
-    if (!nextGesture) {
+    const nextDraft = undoPolylineCaptureGesture({
+      gesture: annotationGesture,
+      selection,
+      cursorPoint,
+      annotationStyle,
+    });
+    if (!nextDraft) {
       setAnnotationGesture(null);
       setDraftAnnotation(null);
       return true;
     }
 
-    const fallbackPoint =
-      nextGesture.points?.[nextGesture.points.length - 1] ?? nextGesture.startPoint;
-    const localPoint = cursorPoint
-      ? clampPointToRect(
-          { x: cursorPoint.x - selection.x, y: cursorPoint.y - selection.y },
-          selection,
-        )
-      : fallbackPoint;
-
-    setAnnotationGesture(nextGesture);
-    setDraftAnnotation(
-      annotationFromGestureDraft(nextGesture, localPoint, annotationStyle),
-    );
+    setAnnotationGesture(nextDraft.gesture);
+    setDraftAnnotation(nextDraft.draftAnnotation);
     return true;
   }, [annotationGesture, annotationStyle, cursorPoint, selection]);
 
@@ -1310,102 +1014,21 @@ export default function ScreenshotSession({
     selection,
   ]);
 
-  const nudgeSelectedAnnotation = useCallback(
-    (delta: Point) => {
-      if (
-        !selection ||
-        selectedAnnotationIndex === null ||
-        !annotations[selectedAnnotationIndex]
-      ) {
-        return;
-      }
-
-      const nextAnnotation = moveAnnotationByDelta(
-        annotations[selectedAnnotationIndex],
-        delta,
-      );
-      const nextHistory = replaceAnnotationInHistory(
-        annotationHistory,
-        selectedAnnotationIndex,
-        nextAnnotation,
-      );
-      if (nextHistory === annotationHistory) return;
-
-      setAnnotationHistory(nextHistory);
-      void renderSelectionPreview(selection, nextHistory.annotations);
-    },
-    [
-      annotationHistory,
-      annotations,
-      renderSelectionPreview,
-      selectedAnnotationIndex,
-      selection,
-    ],
-  );
-
-  const syncToolbarStyleFromAnnotation = useCallback(
-    (annotation: AnnotationCommand) => {
-      if (annotation.type === 'mosaic') {
-        setAnnotationStyle((style) => ({
-          ...style,
-          strokeWidth: annotation.block_size,
-        }));
-        return;
-      }
-
-      if (annotation.type === 'blur') {
-        setAnnotationStyle((style) => ({
-          ...style,
-          strokeWidth: annotation.radius,
-        }));
-        return;
-      }
-
-      if (annotation.type === 'text') {
-        setAnnotationStyle((style) => ({
-          ...style,
-          color: annotation.color,
-        }));
-        setTextFontSize(annotation.font_size);
-        return;
-      }
-
-      setAnnotationStyle({
-        color: annotation.color,
-        strokeWidth: annotation.stroke_width,
-        filled:
-          annotation.type === 'rectangle' || annotation.type === 'ellipse'
-            ? annotation.filled
-            : false,
-      });
-    },
-    [],
-  );
-
   const applySelectedAnnotationStyle = useCallback(
     (nextStyle: AnnotationStyle, nextTextFontSize: number) => {
       setAnnotationStyle(nextStyle);
       setTextFontSize(nextTextFontSize);
 
-      if (
-        !selection ||
-        textDraft ||
-        selectedAnnotationIndex === null ||
-        !annotations[selectedAnnotationIndex]
-      ) {
-        return;
-      }
+      if (!selection) return;
 
-      const nextAnnotation = applyAnnotationStyle(
-        annotations[selectedAnnotationIndex],
+      const nextHistory = applyStyleToSelectedAnnotationHistory({
+        annotationHistory,
+        annotations,
+        selectedAnnotationIndex,
+        textDraftActive: textDraft !== null,
         nextStyle,
         nextTextFontSize,
-      );
-      const nextHistory = replaceAnnotationInHistory(
-        annotationHistory,
-        selectedAnnotationIndex,
-        nextAnnotation,
-      );
+      });
       if (nextHistory === annotationHistory) return;
 
       setAnnotationHistory(nextHistory);
@@ -1425,23 +1048,15 @@ export default function ScreenshotSession({
     (direction: AnnotationSizeDirection) => {
       if (textDraft) return;
 
-      if (isTextSizingActive) {
-        applySelectedAnnotationStyle(
-          annotationStyle,
-          nextTextFontSize(textFontSize, direction),
-        );
-        return;
-      }
-
-      applySelectedAnnotationStyle(
-        {
-          ...annotationStyle,
-          strokeWidth: nextAnnotationStrokeWidth(
-            annotationStyle.strokeWidth,
-            direction,
-          ),
-        },
+      const nextToolbarState = planCaptureAnnotationSizeAdjustment({
+        annotationStyle,
         textFontSize,
+        direction,
+        isTextSizingActive,
+      });
+      applySelectedAnnotationStyle(
+        nextToolbarState.annotationStyle,
+        nextToolbarState.textFontSize,
       );
     },
     [
@@ -1457,12 +1072,14 @@ export default function ScreenshotSession({
     (color: AnnotationColor) => {
       if (textDraft) return;
 
-      applySelectedAnnotationStyle(
-        {
-          ...annotationStyle,
-          color,
-        },
+      const nextToolbarState = planCaptureAnnotationColorSelection({
+        annotationStyle,
         textFontSize,
+        color,
+      });
+      applySelectedAnnotationStyle(
+        nextToolbarState.annotationStyle,
+        nextToolbarState.textFontSize,
       );
     },
     [
@@ -1476,17 +1093,20 @@ export default function ScreenshotSession({
   const toggleAnnotationFill = useCallback(() => {
     if (textDraft || !isFillModeActive) return;
 
-    applySelectedAnnotationStyle(
-      {
-        ...annotationStyle,
-        filled: !annotationStyle.filled,
-      },
+    const nextToolbarState = planCaptureAnnotationFillToggle({
+      annotationStyle,
       textFontSize,
+    });
+    applySelectedAnnotationStyle(
+      nextToolbarState.annotationStyle,
+      nextToolbarState.textFontSize,
     );
   }, [
     annotationStyle,
     applySelectedAnnotationStyle,
     isFillModeActive,
+    mode,
+    scheduleSelectionOverlayPaint,
     textDraft,
     textFontSize,
   ]);
@@ -1503,24 +1123,48 @@ export default function ScreenshotSession({
     selection,
   ]);
 
+  const updateTextDraftText = useCallback((text: string) => {
+    setTextDraft((draft) =>
+      draft ? updateTextAnnotationDraft(draft, text) : draft,
+    );
+  }, []);
+
+  const discardTextDraft = useCallback(() => {
+    setTextDraft(null);
+    setTextDraftAnnotationIndex(null);
+    if (textDraftAnnotationIndex !== null && selection) {
+      void renderSelectionPreview(selection, annotations);
+    }
+  }, [
+    annotations,
+    renderSelectionPreview,
+    selection,
+    textDraftAnnotationIndex,
+  ]);
+
   const commitAnnotationGestureAtPoint = useCallback(
     (localPoint: Point, constrainGesture: boolean) => {
       if (!annotationGesture || !selection) return false;
 
-      const nextAnnotation = completeAnnotationGesture(
+      const commitResult = completeCaptureEditorGesture({
+        annotationHistory,
+        selectedAnnotationIndex,
         annotationGesture,
         localPoint,
         annotationStyle,
         constrainGesture,
-      );
-      setAnnotationGesture(null);
-      setDraftAnnotation(null);
-      if (!nextAnnotation) return true;
+      });
+      if (!commitResult) return false;
 
-      const nextHistory = addAnnotationToHistory(annotationHistory, nextAnnotation);
-      setSelectedAnnotationIndex(null);
-      setAnnotationHistory(nextHistory);
-      void renderSelectionPreview(selection, nextHistory.annotations);
+      setAnnotationGesture(commitResult.annotationGesture);
+      setDraftAnnotation(commitResult.draftAnnotation);
+      if (commitResult.selectedAnnotationIndex !== selectedAnnotationIndex) {
+        setSelectedAnnotationIndex(commitResult.selectedAnnotationIndex);
+      }
+      if (commitResult.annotationHistory !== annotationHistory) {
+        setAnnotationHistory(commitResult.annotationHistory);
+        void renderSelectionPreview(selection, commitResult.annotationHistory.annotations);
+      }
       return true;
     },
     [
@@ -1528,25 +1172,35 @@ export default function ScreenshotSession({
       annotationHistory,
       annotationStyle,
       renderSelectionPreview,
+      selectedAnnotationIndex,
       selection,
     ],
   );
 
   const dismissCaptureLayer = useCallback(() => {
-    if (textDraft) {
+    const dismissAction = getCaptureEditorDismissAction({
+      hasTextDraft: textDraft !== null,
+      hasAnnotationMoveGesture: annotationMoveGesture !== null,
+      hasDraftSelectionMoveGesture: draftSelectionMoveGesture !== null,
+      hasSelectedAnnotation: selectedAnnotationIndex !== null,
+      hasActiveAnnotationTool: activeAnnotationTool !== null,
+      hasAnnotationGesture: annotationGesture !== null,
+    });
+
+    if (dismissAction === 'clear-text-draft') {
       setTextDraft(null);
       setTextDraftAnnotationIndex(null);
-    } else if (annotationMoveGesture) {
+    } else if (dismissAction === 'revert-annotation-move') {
       setAnnotationMoveGesture(null);
       setDraftAnnotation(null);
       if (selection) {
         void renderSelectionPreview(selection, annotations);
       }
-    } else if (draftSelectionMoveGesture) {
+    } else if (dismissAction === 'clear-draft-selection-move') {
       setDraftSelectionMoveGesture(null);
-    } else if (selectedAnnotationIndex !== null) {
+    } else if (dismissAction === 'clear-selected-annotation') {
       setSelectedAnnotationIndex(null);
-    } else if (activeAnnotationTool || annotationGesture) {
+    } else if (dismissAction === 'clear-active-annotation-tool') {
       setActiveAnnotationTool(null);
       setAnnotationGesture(null);
       setDraftAnnotation(null);
@@ -1567,89 +1221,137 @@ export default function ScreenshotSession({
   ]);
 
   const resetPreviewSelection = useCallback(() => {
-    setStartPoint(null);
-    setSelection(null);
-    setHoverSelection(null);
-    setEditGesture(null);
-    setPreviewImageBase64(null);
-    setIsRenderingOutput(false);
-    setActiveAnnotationTool(null);
-    setAnnotationGesture(null);
-    setDraftAnnotation(null);
-    setSelectedAnnotationIndex(null);
-    setAnnotationMoveGesture(null);
-    setDraftSelectionMoveGesture(null);
-    setTextDraft(null);
-    setTextDraftAnnotationIndex(null);
-    setAnnotationHistory(emptyAnnotationHistory());
-    setIsMagnifierRequested(false);
-    setStatus('selecting');
-  }, []);
+    startPointRef.current = null;
+    cursorPointRef.current = null;
+    draftSelectionRef.current = null;
+    hoverSelectionRef.current = null;
+    resetSelectionOverlay();
+    const resetState = createCapturePreviewResetState();
+    setStartPoint(resetState.startPoint);
+    setCursorPoint(resetState.cursorPoint);
+    setSelection(resetState.selection);
+    setHoverSelection(resetState.hoverSelection);
+    setEditGesture(resetState.editGesture);
+    setPreviewImageBase64(resetState.previewImageBase64);
+    setRenderingOutput(resetState.renderingOutput);
+    setActiveAnnotationTool(resetState.activeAnnotationTool);
+    setAnnotationGesture(resetState.annotationGesture);
+    setDraftAnnotation(resetState.draftAnnotation);
+    setSelectedAnnotationIndex(resetState.selectedAnnotationIndex);
+    setAnnotationMoveGesture(resetState.annotationMoveGesture);
+    setDraftSelectionMoveGesture(resetState.draftSelectionMoveGesture);
+    setTextDraft(resetState.textDraft);
+    setTextDraftAnnotationIndex(resetState.textDraftAnnotationIndex);
+    setAnnotationHistory(resetState.annotationHistory);
+    setIsMagnifierRequested(resetState.isMagnifierRequested);
+    setStatus(resetState.status);
+  }, [resetSelectionOverlay]);
 
-  const previewSelection = useCallback((rect: LogicalRect) => {
-    setStartPoint(null);
-    setSelection(rect);
-    setHoverSelection(null);
-    setEditGesture(null);
-    setActiveAnnotationTool(null);
-    setAnnotationGesture(null);
-    setDraftAnnotation(null);
-    setSelectedAnnotationIndex(null);
-    setAnnotationMoveGesture(null);
-    setDraftSelectionMoveGesture(null);
-    setTextDraft(null);
-    setTextDraftAnnotationIndex(null);
-    setAnnotationHistory(emptyAnnotationHistory());
-    setIsMagnifierRequested(false);
-    setIsAnnotationToolbarVisible(true);
-    setStatus('preview');
-    void renderSelectionPreview(rect, []);
-  }, [renderSelectionPreview]);
+  const completeManualSelection = useCallback((rect: LogicalRect) => {
+    const completion = planManualSelectionCompletion(mode);
+    const transition = planCaptureManualSelectionTransition({
+      rect,
+      completion,
+    });
+
+    startPointRef.current = null;
+    draftSelectionRef.current = null;
+    hoverSelectionRef.current = null;
+    if (transition.clearOverlay) {
+      resetSelectionOverlay();
+    }
+    setStartPoint(transition.nextState.startPoint);
+    setSelection(transition.nextState.selection);
+    setHoverSelection(transition.nextState.hoverSelection);
+    setEditGesture(transition.nextState.editGesture);
+    setActiveAnnotationTool(transition.nextState.activeAnnotationTool);
+    setAnnotationGesture(transition.nextState.annotationGesture);
+    setDraftAnnotation(transition.nextState.draftAnnotation);
+    setSelectedAnnotationIndex(transition.nextState.selectedAnnotationIndex);
+    setAnnotationMoveGesture(transition.nextState.annotationMoveGesture);
+    setDraftSelectionMoveGesture(transition.nextState.draftSelectionMoveGesture);
+    setTextDraft(transition.nextState.textDraft);
+    setTextDraftAnnotationIndex(transition.nextState.textDraftAnnotationIndex);
+    setAnnotationHistory(transition.nextState.annotationHistory);
+    setIsMagnifierRequested(transition.nextState.isMagnifierRequested);
+    setIsAnnotationToolbarVisible(
+      transition.nextState.isAnnotationToolbarVisible,
+    );
+    setStatus(transition.nextState.status);
+
+    if (transition.type === 'preview') {
+      void renderSelectionPreview(
+        transition.previewRender.rect,
+        transition.previewRender.annotations,
+      );
+      return;
+    }
+
+    if (!session) return;
+
+    void runCaptureHostTransitionEffects({
+      rendering: transition.nextState.renderingOutput,
+      error: transition.nextState.error,
+      setRendering: setRenderingOutput,
+      setError,
+      runEffects: () => runCaptureRuntimeEffects(transition.effects, rect),
+      onError: (err) => {
+        setError(err instanceof Error ? err.message : String(err));
+        setStatus('error');
+      },
+    });
+  }, [
+    mode,
+    resetSelectionOverlay,
+    renderSelectionPreview,
+    runCaptureRuntimeEffects,
+    session,
+  ]);
 
   const selectFullCaptureArea = useCallback(() => {
-    if (!selectionBounds) return;
+    if (!session || !selectionBounds) return;
 
-    previewSelection(selectionBounds);
-  }, [previewSelection, selectionBounds]);
+    const currentPoint =
+      cursorPointRef.current ??
+      cursorPoint ??
+      session.captured_cursor?.logical_position ??
+      null;
+    completeManualSelection(getCurrentMonitorBounds(session.monitors, currentPoint));
+  }, [completeManualSelection, cursorPoint, selectionBounds, session]);
 
   const restoreLastSelection = useCallback(() => {
     if (!selectionBounds) return;
 
-    const savedSelection = loadLastCaptureSelection(window.localStorage);
-    if (!savedSelection) return;
-
-    const restoredSelection = restoreSelectionWithinBounds(
-      savedSelection,
+    restoreLastSuccessfulCaptureSelection({
+      storage: window.localStorage,
       selectionBounds,
-      MIN_SELECTION_SIZE,
-    );
-    if (!restoredSelection) return;
-
-    previewSelection(restoredSelection);
-  }, [previewSelection, selectionBounds]);
+      minSelectionSize: MIN_SELECTION_SIZE,
+      completeSelection: completeManualSelection,
+    });
+  }, [completeManualSelection, selectionBounds]);
 
   const restoreSelectionFromHistory = useCallback(
     (step: ReturnType<typeof getSelectionHistoryStepFromShortcut>) => {
-      if (!step || !selectionBounds) return;
+      if (!selectionBounds) return;
 
-      const historySelection = getSelectionHistoryEntry(
-        loadCaptureSelectionHistory(window.localStorage),
-        selection,
+      restoreSelectionFromHostHistory({
+        storage: window.localStorage,
+        currentSelection: selection,
         step,
-      );
-      if (!historySelection) return;
-
-      const restoredSelection = restoreSelectionWithinBounds(
-        historySelection,
         selectionBounds,
-        MIN_SELECTION_SIZE,
-      );
-      if (!restoredSelection) return;
-
-      previewSelection(restoredSelection);
+        minSelectionSize: MIN_SELECTION_SIZE,
+        completeSelection: completeManualSelection,
+      });
     },
-    [previewSelection, selection, selectionBounds],
+    [completeManualSelection, selection, selectionBounds],
   );
+
+  const prepareCaptureSurfaceForReveal = useCallback(async () => {
+    await prepareHostCaptureSurfaceForReveal({
+      frame: getSelectionOverlayCurrentFrame(),
+      paintSelectionOverlayFrame,
+    });
+  }, [getSelectionOverlayCurrentFrame, paintSelectionOverlayFrame]);
 
   useEffect(() => {
     if (!initialMode || hasStartedInitialSession) return;
@@ -1659,131 +1361,78 @@ export default function ScreenshotSession({
   }, [hasStartedInitialSession, initialMode, initialSessionId, startSession]);
 
   useEffect(() => {
-    if (
-      !shouldRevealCaptureWindow({
-        status,
-        hasSession: Boolean(session),
-        hasCaptureImagesReady: areCaptureImagesReady,
-        hasRevealed: hasRevealedCaptureWindowRef.current,
-      })
-    ) {
+    const perf = captureFrontendPerfRef.current;
+    if (!session || !areCaptureImagesReady || !perf || perf.hasLoggedImagesReady) {
       return;
     }
+    if (perf.sessionId !== session.id) return;
 
-    hasRevealedCaptureWindowRef.current = true;
-    if (!session) {
-      void revealCaptureWindow(captureWindow)
-        .then(() => waitForCaptureSurfacePaint())
-        .then(() => setIsCaptureSurfaceVisible(true))
-        .catch((err) => {
-          setError(err instanceof Error ? err.message : String(err));
-          setStatus('error');
-        });
-      return;
-    }
+    perf.hasLoggedImagesReady = true;
+    markCaptureFrontendPerf('images_ready', session.id);
+  }, [areCaptureImagesReady, markCaptureFrontendPerf, session]);
 
-    void revealCaptureWindowForSession({
-      window: captureWindow,
-      invoke,
-      sessionId: session.id,
-    })
-      .then(() => waitForCaptureSurfacePaint())
-      .then(() => setIsCaptureSurfaceVisible(true))
-      .catch((err) => {
-        setError(err instanceof Error ? err.message : String(err));
-        setStatus('error');
-      });
-  }, [areCaptureImagesReady, session, status]);
+  const markCaptureHostWindowRevealed = useCallback(
+    (sessionId: string) => {
+      markCaptureFrontendPerf('revealed', sessionId);
+    },
+    [markCaptureFrontendPerf],
+  );
 
-  useEffect(() => {
-    let disposed = false;
-    let unlisten: (() => void) | undefined;
+  const handleCaptureHostRevealError = useCallback((err: unknown) => {
+    setError(err instanceof Error ? err.message : String(err));
+    setStatus('error');
+  }, []);
 
-    listen<unknown>('hotkey-triggered', (event) => {
-      const launch = parseCaptureLaunchPayload(event.payload);
-      if (launch) {
-        void startSession(launch.mode, launch.sessionId);
-      }
-    })
-      .then((nextUnlisten) => {
-        if (disposed) {
-          nextUnlisten();
-        } else {
-          unlisten = nextUnlisten;
-        }
-      })
-      .catch((err) => {
-        console.error('Failed to listen for capture hotkeys:', err);
-      });
+  useCaptureHostWindowReveal({
+    status,
+    sessionId: session?.id ?? null,
+    hasCaptureImagesReady: areCaptureImagesReady,
+    hasRevealedRef: hasRevealedCaptureWindowRef,
+    window: captureWindow,
+    prepareSurface: prepareCaptureSurfaceForReveal,
+    onRevealedSession: markCaptureHostWindowRevealed,
+    onError: handleCaptureHostRevealError,
+  });
 
-    return () => {
-      disposed = true;
-      unlisten?.();
-    };
+  const handleCaptureHotkeyLaunch = useCallback((launch: CaptureLaunch) => {
+    void startSession(launch.mode, launch.sessionId);
   }, [startSession]);
 
-  useEffect(() => {
-    sampleCanvasByMonitorRef.current = new Map();
-    setCursorColor(null);
-    setSampleCanvasVersion((version) => version + 1);
+  useCaptureHostSubscriptions({
+    isActive,
+    onLaunch: handleCaptureHotkeyLaunch,
+    onCancel: cancelSession,
+    onCopy: handleNativeCopyRequest,
+  });
 
-    if (!session) return;
+  useCaptureMagnifierPixelSource({
+    session,
+    hasHydratedPixelSource,
+    isMagnifierRequested,
+    isMagnifierShown,
+    cursorMonitor,
+    cursorInMonitorPoint,
+    setCursorColor,
+    ensureCaptureSnapshotsHydrated,
+  });
 
-    let disposed = false;
-    session.monitors.forEach((monitor) => {
-      const image = new Image();
-      image.onload = () => {
-        if (disposed) return;
-
-        const canvas = document.createElement('canvas');
-        canvas.width = image.naturalWidth;
-        canvas.height = image.naturalHeight;
-        canvas.getContext('2d')?.drawImage(image, 0, 0);
-        sampleCanvasByMonitorRef.current.set(monitor.id, canvas);
-        setSampleCanvasVersion((version) => version + 1);
-      };
-      image.src = `data:image/png;base64,${monitor.image_base64}`;
-    });
-
-    return () => {
-      disposed = true;
-    };
-  }, [session]);
-
-  useEffect(() => {
-    if (!cursorInMonitorPoint || !cursorMonitor) {
-      setCursorColor(null);
-      return;
-    }
-
-    const canvas = sampleCanvasByMonitorRef.current.get(cursorMonitor.id);
-    if (!canvas) {
-      setCursorColor(null);
-      return;
-    }
-
-    setCursorColor(
-      sampleCanvasColor(canvas, cursorInMonitorPoint, {
-        width: cursorMonitor.logical_bounds.width,
-        height: cursorMonitor.logical_bounds.height,
-      }),
-    );
-  }, [cursorInMonitorPoint, cursorMonitor, sampleCanvasVersion]);
-
-  useEffect(() => {
-    if (!isActive) return;
-
-    const handleKeyDown = (event: KeyboardEvent) => {
+  const handleCaptureKeyboardKeyDown = useCallback((event: KeyboardEvent) => {
+      const activeStartPoint = startPointRef.current ?? startPoint;
+      const activeCursorPoint = cursorPointRef.current ?? cursorPoint;
+      const activeDraftSelection = draftSelectionRef.current ?? selection;
+      const activeHoverSelection = hoverSelectionRef.current ?? hoverSelection;
       const cursorNudgeDelta = getCursorNudgeDeltaFromShortcut(event);
       const candidateCycleDirection =
         getCandidateCycleDirectionFromShortcut(event);
       const hoverSelectionCompletionAction =
         getHoverSelectionCompletionActionFromShortcut(event, {
-          drafting: startPoint !== null,
+          drafting: activeStartPoint !== null,
           mode,
         });
       const selectionHistoryStep = getSelectionHistoryStepFromShortcut(event);
       const undoRedoAction = getUndoRedoActionFromShortcut(event);
+      const previewCaptureCompletionAction =
+        getPreviewCaptureCompletionActionFromShortcut(event);
       const toolbarAction = getCaptureKeyboardToolbarAction(
         event,
         isAnnotationToolbarVisible,
@@ -1901,105 +1550,81 @@ export default function ScreenshotSession({
       } else if (
         status === 'selecting' &&
         !textDraft &&
-        startPoint &&
-        selection &&
-        cursorPoint &&
+        activeStartPoint &&
+        activeDraftSelection &&
+        activeCursorPoint &&
         selectionBounds &&
         cursorNudgeDelta
       ) {
         event.preventDefault();
-        const result = nudgeDraftSelection(
-          startPoint,
-          cursorPoint,
-          cursorNudgeDelta,
+        const draftNudge = planCaptureDraftSelectionKeyboardNudge({
+          anchorPoint: activeStartPoint,
+          cursorPoint: activeCursorPoint,
+          delta: cursorNudgeDelta,
           selectionBounds,
-        );
-        keyboardDraftCursorPointRef.current = result.cursorPoint;
-        setCursorPoint(result.cursorPoint);
-        setSelection(result.selection);
-        setPreviewImageBase64(null);
-        setIsRenderingOutput(false);
+        });
+        keyboardDraftCursorPointRef.current = draftNudge.keyboardDraftCursorPoint;
+        cursorPointRef.current = draftNudge.cursorPoint;
+        draftSelectionRef.current = draftNudge.selection;
+        setCursorPoint(draftNudge.cursorPoint);
+        setSelection(draftNudge.selection);
+        scheduleSelectionOverlayPaint(draftNudge.selection, null);
+        setPreviewImageBase64(draftNudge.previewImageBase64);
+        setRenderingOutput(draftNudge.renderingOutput);
       } else if (
         status === 'preview' &&
         !textDraft &&
-        editGesture?.type === 'move' &&
+        editGesture &&
         selection &&
         cursorPoint &&
         selectionBounds &&
         cursorNudgeDelta
       ) {
         event.preventDefault();
-        const result = nudgeMovedSelection(
+        const editNudge = planCaptureSelectionEditKeyboardNudge({
+          gesture: editGesture,
           selection,
           cursorPoint,
-          cursorNudgeDelta,
+          delta: cursorNudgeDelta,
           selectionBounds,
-        );
-        keyboardEditCursorPointRef.current = result.cursorPoint;
-        setCursorPoint(result.cursorPoint);
-        setSelection(result.selection);
-        setEditGesture({
-          ...editGesture,
-          startPoint: result.cursorPoint,
-          startSelection: result.selection,
+          minSelectionSize: MIN_SELECTION_SIZE,
+          preserveAspect: event.shiftKey,
         });
-        setPreviewImageBase64(null);
-        setIsRenderingOutput(false);
+        keyboardEditCursorPointRef.current = editNudge.keyboardEditCursorPoint;
+        setCursorPoint(editNudge.cursorPoint);
+        setSelection(editNudge.selection);
+        setEditGesture(editNudge.editGesture);
+        setPreviewImageBase64(editNudge.previewImageBase64);
+        setRenderingOutput(editNudge.renderingOutput);
       } else if (
-        status === 'preview' &&
+        status === 'selecting' &&
         !textDraft &&
-        editGesture?.type === 'resize' &&
-        selection &&
-        cursorPoint &&
+        activeCursorPoint &&
         selectionBounds &&
         cursorNudgeDelta
       ) {
         event.preventDefault();
-        const result = nudgeResizedSelection(
-          selection,
-          cursorPoint,
-          editGesture.handle,
-          cursorNudgeDelta,
+        const cursorNudge = planCaptureSelectionCursorKeyboardNudge({
+          cursorPoint: activeCursorPoint,
+          delta: cursorNudgeDelta,
           selectionBounds,
-          MIN_SELECTION_SIZE,
-          event.shiftKey,
-        );
-        keyboardEditCursorPointRef.current = result.cursorPoint;
-        setCursorPoint(result.cursorPoint);
-        setSelection(result.selection);
-        setEditGesture({
-          ...editGesture,
-          startPoint: result.cursorPoint,
-          startSelection: result.selection,
         });
-        setPreviewImageBase64(null);
-        setIsRenderingOutput(false);
+        cursorPointRef.current = cursorNudge.cursorPoint;
+        setCursorPoint(cursorNudge.cursorPoint);
       } else if (
         status === 'selecting' &&
         !textDraft &&
-        cursorPoint &&
-        selectionBounds &&
-        cursorNudgeDelta
-      ) {
-        event.preventDefault();
-        setCursorPoint(
-          nudgeVirtualPoint(cursorPoint, cursorNudgeDelta, selectionBounds),
-        );
-      } else if (
-        status === 'selecting' &&
-        !textDraft &&
-        cursorPoint &&
+        activeCursorPoint &&
         candidateCycleDirection
       ) {
         event.preventDefault();
-        setHoverSelection(
-          getNextCandidateAtPoint(
-            captureCandidates,
-            cursorPoint,
-            hoverSelection,
-            candidateCycleDirection,
-          )?.rect ?? null,
-        );
+        const hoverCycle = planCaptureHoverSelectionCycle({
+          captureCandidates,
+          cursorPoint: activeCursorPoint,
+          hoverSelection: activeHoverSelection,
+          direction: candidateCycleDirection,
+        });
+        syncHoverSelection(hoverCycle.hoverSelection);
       } else if (
         (status === 'selecting' || status === 'preview') &&
         !textDraft &&
@@ -2009,12 +1634,12 @@ export default function ScreenshotSession({
         selectFullCaptureArea();
       } else if (
         status === 'selecting' &&
-        hoverSelection &&
+        activeHoverSelection &&
         hoverSelectionCompletionAction
       ) {
         event.preventDefault();
         void completeCandidateSelection(
-          hoverSelection,
+          activeHoverSelection,
           hoverSelectionCompletionAction,
         );
       } else if (
@@ -2026,22 +1651,12 @@ export default function ScreenshotSession({
         setIsAnnotationToolbarVisible((visible) => !visible);
       } else if (
         status === 'preview' &&
-        isCopyCaptureKeyboardShortcut(event)
+        previewCaptureCompletionAction
       ) {
         event.preventDefault();
-        void copySelection();
-      } else if (status === 'preview' && isQuickSaveCaptureShortcut(event)) {
-        event.preventDefault();
-        void quickSaveSelection();
-      } else if (status === 'preview' && isSaveCaptureShortcut(event)) {
-        event.preventDefault();
-        void saveSelection();
-      } else if (status === 'preview' && isPinCaptureShortcut(event)) {
-        event.preventDefault();
-        void pinSelection();
-      } else if (status === 'preview' && isPrintCaptureShortcut(event)) {
-        event.preventDefault();
-        void printSelection();
+        void completePreviewSelection(previewCaptureCompletionAction, {
+          guardCompletion: previewCaptureCompletionAction === 'copy',
+        });
       } else if (
         status === 'preview' &&
         !textDraft &&
@@ -2075,11 +1690,18 @@ export default function ScreenshotSession({
         !annotationMoveGesture
       ) {
         event.preventDefault();
-        setActiveAnnotationTool(cycledAnnotationTool);
-        setSelectedAnnotationIndex(null);
-        setAnnotationGesture(null);
-        setAnnotationMoveGesture(null);
-        setDraftAnnotation(null);
+        const toolActivation = planCaptureAnnotationToolActivation({
+          currentTool: activeAnnotationTool,
+          nextTool: cycledAnnotationTool,
+          selectedAnnotationIndex,
+          clearSelectedAnnotation: true,
+          toggle: false,
+        });
+        setActiveAnnotationTool(toolActivation.activeAnnotationTool);
+        setSelectedAnnotationIndex(toolActivation.selectedAnnotationIndex);
+        setAnnotationGesture(toolActivation.annotationGesture);
+        setAnnotationMoveGesture(toolActivation.annotationMoveGesture);
+        setDraftAnnotation(toolActivation.draftAnnotation);
       } else if (
         status === 'preview' &&
         !textDraft &&
@@ -2100,17 +1722,20 @@ export default function ScreenshotSession({
       } else if (
         isMoveDraftSelectionShortcut(event) &&
         status === 'selecting' &&
-        startPoint &&
-        selection &&
-        cursorPoint &&
+        activeStartPoint &&
+        activeDraftSelection &&
+        activeCursorPoint &&
         !draftSelectionMoveGesture
       ) {
         event.preventDefault();
-        setDraftSelectionMoveGesture({
-          startPoint: cursorPoint,
-          startSelection: selection,
-          startAnchorPoint: startPoint,
+        const draftSelectionMoveStart = planCaptureDraftSelectionMoveShortcutStart({
+          cursorPoint: activeCursorPoint,
+          selection: activeDraftSelection,
+          anchorPoint: activeStartPoint,
         });
+        setDraftSelectionMoveGesture(
+          draftSelectionMoveStart.draftSelectionMoveGesture,
+        );
       } else if (
         status === 'preview' &&
         !textDraft &&
@@ -2120,10 +1745,18 @@ export default function ScreenshotSession({
         isArrowKey(event.key)
       ) {
         event.preventDefault();
-        const step = event.shiftKey ? KEYBOARD_FAST_NUDGE_STEP : KEYBOARD_NUDGE_STEP;
-        const delta = getAnnotationKeyboardNudgeDelta(event.key, step);
-        if (delta) {
-          nudgeSelectedAnnotation(delta);
+        const annotationNudge = planCaptureSelectedAnnotationKeyboardNudge({
+          annotationHistory,
+          annotations,
+          selectedAnnotationIndex,
+          key: event.key,
+          fast: event.shiftKey,
+          keyboardNudgeStep: KEYBOARD_NUDGE_STEP,
+          keyboardFastNudgeStep: KEYBOARD_FAST_NUDGE_STEP,
+        });
+        if (annotationNudge.previewAnnotations && selection) {
+          setAnnotationHistory(annotationNudge.annotationHistory);
+          void renderSelectionPreview(selection, annotationNudge.previewAnnotations);
         }
       } else if (
         status === 'preview' &&
@@ -2132,71 +1765,30 @@ export default function ScreenshotSession({
         selectionArrowAction
       ) {
         event.preventDefault();
-        const nextSelection = selectionArrowAction.mode === 'expand'
-          ? resizeSelectionBoundaryByArrow(
-              selection,
-              selectionArrowAction.direction,
-              'expand',
-              selectionBounds,
-              MIN_SELECTION_SIZE,
-            )
-          : selectionArrowAction.mode === 'shrink'
-            ? resizeSelectionBoundaryByArrow(
-                selection,
-                selectionArrowAction.direction,
-                'shrink',
-                selectionBounds,
-                MIN_SELECTION_SIZE,
-              )
-            : nudgeSelection(
-                selection,
-                selectionArrowAction.direction,
-                selectionBounds,
-                KEYBOARD_NUDGE_STEP,
-              );
-        setSelection(nextSelection);
-        setPreviewImageBase64(null);
-        void renderSelectionPreview(nextSelection);
+        const selectionArrowPreview = planCaptureSelectionArrowPreview({
+          selection,
+          selectionBounds,
+          selectionArrowAction,
+          minSelectionSize: MIN_SELECTION_SIZE,
+          keyboardNudgeStep: KEYBOARD_NUDGE_STEP,
+        });
+        setSelection(selectionArrowPreview.selection);
+        setPreviewImageBase64(selectionArrowPreview.previewImageBase64);
+        void renderSelectionPreview(selectionArrowPreview.previewRender.rect);
       }
-    };
-
-    const handleKeyUp = (event: KeyboardEvent) => {
-      if (event.key === 'Alt') {
-        setIsMagnifierRequested(false);
-      }
-
-      if (event.key === ' ' && draftSelectionMoveGesture) {
-        event.preventDefault();
-        setDraftSelectionMoveGesture(null);
-      }
-    };
-
-    const handleWindowBlur = () => {
-      setIsMagnifierRequested(false);
-      if (shouldCancelCaptureOnBlur({ status })) {
-        void cancelSession();
-      }
-    };
-
-    window.addEventListener('keydown', handleKeyDown);
-    window.addEventListener('keyup', handleKeyUp);
-    window.addEventListener('blur', handleWindowBlur);
-    return () => {
-      window.removeEventListener('keydown', handleKeyDown);
-      window.removeEventListener('keyup', handleKeyUp);
-      window.removeEventListener('blur', handleWindowBlur);
-    };
   }, [
     adjustAnnotationSize,
     clearAnnotations,
-    cancelSession,
     completeCandidateSelection,
+    completePreviewSelection,
     copyCurrentColor,
     copySelection,
     colorSampleFormat,
     activeAnnotationTool,
+    annotationHistory,
     annotationGesture,
     annotationMoveGesture,
+    annotations,
     captureCandidates,
     cursorPoint,
     draftSelectionMoveGesture,
@@ -2211,15 +1803,10 @@ export default function ScreenshotSession({
     textDraft,
     deleteSelectedAnnotation,
     redoAnnotation,
-    isActive,
-    nudgeSelectedAnnotation,
-    pinSelection,
-    printSelection,
-    quickSaveSelection,
     refreshSession,
+    renderSelectionPreview,
     restoreLastSelection,
     restoreSelectionFromHistory,
-    saveSelection,
     selectAnnotationColor,
     selection,
     selectionBounds,
@@ -2227,12 +1814,32 @@ export default function ScreenshotSession({
     selectFullCaptureArea,
     startPoint,
     status,
+    syncHoverSelection,
     cursorColor,
     toggleAnnotationTool,
     toggleAnnotationFill,
     undoAnnotation,
     undoPolylineGesturePoint,
   ]);
+
+  const releaseCaptureMagnifierRequest = useCallback(() => {
+    setIsMagnifierRequested(false);
+  }, []);
+
+  const finishDraftSelectionMoveFromKeyboard = useCallback(() => {
+    setDraftSelectionMoveGesture(null);
+  }, []);
+
+  useCaptureKeyboardHostEvents({
+    isActive,
+    status,
+    isRenderingOutputRef,
+    hasDraftSelectionMoveGesture: draftSelectionMoveGesture !== null,
+    onKeyDown: handleCaptureKeyboardKeyDown,
+    onReleaseMagnifierRequest: releaseCaptureMagnifierRequest,
+    onFinishDraftSelectionMove: finishDraftSelectionMoveFromKeyboard,
+    onCancelSession: cancelSession,
+  });
 
   useEffect(() => {
     if (!textDraft) return;
@@ -2243,22 +1850,25 @@ export default function ScreenshotSession({
   }, [textDraft]);
 
   const handlePointerDown = (event: React.PointerEvent<HTMLDivElement>) => {
-    if (isCancelCapturePointer(event)) {
+    const pointerDownPlan = planCaptureRootPointerDown(event, {
+      status,
+      hasSelectionBounds: Boolean(selectionBounds),
+      hasSelection: selection !== null,
+      hasTextDraft: textDraft !== null,
+      hasAnnotationGesture: annotationGesture !== null,
+      hasDismissibleLayer:
+        textDraft !== null ||
+        annotationMoveGesture !== null ||
+        draftSelectionMoveGesture !== null ||
+        selectedAnnotationIndex !== null ||
+        activeAnnotationTool !== null ||
+        annotationGesture !== null,
+    });
+
+    if (pointerDownPlan.type === 'cancel-pointer') {
       event.preventDefault();
       event.stopPropagation();
-      const action = getCancelCapturePointerAction({
-        status,
-        hasSelection: selection !== null,
-        hasTextDraft: textDraft !== null,
-        hasAnnotationGesture: annotationGesture !== null,
-        hasDismissibleLayer:
-          textDraft !== null ||
-          annotationMoveGesture !== null ||
-          draftSelectionMoveGesture !== null ||
-          selectedAnnotationIndex !== null ||
-          activeAnnotationTool !== null ||
-          annotationGesture !== null,
-      });
+      const { action } = pointerDownPlan;
 
       if (action === 'finish-edit') {
         commitTextDraft();
@@ -2268,10 +1878,7 @@ export default function ScreenshotSession({
             { x: event.clientX, y: event.clientY },
             selectionBounds,
           );
-          const localPoint = clampPointToRect(
-            { x: point.x - selection.x, y: point.y - selection.y },
-            selection,
-          );
+          const localPoint = getCaptureSelectionLocalPoint(point, selection);
           commitAnnotationGestureAtPoint(localPoint, event.shiftKey);
         } else {
           dismissCaptureLayer();
@@ -2286,89 +1893,40 @@ export default function ScreenshotSession({
       return;
     }
 
-    const hoverSelectionPointerAction =
-      getHoverSelectionCompletionActionFromPointer(event, { mode });
-
-    if (status === 'selecting' && hoverSelection && hoverSelectionPointerAction) {
-      event.preventDefault();
-      event.stopPropagation();
-      void completeCandidateSelection(hoverSelection, hoverSelectionPointerAction);
-      return;
-    }
-
-    if ((status !== 'selecting' && status !== 'preview') || !selectionBounds) return;
+    if (pointerDownPlan.type === 'ignore' || !selectionBounds) return;
 
     const point = viewportPointToVirtualPoint(
       { x: event.clientX, y: event.clientY },
       selectionBounds,
     );
     const snappedPoint = snapPointToRects(point, snapTargetRects, EDGE_SNAP_THRESHOLD);
-    setCursorPoint(point);
+    const draftStart = planCaptureDraftSelectionStart({
+      cursorPoint: point,
+      anchorPoint: snappedPoint,
+    });
+    cursorPointRef.current = draftStart.cursorPoint;
+    draftSelectionRef.current = draftStart.draftSelection;
+    setCursorPoint(draftStart.nextState.cursorPoint);
     event.currentTarget.setPointerCapture(event.pointerId);
-    setStartPoint(snappedPoint);
-    setSelection(normalizeSelection(snappedPoint, snappedPoint));
-    setPreviewImageBase64(null);
-    setIsRenderingOutput(false);
-    setStatus('selecting');
-    setActiveAnnotationTool(null);
-    setAnnotationGesture(null);
-    setDraftAnnotation(null);
-    setSelectedAnnotationIndex(null);
-    setAnnotationMoveGesture(null);
-    setDraftSelectionMoveGesture(null);
+    setStartPointWithRef(draftStart.nextState.startPoint);
+    setSelection(draftStart.nextState.selection);
+    setHoverSelection(draftStart.nextState.hoverSelection);
+    scheduleSelectionOverlayPaint(draftStart.draftSelection, null);
+    setPreviewImageBase64(draftStart.nextState.previewImageBase64);
+    setRenderingOutput(draftStart.nextState.renderingOutput);
+    setStatus(draftStart.nextState.status);
+    setActiveAnnotationTool(draftStart.nextState.activeAnnotationTool);
+    setAnnotationGesture(draftStart.nextState.annotationGesture);
+    setDraftAnnotation(draftStart.nextState.draftAnnotation);
+    setSelectedAnnotationIndex(draftStart.nextState.selectedAnnotationIndex);
+    setAnnotationMoveGesture(draftStart.nextState.annotationMoveGesture);
+    setDraftSelectionMoveGesture(draftStart.nextState.draftSelectionMoveGesture);
     keyboardDraftCursorPointRef.current = null;
     keyboardEditCursorPointRef.current = null;
-    setTextDraft(null);
-    setTextDraftAnnotationIndex(null);
-    setAnnotationHistory(emptyAnnotationHistory());
+    setTextDraft(draftStart.nextState.textDraft);
+    setTextDraftAnnotationIndex(draftStart.nextState.textDraftAnnotationIndex);
+    setAnnotationHistory(draftStart.nextState.annotationHistory);
   };
-
-  const applyEditGesture = useCallback(
-    (gesture: EditGesture, point: Point, preserveAspect = false) => {
-      if (!selectionBounds) return gesture.startSelection;
-
-      const delta = {
-        x: point.x - gesture.startPoint.x,
-        y: point.y - gesture.startPoint.y,
-      };
-
-      if (gesture.type === 'move') {
-        const movedSelection = moveSelectionByDelta(
-          gesture.startSelection,
-          delta,
-          selectionBounds,
-        );
-
-        return snapMovedSelectionToRects(
-          movedSelection,
-          snapTargetRects,
-          selectionBounds,
-          EDGE_SNAP_THRESHOLD,
-        );
-      }
-
-      const shouldPreserveAspect = preserveAspect && gesture.handle.length === 2;
-      const resizedSelection = resizeSelectionByHandle(
-        gesture.startSelection,
-        gesture.handle,
-        delta,
-        selectionBounds,
-        MIN_SELECTION_SIZE,
-        shouldPreserveAspect,
-      );
-      if (shouldPreserveAspect) return resizedSelection;
-
-      return snapResizedSelectionToRects(
-        resizedSelection,
-        gesture.handle,
-        snapTargetRects,
-        selectionBounds,
-        MIN_SELECTION_SIZE,
-        EDGE_SNAP_THRESHOLD,
-      );
-    },
-    [selectionBounds, snapTargetRects],
-  );
 
   const handlePointerMove = (event: React.PointerEvent<HTMLDivElement>) => {
     if (!selectionBounds) return;
@@ -2378,91 +1936,106 @@ export default function ScreenshotSession({
       selectionBounds,
     );
 
-    if (status === 'selecting' || status === 'preview') {
+    cursorPointRef.current = point;
+
+    if (shouldTrackMagnifierCursor) {
       setCursorPoint(point);
     }
+    scheduleSelectionOverlayPaint();
 
-    if (!startPoint && !editGesture && status === 'selecting') {
-      setHoverSelection(getBestCandidateAtPoint(captureCandidates, point)?.rect ?? null);
+    const activeStartPoint = startPointRef.current ?? startPoint;
+    const shouldSyncHoverSelection = shouldSyncHoverSelectionOnPointerMove({
+      status,
+      hasActiveStartPoint: activeStartPoint !== null,
+      hasEditGesture: editGesture !== null,
+    });
+    const pointerMoveAction = getCapturePointerMoveAction({
+      status,
+      hasSelection: selection !== null,
+      hasActiveStartPoint: activeStartPoint !== null,
+      hasEditGesture: editGesture !== null,
+      hasAnnotationGesture: annotationGesture !== null,
+      hasAnnotationMoveGesture: annotationMoveGesture !== null,
+      hasDraftSelectionMoveGesture: draftSelectionMoveGesture !== null,
+    });
+
+    if (shouldSyncHoverSelection) {
+      const nextHoverCandidate = getBestCandidateAtPoint(captureCandidates, point);
+      const nextHoverSelection = nextHoverCandidate?.rect ?? null;
+      syncHoverSelection(nextHoverSelection);
     }
 
-    if (annotationGesture && selection) {
-      const localPoint = clampPointToRect(
-        { x: point.x - selection.x, y: point.y - selection.y },
-        selection,
-      );
-      const points = isPointStrokeAnnotationTool(annotationGesture.tool)
-        ? appendAnnotationPoint(annotationGesture.points ?? [], localPoint)
-        : undefined;
-      if (points && !event.shiftKey) {
-        setAnnotationGesture({
-          ...annotationGesture,
-          points,
-        });
+    if (pointerMoveAction === 'move-annotation-gesture' && annotationGesture && selection) {
+      const localPoint = getCaptureSelectionLocalPoint(point, selection);
+      const gestureMove = planCaptureAnnotationGestureMove({
+        gesture: annotationGesture,
+        localPoint,
+        annotationStyle,
+        constrainGesture: event.shiftKey,
+      });
+      if (gestureMove.annotationGesture !== annotationGesture) {
+        setAnnotationGesture(gestureMove.annotationGesture);
       }
-      setDraftAnnotation(
-        annotationFromGestureDraft(
-          annotationGesture,
-          localPoint,
-          annotationStyle,
-          event.shiftKey,
-        ),
-      );
+      setDraftAnnotation(gestureMove.draftAnnotation);
       return;
     }
 
-    if (annotationMoveGesture && selection) {
-      const localPoint = clampPointToRect(
-        { x: point.x - selection.x, y: point.y - selection.y },
-        selection,
-      );
-      const delta = {
-        x: localPoint.x - annotationMoveGesture.startPoint.x,
-        y: localPoint.y - annotationMoveGesture.startPoint.y,
-      };
-      const moveDelta = event.shiftKey ? constrainAnnotationMoveDelta(delta) : delta;
-      setPreviewImageBase64(null);
-      setDraftAnnotation(
-        moveAnnotationByDelta(annotationMoveGesture.startAnnotation, moveDelta),
-      );
+    if (pointerMoveAction === 'move-annotation' && annotationMoveGesture && selection) {
+      const localPoint = getCaptureSelectionLocalPoint(point, selection);
+      const annotationMove = planCaptureAnnotationMove({
+        startAnnotation: annotationMoveGesture.startAnnotation,
+        startPoint: annotationMoveGesture.startPoint,
+        localPoint,
+        constrainMove: event.shiftKey,
+      });
+      setPreviewImageBase64(annotationMove.previewImageBase64);
+      setDraftAnnotation(annotationMove.draftAnnotation);
       return;
     }
 
-    if (draftSelectionMoveGesture && status === 'selecting') {
-      const result = moveDraftSelectionByDelta(
-        draftSelectionMoveGesture.startSelection,
-        draftSelectionMoveGesture.startAnchorPoint,
-        {
-          x: point.x - draftSelectionMoveGesture.startPoint.x,
-          y: point.y - draftSelectionMoveGesture.startPoint.y,
-        },
+    if (pointerMoveAction === 'move-draft-selection' && draftSelectionMoveGesture) {
+      const draftSelectionMove = planCaptureDraftSelectionMove({
+        gesture: draftSelectionMoveGesture,
+        point,
         selectionBounds,
-      );
-      setSelection(result.selection);
-      setStartPoint(result.anchorPoint);
-      setPreviewImageBase64(null);
-      setIsRenderingOutput(false);
+      });
+      draftSelectionRef.current = draftSelectionMove.draftSelection;
+      startPointRef.current = draftSelectionMove.anchorPoint;
+      scheduleSelectionOverlayPaint(draftSelectionMove.draftSelection, null);
+      setPreviewImageBase64(draftSelectionMove.previewImageBase64);
+      setRenderingOutput(draftSelectionMove.renderingOutput);
       return;
     }
 
-    if (editGesture) {
-      keyboardEditCursorPointRef.current = null;
-      setSelection(applyEditGesture(editGesture, point, event.shiftKey));
-      setPreviewImageBase64(null);
-      setIsRenderingOutput(false);
+    if (pointerMoveAction === 'edit-selection' && editGesture) {
+      const editMove = planCaptureSelectionEditMove({
+        gesture: editGesture,
+        point,
+        selectionBounds,
+        snapTargetRects,
+        edgeSnapThreshold: EDGE_SNAP_THRESHOLD,
+        minSelectionSize: MIN_SELECTION_SIZE,
+        preserveAspect: event.shiftKey,
+      });
+      keyboardEditCursorPointRef.current = editMove.keyboardEditCursorPoint;
+      setSelection(editMove.selection);
+      setPreviewImageBase64(editMove.previewImageBase64);
+      setRenderingOutput(editMove.renderingOutput);
       return;
     }
 
-    if (!startPoint || status !== 'selecting') return;
+    if (pointerMoveAction !== 'update-draft-selection' || !activeStartPoint) return;
 
-    keyboardDraftCursorPointRef.current = null;
-    const currentPoint = snapPointToRects(point, snapTargetRects, EDGE_SNAP_THRESHOLD);
-    setSelection(
-      normalizeSelection(
-        startPoint,
-        event.shiftKey ? constrainSelectionPoint(startPoint, currentPoint) : currentPoint,
-      ),
-    );
+    const draftMove = planCaptureDraftSelectionPointerMove({
+      anchorPoint: activeStartPoint,
+      point,
+      snapTargetRects,
+      edgeSnapThreshold: EDGE_SNAP_THRESHOLD,
+      constrainSelection: event.shiftKey,
+    });
+    keyboardDraftCursorPointRef.current = draftMove.keyboardDraftCursorPoint;
+    draftSelectionRef.current = draftMove.draftSelection;
+    scheduleSelectionOverlayPaint(draftMove.draftSelection, null);
   };
 
   const handlePointerUp = (event: React.PointerEvent<HTMLDivElement>) => {
@@ -2472,109 +2045,119 @@ export default function ScreenshotSession({
       { x: event.clientX, y: event.clientY },
       selectionBounds,
     );
-    const selectionReleasePoint = keyboardDraftCursorPointRef.current ?? point;
+    cursorPointRef.current = point;
+    const selectionReleasePoint =
+      keyboardDraftCursorPointRef.current ?? cursorPointRef.current ?? point;
     const editReleasePoint = keyboardEditCursorPointRef.current ?? point;
     setCursorPoint(point);
     setDraftSelectionMoveGesture(null);
     keyboardDraftCursorPointRef.current = null;
     keyboardEditCursorPointRef.current = null;
+    const activeStartPoint = startPointRef.current ?? startPoint;
+    const pointerUpAction = getCapturePointerUpAction({
+      status,
+      hasSelection: selection !== null,
+      hasActiveStartPoint: activeStartPoint !== null,
+      hasEditGesture: editGesture !== null,
+      hasAnnotationGesture: annotationGesture !== null,
+      hasAnnotationMoveGesture: annotationMoveGesture !== null,
+    });
 
-    if (annotationGesture && selection) {
-      const localPoint = clampPointToRect(
-        { x: point.x - selection.x, y: point.y - selection.y },
-        selection,
-      );
+    if (pointerUpAction === 'commit-annotation-gesture' && annotationGesture && selection) {
+      const localPoint = getCaptureSelectionLocalPoint(point, selection);
       if (annotationGesture.tool === 'polyline') return;
 
       commitAnnotationGestureAtPoint(localPoint, event.shiftKey);
       return;
     }
 
-    if (annotationMoveGesture && selection) {
-      const localPoint = clampPointToRect(
-        { x: point.x - selection.x, y: point.y - selection.y },
-        selection,
-      );
-      const delta = {
-        x: localPoint.x - annotationMoveGesture.startPoint.x,
-        y: localPoint.y - annotationMoveGesture.startPoint.y,
-      };
-      const moveDelta = event.shiftKey ? constrainAnnotationMoveDelta(delta) : delta;
-      const nextAnnotation = moveAnnotationByDelta(
-        annotationMoveGesture.startAnnotation,
-        moveDelta,
-      );
-      const nextHistory = replaceAnnotationInHistory(
+    if (pointerUpAction === 'commit-annotation-move' && annotationMoveGesture && selection) {
+      const localPoint = getCaptureSelectionLocalPoint(point, selection);
+      const annotationMoveCommit = planCaptureAnnotationMoveCommit({
         annotationHistory,
-        annotationMoveGesture.annotationIndex,
-        nextAnnotation,
-      );
-      setAnnotationMoveGesture(null);
-      setDraftAnnotation(null);
-      setAnnotationHistory(nextHistory);
-      if (nextHistory === annotationHistory) {
-        void renderSelectionPreview(selection, annotations);
-      } else {
-        setSelectedAnnotationIndex(annotationMoveGesture.annotationIndex);
-        void renderSelectionPreview(selection, nextHistory.annotations);
+        annotations,
+        annotationIndex: annotationMoveGesture.annotationIndex,
+        startAnnotation: annotationMoveGesture.startAnnotation,
+        startPoint: annotationMoveGesture.startPoint,
+        localPoint,
+        constrainMove: event.shiftKey,
+      });
+      setAnnotationMoveGesture(annotationMoveCommit.annotationMoveGesture);
+      setDraftAnnotation(annotationMoveCommit.draftAnnotation);
+      setAnnotationHistory(annotationMoveCommit.annotationHistory);
+      if (annotationMoveCommit.selectedAnnotationIndex !== undefined) {
+        setSelectedAnnotationIndex(annotationMoveCommit.selectedAnnotationIndex);
       }
-      return;
-    }
-
-    if (editGesture) {
-      const nextSelection = applyEditGesture(
-        editGesture,
-        editReleasePoint,
-        event.shiftKey,
+      void renderSelectionPreview(
+        selection,
+        annotationMoveCommit.previewAnnotations,
       );
-      setEditGesture(null);
-      setSelection(nextSelection);
-      setStatus('preview');
-      void renderSelectionPreview(nextSelection, annotations);
       return;
     }
 
-    if (!startPoint || status !== 'selecting') return;
+    if (pointerUpAction === 'commit-selection-edit' && editGesture) {
+      const editCommit = planCaptureSelectionEditCommit({
+        gesture: editGesture,
+        point: editReleasePoint,
+        selectionBounds,
+        snapTargetRects,
+        edgeSnapThreshold: EDGE_SNAP_THRESHOLD,
+        minSelectionSize: MIN_SELECTION_SIZE,
+        preserveAspect: event.shiftKey,
+        annotations,
+      });
+      setEditGesture(editCommit.editGesture);
+      setSelection(editCommit.selection);
+      setStatus(editCommit.status);
+      void renderSelectionPreview(
+        editCommit.previewRender.rect,
+        editCommit.previewRender.annotations,
+      );
+      return;
+    }
 
-    const currentPoint = snapPointToRects(
-      selectionReleasePoint,
+    if (pointerUpAction !== 'commit-draft-selection' || !activeStartPoint) return;
+
+    const activeHoverSelection = hoverSelectionRef.current ?? hoverSelection;
+    const draftCommit = planCaptureDraftSelectionCommit({
+      anchorPoint: activeStartPoint,
+      releasePoint: selectionReleasePoint,
       snapTargetRects,
-      EDGE_SNAP_THRESHOLD,
-    );
-    const nextSelection = normalizeSelection(
-      startPoint,
-      event.shiftKey ? constrainSelectionPoint(startPoint, currentPoint) : currentPoint,
-    );
-    setStartPoint(null);
+      edgeSnapThreshold: EDGE_SNAP_THRESHOLD,
+      constrainSelection: event.shiftKey,
+      captureCandidates,
+      activeHoverSelection,
+      minSelectionSize: MIN_SELECTION_SIZE,
+    });
+    setStartPointWithRef(draftCommit.startPoint);
+    draftSelectionRef.current = draftCommit.draftSelection;
+    scheduleSelectionOverlayPaint(null, draftCommit.overlayHoverSelection);
 
-    if (
-      nextSelection.width < MIN_SELECTION_SIZE ||
-      nextSelection.height < MIN_SELECTION_SIZE
-    ) {
-      if (hoverSelection) {
-        setSelection(hoverSelection);
-        setHoverSelection(null);
-        setIsAnnotationToolbarVisible(true);
-        setStatus('preview');
-        void renderSelectionPreview(hoverSelection, []);
-        return;
-      }
-
-      setSelection(null);
+    if (draftCommit.type === 'clear-selection') {
+      setSelection(draftCommit.selection);
+      scheduleSelectionOverlayPaint(null, null);
       return;
     }
 
-    setSelection(nextSelection);
-    setHoverSelection(null);
-    setIsAnnotationToolbarVisible(true);
-    setStatus('preview');
-    void renderSelectionPreview(nextSelection, []);
+    completeManualSelection(draftCommit.selection);
   };
 
   const startMoveGesture = (event: React.PointerEvent<HTMLDivElement>) => {
-    if (status !== 'preview' || !selection || !selectionBounds) return;
+    const previewPointerDownPlan = planCapturePreviewPointerDown(event, {
+      status,
+      hasSelection: selection !== null,
+      hasSelectionBounds: Boolean(selectionBounds),
+    });
 
-    if (isPinCapturePointer(event)) {
+    if (
+      previewPointerDownPlan.type === 'ignore' ||
+      !selection ||
+      !selectionBounds
+    ) {
+      return;
+    }
+
+    if (previewPointerDownPlan.type === 'pin-selection') {
       event.preventDefault();
       event.stopPropagation();
       void pinSelection();
@@ -2590,34 +2173,21 @@ export default function ScreenshotSession({
     setCursorPoint(point);
     if (activeAnnotationTool) {
       setSelectedAnnotationIndex(null);
-      const localPoint = clampPointToRect(
-        { x: point.x - selection.x, y: point.y - selection.y },
-        selection,
-      );
+      const localPoint = getCaptureSelectionLocalPoint(point, selection);
       if (annotationGesture?.tool === 'polyline') {
         if (isFinishAnnotationGestureDoubleClick(event)) {
           commitAnnotationGestureAtPoint(localPoint, false);
           return;
         }
 
-        const points = appendAnnotationGesturePoint(
-          annotationGesture,
+        const polylineContinue = planCapturePolylineAnnotationContinue({
+          gesture: annotationGesture,
           localPoint,
-          event.shiftKey,
-        );
-        const nextGesture = {
-          ...annotationGesture,
-          points,
-        };
-        setAnnotationGesture(nextGesture);
-        setDraftAnnotation(
-          annotationFromGestureDraft(
-            nextGesture,
-            localPoint,
-            annotationStyle,
-            event.shiftKey,
-          ),
-        );
+          annotationStyle,
+          constrainGesture: event.shiftKey,
+        });
+        setAnnotationGesture(polylineContinue.annotationGesture);
+        setDraftAnnotation(polylineContinue.draftAnnotation);
         return;
       }
 
@@ -2629,84 +2199,78 @@ export default function ScreenshotSession({
       }
 
       if (activeAnnotationTool === 'eraser') {
-        const nextHistory = eraseAnnotationAtPoint(annotationHistory, localPoint);
-        setAnnotationMoveGesture(null);
-        setDraftAnnotation(null);
-        if (nextHistory !== annotationHistory) {
-          setAnnotationHistory(nextHistory);
-          void renderSelectionPreview(selection, nextHistory.annotations);
+        const erasePlan = planCaptureAnnotationErase({
+          annotationHistory,
+          localPoint,
+        });
+        setAnnotationMoveGesture(erasePlan.annotationMoveGesture);
+        setDraftAnnotation(erasePlan.draftAnnotation);
+        if (erasePlan.previewAnnotations) {
+          setAnnotationHistory(erasePlan.annotationHistory);
+          void renderSelectionPreview(selection, erasePlan.previewAnnotations);
         }
         return;
       }
 
-      const points =
-        isPointStrokeAnnotationTool(activeAnnotationTool) ||
-        activeAnnotationTool === 'polyline'
-          ? [localPoint]
-          : undefined;
-      setAnnotationGesture({
+      const toolStart = planCaptureAnnotationToolStart({
         tool: activeAnnotationTool,
-        startPoint: localPoint,
-        ...(points ? { points } : {}),
+        localPoint,
+        annotationStyle,
       });
-      setDraftAnnotation(
-        annotationFromGesture(
-          activeAnnotationTool,
-          localPoint,
-          localPoint,
-          annotationStyle,
-          points,
-        ),
-      );
+      setSelectedAnnotationIndex(toolStart.selectedAnnotationIndex);
+      setAnnotationGesture(toolStart.annotationGesture);
+      setDraftAnnotation(toolStart.draftAnnotation);
       return;
     }
 
-    const localPoint = clampPointToRect(
-      { x: point.x - selection.x, y: point.y - selection.y },
-      selection,
-    );
-    const hitAnnotationIndex = hitTestAnnotations(annotations, localPoint);
-    if (hitAnnotationIndex !== null) {
-      const hitAnnotation = annotations[hitAnnotationIndex];
-      if (event.detail >= 2 && hitAnnotation.type === 'text') {
-        setSelectedAnnotationIndex(hitAnnotationIndex);
-        setAnnotationMoveGesture(null);
-        setDraftAnnotation(null);
-        setTextDraft(startTextAnnotationDraftFromAnnotation(hitAnnotation));
-        setTextDraftAnnotationIndex(hitAnnotationIndex);
-        syncToolbarStyleFromAnnotation(hitAnnotation);
-        setPreviewImageBase64(null);
+    const localPoint = getCaptureSelectionLocalPoint(point, selection);
+    const existingAnnotationStart = planCaptureExistingAnnotationPointerDown({
+      annotations,
+      localPoint,
+      pointerDetail: event.detail,
+      toolbarState: {
+        annotationStyle,
+        textFontSize,
+      },
+    });
+    if (existingAnnotationStart) {
+      setSelectedAnnotationIndex(existingAnnotationStart.selectedAnnotationIndex);
+      setAnnotationStyle(existingAnnotationStart.toolbarState.annotationStyle);
+      setTextFontSize(existingAnnotationStart.toolbarState.textFontSize);
+
+      if (existingAnnotationStart.type === 'edit-text-annotation') {
+        setAnnotationMoveGesture(existingAnnotationStart.annotationMoveGesture);
+        setDraftAnnotation(existingAnnotationStart.draftAnnotation);
+        setTextDraft(existingAnnotationStart.textDraft);
+        setTextDraftAnnotationIndex(existingAnnotationStart.textDraftAnnotationIndex);
+        setPreviewImageBase64(existingAnnotationStart.previewImageBase64);
         void renderSelectionPreview(
           selection,
-          annotations.filter((_, index) => index !== hitAnnotationIndex),
+          existingAnnotationStart.previewAnnotations,
         );
         return;
       }
 
-      setSelectedAnnotationIndex(hitAnnotationIndex);
-      syncToolbarStyleFromAnnotation(hitAnnotation);
-      setAnnotationMoveGesture({
-        annotationIndex: hitAnnotationIndex,
-        startPoint: localPoint,
-        startAnnotation: hitAnnotation,
-      });
+      setAnnotationMoveGesture(existingAnnotationStart.annotationMoveGesture);
       return;
     }
 
-    if (!textDraft && isCopyCaptureDoubleClick(event)) {
+    const selectionMoveStart = planCapturePreviewSelectionMoveStart({
+      point,
+      selection,
+      hasTextDraft: textDraft !== null,
+      isCopyDoubleClick: isCopyCaptureDoubleClick(event),
+    });
+    if (selectionMoveStart.type === 'copy-selection') {
       event.preventDefault();
       void copySelection();
       return;
     }
 
-    setSelectedAnnotationIndex(null);
-    setAnnotationMoveGesture(null);
-    setEditGesture({
-      type: 'move',
-      startPoint: point,
-      startSelection: selection,
-    });
-    setPreviewImageBase64(null);
+    setSelectedAnnotationIndex(selectionMoveStart.selectedAnnotationIndex);
+    setAnnotationMoveGesture(selectionMoveStart.annotationMoveGesture);
+    setEditGesture(selectionMoveStart.editGesture);
+    setPreviewImageBase64(selectionMoveStart.previewImageBase64);
   };
 
   function toggleAnnotationTool(nextTool: AnnotationTool) {
@@ -2715,10 +2279,18 @@ export default function ScreenshotSession({
       void renderSelectionPreview(selection, nextHistory.annotations);
     }
 
-    setActiveAnnotationTool((tool) => (tool === nextTool ? null : nextTool));
-    setAnnotationGesture(null);
-    setAnnotationMoveGesture(null);
-    setDraftAnnotation(null);
+    const toolActivation = planCaptureAnnotationToolActivation({
+      currentTool: activeAnnotationTool,
+      nextTool,
+      selectedAnnotationIndex,
+      clearSelectedAnnotation: false,
+      toggle: true,
+    });
+    setActiveAnnotationTool(toolActivation.activeAnnotationTool);
+    setSelectedAnnotationIndex(toolActivation.selectedAnnotationIndex);
+    setAnnotationGesture(toolActivation.annotationGesture);
+    setAnnotationMoveGesture(toolActivation.annotationMoveGesture);
+    setDraftAnnotation(toolActivation.draftAnnotation);
   }
 
   const startResizeGesture = (
@@ -2733,28 +2305,23 @@ export default function ScreenshotSession({
       { x: event.clientX, y: event.clientY },
       selectionBounds,
     );
-    setCursorPoint(point);
-    setEditGesture({
-      type: 'resize',
+    const resizeStart = planCaptureSelectionResizeStart({
+      point,
+      selection,
       handle,
-      startPoint: point,
-      startSelection: selection,
     });
-    setPreviewImageBase64(null);
+    setCursorPoint(resizeStart.cursorPoint);
+    setEditGesture(resizeStart.editGesture);
+    setPreviewImageBase64(resizeStart.previewImageBase64);
   };
 
   const handleWheel = (event: React.WheelEvent<HTMLDivElement>) => {
-    if (
-      status !== 'preview' ||
-      textDraft ||
-      annotationGesture ||
-      annotationMoveGesture
-    ) {
-      return;
-    }
-
-    const sizeDirection = annotationSizeDirectionFromWheel(event, {
-      editing: hasAnnotationEditingContext,
+    const sizeDirection = planCapturePointerWheelSizeAdjustment(event, {
+      status,
+      hasTextDraft: textDraft !== null,
+      hasAnnotationGesture: annotationGesture !== null,
+      hasAnnotationMoveGesture: annotationMoveGesture !== null,
+      hasAnnotationEditingContext,
     });
     if (!sizeDirection) return;
 
@@ -2766,12 +2333,11 @@ export default function ScreenshotSession({
 
   return (
     <div
-      className={getCaptureRootClassName(status, {
-        isSurfaceVisible: isCaptureSurfaceVisible,
-      })}
+      className={getCaptureRootClassName(status)}
       style={{
         width: `${viewportBounds?.width ?? window.innerWidth}px`,
         height: `${viewportBounds?.height ?? window.innerHeight}px`,
+        cursor: getCaptureRootCursorStyle(status),
       }}
       onPointerDown={handlePointerDown}
       onPointerMove={handlePointerMove}
@@ -2779,23 +2345,6 @@ export default function ScreenshotSession({
       onWheel={handleWheel}
       onContextMenu={(event) => event.preventDefault()}
     >
-      {session &&
-        selectionBounds &&
-        session.monitors.map((monitor) => (
-          <img
-            key={monitor.id}
-            src={`data:image/png;base64,${monitor.image_base64}`}
-            className="absolute object-fill"
-            style={rectStyle(getMonitorViewportRect(monitor, selectionBounds))}
-            onLoad={() => markCaptureImageReady(session.id, monitor.id)}
-            onError={() => {
-              setError('Failed to load capture snapshot');
-              setStatus('error');
-            }}
-            draggable={false}
-          />
-        ))}
-
       {shouldShowCaptureLoadingMask(status) && (
         <div className="absolute inset-0 bg-black" aria-label="Loading capture" />
       )}
@@ -2806,259 +2355,31 @@ export default function ScreenshotSession({
         </div>
       )}
 
-      {hoverSelectionViewportRect && status === 'selecting' && (
+      {status === 'preview' && selection && selectionViewportRect && (
         <>
-          <DimMask rect={hoverSelectionViewportRect} />
-          <div
-            className="pointer-events-none absolute border border-white/80 bg-white/5"
-            style={rectStyle(hoverSelectionViewportRect)}
+          <CapturePreviewImage
+            imageBase64={previewImageBase64}
+            selectionViewportRect={selectionViewportRect}
           />
-          <div
-            className="pointer-events-none absolute rounded bg-black/80 px-2 py-1 text-xs leading-none text-white shadow"
-            style={{
-              left: `${hoverSelectionViewportRect.x}px`,
-              top: `${Math.max(0, hoverSelectionViewportRect.y - 24)}px`,
-            }}
-          >
-            {hoverSizeLabel}
-          </div>
-        </>
-      )}
-
-      {selection && selectionViewportRect && (
-        <>
-          <DimMask rect={selectionViewportRect} />
-          {previewImageBase64 && status === 'preview' && (
-            <img
-              src={`data:image/png;base64,${previewImageBase64}`}
-              className="absolute object-fill"
-              style={rectStyle(selectionViewportRect)}
-              draggable={false}
-            />
-          )}
-          {draftAnnotation?.type === 'rectangle' && (
-            <div
-              className="pointer-events-none absolute"
-              style={{
-                ...rectStyle(
-                  annotationRectToViewportRect(
-                    draftAnnotation.rect,
-                    selectionViewportRect,
-                  ),
-                ),
-                border: `${draftAnnotation.stroke_width}px solid ${annotationColorToCss(
-                  draftAnnotation.color,
-                )}`,
-                backgroundColor: draftAnnotation.filled
-                  ? annotationColorToCss(draftAnnotation.color)
-                  : 'transparent',
-              }}
-            />
-          )}
-          {draftAnnotation?.type === 'ellipse' && (
-            <svg
-              className="pointer-events-none absolute overflow-visible"
-              style={rectStyle(selectionViewportRect)}
-              viewBox={`0 0 ${selectionViewportRect.width} ${selectionViewportRect.height}`}
-              fill={
-                draftAnnotation.filled
-                  ? annotationColorToCss(draftAnnotation.color)
-                  : 'none'
-              }
-            >
-              <ellipse
-                cx={draftAnnotation.rect.x + draftAnnotation.rect.width / 2}
-                cy={draftAnnotation.rect.y + draftAnnotation.rect.height / 2}
-                rx={draftAnnotation.rect.width / 2}
-                ry={draftAnnotation.rect.height / 2}
-                stroke={annotationColorToCss(draftAnnotation.color)}
-                strokeWidth={draftAnnotation.stroke_width}
-              />
-            </svg>
-          )}
-          {draftAnnotation?.type === 'mosaic' && (
-            <div
-              className="pointer-events-none absolute border border-white/70 bg-black/35"
-              style={{
-                ...rectStyle(
-                  annotationRectToViewportRect(
-                    draftAnnotation.rect,
-                    selectionViewportRect,
-                  ),
-                ),
-                backgroundImage:
-                  'linear-gradient(45deg, rgba(255,255,255,0.2) 25%, transparent 25%, transparent 75%, rgba(255,255,255,0.2) 75%), linear-gradient(45deg, rgba(255,255,255,0.2) 25%, transparent 25%, transparent 75%, rgba(255,255,255,0.2) 75%)',
-                backgroundPosition: '0 0, 4px 4px',
-                backgroundSize: '8px 8px',
-              }}
-            />
-          )}
-          {draftAnnotation?.type === 'blur' && (
-            <div
-              className="pointer-events-none absolute border border-white/70 bg-white/10"
-              style={{
-                ...rectStyle(
-                  annotationRectToViewportRect(
-                    draftAnnotation.rect,
-                    selectionViewportRect,
-                  ),
-                ),
-                backdropFilter: `blur(${draftAnnotation.radius}px)`,
-              }}
-            />
-          )}
-          {draftAnnotation?.type === 'line' && (
-            <svg
-              className="pointer-events-none absolute overflow-visible"
-              style={rectStyle(selectionViewportRect)}
-              viewBox={`0 0 ${selectionViewportRect.width} ${selectionViewportRect.height}`}
-              fill="none"
-            >
-              <line
-                x1={draftAnnotation.start.x}
-                y1={draftAnnotation.start.y}
-                x2={draftAnnotation.end.x}
-                y2={draftAnnotation.end.y}
-                stroke={annotationColorToCss(draftAnnotation.color)}
-                strokeWidth={draftAnnotation.stroke_width}
-                strokeLinecap="round"
-              />
-            </svg>
-          )}
-          {draftAnnotation?.type === 'arrow' && (
-            <svg
-              className="pointer-events-none absolute overflow-visible"
-              style={rectStyle(selectionViewportRect)}
-              viewBox={`0 0 ${selectionViewportRect.width} ${selectionViewportRect.height}`}
-              fill="none"
-            >
-              <line
-                x1={draftAnnotation.start.x}
-                y1={draftAnnotation.start.y}
-                x2={draftAnnotation.end.x}
-                y2={draftAnnotation.end.y}
-                stroke={annotationColorToCss(draftAnnotation.color)}
-                strokeWidth={draftAnnotation.stroke_width}
-                strokeLinecap="round"
-              />
-              {arrowHeadPoints(
-                draftAnnotation.start,
-                draftAnnotation.end,
-                draftAnnotation.stroke_width,
-              ) && (
-                <polygon
-                  points={
-                    arrowHeadPoints(
-                      draftAnnotation.start,
-                      draftAnnotation.end,
-                      draftAnnotation.stroke_width,
-                    ) ?? ''
-                  }
-                  fill={annotationColorToCss(draftAnnotation.color)}
-                />
-              )}
-            </svg>
-          )}
-          {draftAnnotation?.type === 'freehand' && (
-            <svg
-              className="pointer-events-none absolute overflow-visible"
-              style={rectStyle(selectionViewportRect)}
-              viewBox={`0 0 ${selectionViewportRect.width} ${selectionViewportRect.height}`}
-              fill="none"
-            >
-              <polyline
-                points={svgPolylinePoints(draftAnnotation.points)}
-                stroke={annotationColorToCss(draftAnnotation.color)}
-                strokeWidth={draftAnnotation.stroke_width}
-                strokeLinecap="round"
-                strokeLinejoin="round"
-              />
-            </svg>
-          )}
-          {draftAnnotation?.type === 'highlight' && (
-            <svg
-              className="pointer-events-none absolute overflow-visible"
-              style={rectStyle(selectionViewportRect)}
-              viewBox={`0 0 ${selectionViewportRect.width} ${selectionViewportRect.height}`}
-              fill="none"
-            >
-              <polyline
-                points={svgPolylinePoints(draftAnnotation.points)}
-                stroke={annotationColorToCss(draftAnnotation.color)}
-                strokeWidth={draftAnnotation.stroke_width}
-                strokeLinecap="round"
-                strokeLinejoin="round"
-              />
-            </svg>
-          )}
-          {draftAnnotation?.type === 'text' && (
-            <div
-              className="pointer-events-none absolute whitespace-pre"
-              style={{
-                left: `${selectionViewportRect.x + draftAnnotation.position.x}px`,
-                top: `${selectionViewportRect.y + draftAnnotation.position.y - draftAnnotation.font_size}px`,
-                color: annotationColorToCss(draftAnnotation.color),
-                fontSize: `${draftAnnotation.font_size}px`,
-                lineHeight: 1,
-              }}
-            >
-              {draftAnnotation.text}
-            </div>
-          )}
+          <CaptureDraftAnnotationOverlay
+            draftAnnotation={draftAnnotation}
+            selectionViewportRect={selectionViewportRect}
+          />
           {textDraft && (
-            <textarea
-              ref={textDraftInputRef}
-              data-screenshot-text-draft="true"
-              className="absolute resize-none overflow-hidden border border-white/70 bg-black/15 px-1 py-0 text-left outline-none ring-1 ring-black/35"
-              style={{
-                left: `${selectionViewportRect.x + textDraft.position.x}px`,
-                top: `${selectionViewportRect.y + textDraft.position.y - textDraft.fontSize}px`,
-                width: `${Math.max(160, selectionViewportRect.width - textDraft.position.x)}px`,
-                minHeight: `${Math.ceil(textDraft.fontSize * 1.35)}px`,
-                color: annotationColorToCss(annotationStyle.color),
-                fontSize: `${textDraft.fontSize}px`,
-                lineHeight: 1.2,
-                zIndex: 2,
-              }}
-              value={textDraft.text}
-              onBlur={commitTextDraft}
-              onChange={(event) => {
-                const text = event.currentTarget.value;
-                setTextDraft((draft) =>
-                  draft ? updateTextAnnotationDraft(draft, text) : draft,
-                );
-              }}
-              onKeyDown={(event) => {
-                event.stopPropagation();
-                if (event.key === 'Escape') {
-                  event.preventDefault();
-                  setTextDraft(null);
-                  setTextDraftAnnotationIndex(null);
-                  if (textDraftAnnotationIndex !== null && selection) {
-                    void renderSelectionPreview(selection, annotations);
-                  }
-                } else if (
-                  event.key === 'Enter' &&
-                  (event.metaKey || event.ctrlKey)
-                ) {
-                  event.preventDefault();
-                  event.currentTarget.blur();
-                }
-              }}
-              onPointerDown={(event) => event.stopPropagation()}
+            <CaptureTextDraftEditor
+              inputRef={textDraftInputRef}
+              textDraft={textDraft}
+              selectionViewportRect={selectionViewportRect}
+              annotationStyle={annotationStyle}
+              onCommit={commitTextDraft}
+              onTextChange={updateTextDraftText}
+              onDiscard={discardTextDraft}
             />
           )}
-          {selectedAnnotationBounds && (
-            <div
-              className="pointer-events-none absolute border border-dashed border-white shadow-[0_0_0_1px_rgba(0,0,0,0.55)]"
-              style={rectStyle(
-                annotationRectToViewportRect(
-                  selectedAnnotationBounds,
-                  selectionViewportRect,
-                ),
-              )}
-            />
-          )}
+          <CaptureSelectedAnnotationBoundsOverlay
+            selectedAnnotationBounds={selectedAnnotationBounds}
+            selectionViewportRect={selectionViewportRect}
+          />
           <div
             className={getCaptureEditorSelectionClassName(
               status,
@@ -3068,335 +2389,55 @@ export default function ScreenshotSession({
             onPointerDown={startMoveGesture}
           />
           {status === 'preview' && (
-            <div className="absolute pointer-events-none" style={rectStyle(selectionViewportRect)}>
-              {SELECTION_HANDLES.map((handle) => (
-                <button
-                  key={handle}
-                  className={`pointer-events-auto absolute h-3 w-3 rounded-full border border-[#5b7fff] bg-white shadow-[0_2px_7px_rgba(91,127,255,0.35)] ${handleClassNames[handle]}`}
-                  aria-label={`Resize selection ${handle}`}
-                  onPointerDown={(event) => startResizeGesture(handle, event)}
-                />
-              ))}
-            </div>
-          )}
-          {toolbarPosition && isAnnotationToolbarVisible && (
-            <div
-              className={getCaptureEditorToolbarClassName()}
-              style={{
-                left: `${toolbarPosition.x}px`,
-                top: `${toolbarPosition.y}px`,
-                width: `${TOOLBAR_SIZE.width}px`,
-              }}
-              onPointerDown={(event) => {
-                event.stopPropagation();
-                const target = event.target as HTMLElement;
-                if (textDraft && target.tagName !== 'INPUT') {
-                  event.preventDefault();
-                }
-              }}
-            >
-              <button
-                type="button"
-                className={getCaptureEditorIconButtonClassName(!activeAnnotationTool)}
-                disabled={isRenderingOutput}
-                title="Select and move"
-                aria-label="Select and move"
-                onClick={() => setActiveAnnotationTool(null)}
-              >
-                <PointerIcon />
-              </button>
-              <button
-                type="button"
-                className={getCaptureEditorIconButtonClassName(
-                  activeAnnotationTool === 'rectangle',
-                )}
-                disabled={isRenderingOutput}
-                title="Rectangle"
-                aria-label="Draw rectangle annotation"
-                onClick={() => toggleAnnotationTool('rectangle')}
-              >
-                <RectangleIcon />
-              </button>
-              <button
-                type="button"
-                className={getCaptureEditorIconButtonClassName(
-                  activeAnnotationTool === 'ellipse',
-                )}
-                disabled={isRenderingOutput}
-                title="Ellipse"
-                aria-label="Draw ellipse annotation"
-                onClick={() => toggleAnnotationTool('ellipse')}
-              >
-                <EllipseIcon />
-              </button>
-              <button
-                type="button"
-                className={getCaptureEditorIconButtonClassName(
-                  activeAnnotationTool === 'arrow',
-                )}
-                disabled={isRenderingOutput}
-                title="Arrow"
-                aria-label="Draw arrow annotation"
-                onClick={() => toggleAnnotationTool('arrow')}
-              >
-                <ArrowIcon />
-              </button>
-              <button
-                type="button"
-                className={getCaptureEditorIconButtonClassName(
-                  activeAnnotationTool === 'line',
-                )}
-                disabled={isRenderingOutput}
-                title="Line"
-                aria-label="Draw line annotation"
-                onClick={() => toggleAnnotationTool('line')}
-              >
-                <LineIcon />
-              </button>
-              <button
-                type="button"
-                className={getCaptureEditorIconButtonClassName(
-                  activeAnnotationTool === 'pen',
-                )}
-                disabled={isRenderingOutput}
-                title="Pen"
-                aria-label="Draw freehand annotation"
-                onClick={() => toggleAnnotationTool('pen')}
-              >
-                <PenIcon />
-              </button>
-              <button
-                type="button"
-                className={getCaptureEditorIconButtonClassName(
-                  activeAnnotationTool === 'text',
-                )}
-                disabled={isRenderingOutput}
-                title="Text"
-                aria-label="Add text annotation"
-                onClick={() => toggleAnnotationTool('text')}
-              >
-                <TextIcon />
-              </button>
-              <button
-                type="button"
-                className={getCaptureEditorIconButtonClassName(
-                  activeAnnotationTool === 'mosaic',
-                )}
-                disabled={isRenderingOutput}
-                title="Mosaic"
-                aria-label="Draw mosaic annotation"
-                onClick={() => toggleAnnotationTool('mosaic')}
-              >
-                <MosaicIcon />
-              </button>
-              <button
-                type="button"
-                className={getCaptureEditorIconButtonClassName(
-                  activeAnnotationTool === 'blur',
-                )}
-                disabled={isRenderingOutput}
-                title="Blur"
-                aria-label="Draw blur annotation"
-                onClick={() => toggleAnnotationTool('blur')}
-              >
-                <BlurIcon />
-              </button>
-              <button
-                type="button"
-                className={getCaptureEditorIconButtonClassName(
-                  activeAnnotationTool === 'eraser',
-                )}
-                disabled={isRenderingOutput}
-                title="Eraser"
-                aria-label="Erase annotation"
-                onClick={() => toggleAnnotationTool('eraser')}
-              >
-                <EraserIcon />
-              </button>
-              <div className={getCaptureEditorDividerClassName()} />
-              <button
-                type="button"
-                className="h-9 w-9 shrink-0 rounded-[10px] border border-slate-200 bg-[#5b7fff] shadow-[0_0_0_2px_rgba(91,127,255,0.15)] disabled:cursor-not-allowed disabled:opacity-40"
-                style={{ backgroundColor: annotationColorToCss(annotationStyle.color) }}
-                disabled={isRenderingOutput}
-                title="Annotation color"
-                aria-label="Annotation color"
-                onClick={() => {
-                  const currentIndex = ANNOTATION_COLORS.findIndex((color) =>
-                    sameAnnotationColor(annotationStyle.color, color),
-                  );
-                  const nextColor =
-                    ANNOTATION_COLORS[
-                      (Math.max(0, currentIndex) + 1) % ANNOTATION_COLORS.length
-                    ];
-                  applySelectedAnnotationStyle(
-                    {
-                      ...annotationStyle,
-                      color: nextColor,
-                    },
-                    textFontSize,
-                  );
-                }}
-              />
-              <input
-                className="h-9 w-20 accent-[#5b7fff] disabled:opacity-40"
-                type="range"
-                min={
-                  isTextSizingActive
-                    ? MIN_TEXT_FONT_SIZE
-                    : MIN_ANNOTATION_STROKE_WIDTH
-                }
-                max={
-                  isTextSizingActive
-                    ? MAX_TEXT_FONT_SIZE
-                    : MAX_ANNOTATION_STROKE_WIDTH
-                }
-                step={1}
-                value={
-                  isTextSizingActive
-                    ? textFontSize
-                    : annotationStyle.strokeWidth
-                }
-                disabled={isRenderingOutput}
-                title={
-                  isTextSizingActive
-                    ? 'Text font size'
-                    : 'Annotation stroke width'
-                }
-                aria-label={
-                  isTextSizingActive
-                    ? 'Text font size'
-                    : 'Annotation stroke width'
-                }
-                onChange={(event) => {
-                  const value = Number(event.currentTarget.value);
-                  if (textDraft) {
-                    setTextFontSize(value);
-                    setTextDraft((draft) =>
-                      draft ? { ...draft, fontSize: value } : draft,
-                    );
-                    return;
-                  }
-
-                  if (isTextSizingActive) {
-                    applySelectedAnnotationStyle(annotationStyle, value);
-                    return;
-                  }
-
-                  applySelectedAnnotationStyle(
-                    {
-                      ...annotationStyle,
-                      strokeWidth: value,
-                    },
-                    textFontSize,
-                  );
-                }}
-              />
-              <input
-                className="h-5 w-5 accent-[#5b7fff] disabled:opacity-40"
-                type="checkbox"
-                checked={annotationStyle.filled}
-                disabled={isRenderingOutput || !isFillModeActive}
-                title="Fill shape"
-                aria-label="Fill shape"
-                onChange={(event) => {
-                  applySelectedAnnotationStyle(
-                    {
-                      ...annotationStyle,
-                      filled: event.currentTarget.checked,
-                    },
-                    textFontSize,
-                  );
-                }}
-              />
-              <div className={getCaptureEditorDividerClassName()} />
-              <button
-                type="button"
-                className={getCaptureEditorCommandButtonClassName()}
-                disabled={isRenderingOutput}
-                title="Cancel"
-                aria-label="Cancel capture"
-                onClick={cancelSession}
-              >
-                取消 (Esc)
-              </button>
-              <button
-                type="button"
-                className={getCaptureEditorCommandButtonClassName()}
-                disabled={isRenderingOutput}
-                title="OCR"
-                aria-label="Run OCR"
-                onClick={runOcrSelection}
-              >
-                OCR
-              </button>
-              <button
-                type="button"
-                className={getCaptureEditorCommandButtonClassName()}
-                disabled={isRenderingOutput}
-                title="Copy"
-                aria-label="Copy selection"
-                onClick={copySelection}
-              >
-                复制 (⌘C)
-              </button>
-              <button
-                type="button"
-                className={getCaptureEditorCommandButtonClassName()}
-                disabled={isRenderingOutput}
-                title="Save"
-                aria-label="Save selection"
-                onClick={(event) => {
-                  const action = getSaveCapturePointerAction(event);
-                  if (action === 'quick-save') {
-                    void quickSaveSelection();
-                  } else {
-                    void saveSelection();
-                  }
-                }}
-              >
-                保存
-              </button>
-              <button
-                type="button"
-                className={getCaptureEditorCommandButtonClassName('primary')}
-                disabled={isRenderingOutput}
-                title="Finish"
-                aria-label="Finish capture"
-                onClick={copySelection}
-              >
-                完成 (Enter)
-              </button>
-            </div>
-          )}
-          <div
-            className="pointer-events-none absolute rounded bg-white/90 px-2 py-1 text-xs font-semibold leading-none text-slate-500 shadow-sm ring-1 ring-slate-200"
-            style={{
-              left: `${selectionViewportRect.x + selectionViewportRect.width / 2}px`,
-              top: `${selectionViewportRect.y + selectionViewportRect.height / 2}px`,
-              transform: 'translate(-50%, -50%)',
-            }}
-          >
-            {sizeLabel}
-          </div>
-          {isRenderingOutput && (
-            <div
-              className="absolute h-1 bg-white/80"
-              style={{
-                left: `${selectionViewportRect.x}px`,
-                top: `${selectionViewportRect.y + selectionViewportRect.height}px`,
-                width: `${selectionViewportRect.width}px`,
-              }}
+            <CaptureSelectionResizeHandles
+              selectionViewportRect={selectionViewportRect}
+              onResizeHandlePointerDown={startResizeGesture}
             />
           )}
+          {toolbarPosition && isAnnotationToolbarVisible && (
+            <CaptureEditorToolbar
+              position={toolbarPosition}
+              width={TOOLBAR_SIZE.width}
+              activeAnnotationTool={activeAnnotationTool}
+              annotationStyle={annotationStyle}
+              textFontSize={textFontSize}
+              textDraftActive={textDraft !== null}
+              isTextSizingActive={isTextSizingActive}
+              isFillModeActive={isFillModeActive}
+              isRenderingOutput={isRenderingOutput}
+              onSelectMove={() => setActiveAnnotationTool(null)}
+              onToggleAnnotationTool={toggleAnnotationTool}
+              onApplyAnnotationStyle={applySelectedAnnotationStyle}
+              onTextDraftFontSizeChange={(fontSize) => {
+                setTextFontSize(fontSize);
+                setTextDraft((draft) =>
+                  draft ? { ...draft, fontSize } : draft,
+                );
+              }}
+              onCancel={cancelSession}
+              onRunOcr={runOcrSelection}
+              onCopy={copySelection}
+              onSave={saveSelection}
+              onQuickSave={quickSaveSelection}
+            />
+          )}
+          <CaptureRenderingOutputBar
+            isRenderingOutput={isRenderingOutput}
+            selectionViewportRect={selectionViewportRect}
+          />
         </>
       )}
+      <CaptureSelectionOverlayCanvas
+        canvasRef={selectionOverlayCanvasRef}
+        cssSize={selectionOverlayCssSize}
+        pixelRatio={selectionOverlayPixelRatio}
+      />
       {isMagnifierShown &&
         cursorMonitor &&
         cursorViewportPoint &&
         cursorInMonitorPoint &&
         viewportBounds && (
-        <Magnifier
+        <CaptureMagnifierOverlay
           imageBase64={cursorMonitor.image_base64}
           viewportCursor={cursorViewportPoint}
           imageCursor={cursorInMonitorPoint}
@@ -3405,7 +2446,12 @@ export default function ScreenshotSession({
             width: cursorMonitor.logical_bounds.width,
             height: cursorMonitor.logical_bounds.height,
           }}
-          selection={selection ?? hoverSelection}
+          selection={
+            selection ??
+            draftSelectionRef.current ??
+            hoverSelectionRef.current ??
+            hoverSelection
+          }
           color={cursorColor}
           colorFormat={colorSampleFormat}
         />

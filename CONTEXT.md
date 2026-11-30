@@ -30,7 +30,36 @@
 **设计原则：**
 - 使用内部细粒度锁（`Arc<Mutex<Vec<String>>>`）实现并发安全
 - Builder 模式初始化：构建时可变（`&mut self`），使用时不可变（`Arc<Self>`）
-- `providers` 在初始化后不变（无需锁），`active` 运行时可变（需要锁）
+- Provider 注册表由 Coordinator 管理；Provider 凭证可通过 Coordinator Interface 在运行时重配置
+- `active` 运行时可变（需要锁），调用方不直接持有 Provider 的可变状态
+
+### Frontend Tauri Adapter（前端 Tauri 适配器）
+`src/tauri/*` 中的 TypeScript 模块，封装前端到 Tauri command 的调用细节。
+
+**职责：**
+- 集中维护 command 名称和 payload 形状
+- 集中维护 Tauri event 名称、payload 解析和订阅清理（`src/tauri/appEvents.ts`）
+- 为 UI、hooks、stores 提供 typed function，而不是让它们直接调用 `invoke()`
+- 让前端/后端 seam 在代码导航时清晰可见
+
+### Application Composition（应用组合）
+`src-tauri/src/composition.rs` 和 `src-tauri/src/composition/*_runtime.rs` 中的运行时装配模块。
+
+**职责：**
+- `composition.rs` 保持为 AppState assembly shell，只创建共享基础设施并调用 builder
+- 构建 Provider Coordinators 并注册内置 Provider
+- 通过 Provider Configuration Module 恢复自定义 Translation Provider，并恢复 Provider 激活状态
+- 构建 Capture、Selection、History 等运行时依赖组合
+- 将 EventBus 注入 Coordinator，并在 Tauri runtime 就绪后订阅 HistoryService
+- 让 `lib.rs` 保持为 Tauri builder/plugin setup、command 注册和启动模块调用的启动壳
+
+### App State（应用状态）
+`src-tauri/src/app_state.rs` 中的运行时状态形状。
+
+**职责：**
+- 聚合 ConfigFile、Keychain、HttpClient、Coordinators、Capture Runtime、History、EventBus 等运行时依赖
+- 定义应用关闭时的清理顺序
+- 不负责依赖构建；依赖构建由 Application Composition 完成
 
 ### Provider Activation（Provider 激活）
 使 Provider 可用的过程。SnapLingo 支持两种激活模型：
@@ -67,6 +96,83 @@ Provider 激活状态自动保存到磁盘。Coordinator 模块内部处理持�
 - `active` 状态用 `Arc<Mutex<Vec<String>>>` 或 `Arc<Mutex<Option<String>>>` 包装
 - 短锁：只在修改 `active` 列表时锁定，读取后立即释放
 - `translate()` 和 `recognize()` 可以并发调用，互不阻塞
+
+### Provider Configuration Module（Provider 配置模块）
+`src-tauri/src/application/providers/configuration.rs` 中的配置生命周期模块。
+
+**职责：**
+- 校验 Provider 必填凭证字段
+- 保存自定义 Translation Provider 定义
+- 构造自定义 LLM Translation Provider
+- 处理自定义 Translation Provider 的运行时新增、注册、激活和失败回滚
+- 与 Coordinator 的运行时重配置能力配合，使配置命令保存凭证后立即更新已注册 Provider，无需重启应用
+
+### Settings Configuration Module（设置配置模块）
+`src-tauri/src/application/settings/configuration.rs` 中的 durable settings 模块。
+
+**职责：**
+- 拥有 `general`、`screenshot`、`translation` 三类持久设置的默认值
+- 从 `ConfigFile` 读取和保存 sectioned settings snapshot
+- 对截图保存路径做 backend-owned normalization
+- 提供 section-specific update：`update_general`、`update_screenshot`、`update_translation`
+- 一次性迁移旧前端 localStorage 中的 durable 设置，但不接管导航状态或热键注册生命周期
+
+**边界：**
+- Settings Configuration 不负责快捷键配置或注册；全局快捷键由 Hotkey Configuration / Runtime 管理
+- Provider 配置仍由 Provider Configuration Module 和各 Coordinator 管理
+- 前端不再直接持久化 general/screenshot/translation durable values
+
+### Hotkey Configuration Module（快捷键配置模块）
+`src-tauri/src/application/hotkeys/configuration.rs` 中的快捷键配置生命周期模块。
+
+**职责：**
+- 拥有 screenshot / translation / OCR 三类快捷键 snapshot 的读取、合并和保存
+- 使用现有 `"hotkeys"` 配置 key，保持旧配置文件兼容
+- 迁移旧前端 WebKit localStorage 中的 hotkeys，但忽略 durable settings 和导航状态
+- 校验未知 category/action，并复用 display hotkey parser 过滤无效快捷键
+
+### Hotkey Runtime（快捷键运行时）
+`src-tauri/src/application/hotkeys/runtime.rs` 中的全局快捷键注册生命周期模块。
+
+**职责：**
+- 启动时从 Hotkey Configuration snapshot 注册全局快捷键
+- 运行时更新时先注册/注销系统快捷键，再推进后端配置 snapshot
+- 持有当前注册表，避免前端缓存、配置文件和系统注册状态互相漂移
+- 将快捷键触发委托给 `startup_shortcuts.rs` 中的 action dispatch/timing 规则
+
+### Durable Settings Store（持久设置 Store）
+`src/stores/settingsConfigStore.ts` 中的前端 store。
+
+**职责：**
+- 通过 `src/tauri/settings.ts` hydrate 后端 settings snapshot
+- 为 Settings、ScreenshotSession、PinnedImageWindow、ResultWindow 共享同一份 durable settings cache
+- 调用 section update command 后用后端返回的 snapshot 更新本地 cache
+- 清理已迁移的旧 durable localStorage keys，保留导航状态和 legacy hotkeys 给后端迁移
+
+### Settings Navigation State（设置导航状态）
+`src/components/SettingsWindow/settingsNavigationState.ts` 中的前端纯模型。
+
+**职责：**
+- 根据当前 Settings section 和持久化 secondary key 解析实际 active secondary item
+- 当持久化 key 过期时回退到该 section 的第一个 secondary item
+- 对用户点击的 secondary key 做 section 内合法性校验，避免 UI 调用方散落 switch 逻辑
+
+### Settings UI Store（设置 UI Store）
+`src/stores/settingsStore.ts` 中的前端 store。
+
+**职责：**
+- 保存 Settings Window 的 main tab / secondary tab UI 状态
+- 不保存 durable general/screenshot/translation 设置；这些值必须走 Durable Settings Store
+- 不保存 hotkey state；快捷键展示和录制必须走 Hotkey Config Store
+
+### Hotkey Config Store（快捷键配置 Store）
+`src/stores/hotkeyConfigStore.ts` 中的前端 store。
+
+**职责：**
+- 通过 `src/tauri/hotkeys.ts` hydrate 后端 hotkey snapshot
+- 作为 Settings hotkey 页面缓存，不拥有默认值来源
+- 更新、清空和重置快捷键时调用后端 `update_hotkey`，用返回的 snapshot 覆盖本地缓存
+- 不做系统注册；注册副作用只发生在后端 Hotkey Runtime
 
 ### Capture Mode（捕获模式）
 用户触发的五种独立功能入口：
@@ -117,6 +223,24 @@ Provider 激活状态自动保存到磁盘。Coordinator 模块内部处理持�
 - **Input Translation Mode（输入翻译模式）**  
   快捷键触发，弹出翻译窗口，用户直接在窗口中输入文字。按回车或点击"翻译"按钮执行翻译。
 
+### Selected Text Acquisition（划词取词）
+划词翻译中从当前前台应用获取用户选中文本的 workflow。
+
+**核心模块：**
+- `SelectedTextAcquirer`：Application 层 workflow，负责 method ordering、成功短路、失败诊断聚合
+- `SelectionMethodRegistry`：按 `SelectionMethodKind` 找到具体 method
+- `infrastructure/system/selection/*`：平台 method mechanics，包括 macOS 专用方法以及 Windows/Linux `ShortcutCopy`
+
+**平台策略：**
+- macOS：保留 SelfWebview → Accessibility → BrowserScript → MenuCopy → ShortcutCopy 的多方法顺序
+- Windows：使用 `ShortcutCopy`，通过 `Ctrl+C` 和 clipboard transaction 获取选中文本
+- Linux：使用 `ShortcutCopy`，通过 `Ctrl+C` 和 clipboard transaction 获取选中文本，失败时保留明确的 clipboard / synthetic input 错误
+
+**诊断规则：**
+- 所有失败最终仍返回一个字符串 error surface 给 `open_selection_translation_window_for_state(...)`
+- 诊断字符串包含尝试过的方法名，并区分 `unsupported`、`unavailable`、`failed` 和 empty text
+- 平台适配器负责产出平台原因，`SelectedTextAcquirer` 只负责排序和聚合
+
 ### Capture Session（截图会话）
 一次截图从快捷键触发到输出完成或取消的完整生命周期。Capture Session 不是简单的截图 API 调用，而是 SnapLingo 截图链路的核心领域对象。
 
@@ -138,6 +262,25 @@ Provider 激活状态自动保存到磁盘。Coordinator 模块内部处理持�
 - OCR Mode：Capture Session → 选区 → OCR
 - OCR + Translation Mode：Capture Session → 选区 → OCR → 翻译
 - Screenshot Mode 中的 OCR 按钮复用同一个 Capture Session 的原始图像
+
+### Capture Session Runtime（截图会话运行时）
+`CaptureSessionRuntime` 是 Application 层的深模块，统一编排 Capture Session 的输出和 OCR 路径。
+
+**职责：**
+- 调用 `CaptureSessionService` 读取冻结桌面和选区
+- 调用 `ImageCompositionService` 渲染复制、保存、贴图所需的最终图像
+- 调用 `CaptureOutputService` 处理剪贴板、文件输出和输出结果判断
+- 调用 `OcrCoordinator` 对原始选区图像执行 OCR
+- 让 Commands 层通过一个 Interface 完成 render/output/OCR，而不是了解多个服务的调用顺序
+
+### Capture Interaction Runtime（截图交互运行时）
+`src/components/ScreenshotSession/captureInteractionRuntime.ts` 中的前端纯运行时决策模块。
+
+**职责：**
+- 根据 Capture Mode 决定选区完成后的 flow（预览、OCR、OCR + 翻译）
+- 根据完成动作生成有序 effect plan，决定是否记录成功截图、是否结束 session、OCR 结果进入哪个窗口
+- 不调用 Tauri、DOM 或 React hooks；`ScreenshotSession/index.tsx` 仍负责解释 effect 并执行副作用
+- `captureInteractionModel.ts` 只保留兼容 facade 和 Capture Mode 到 flow 的纯规则
 
 ### Provider（能力提供者）
 实现某个能力的内置模块，不区分本地实现还是远程 API 调用。用户视角看到的是能力名称（如"DeepL 翻译"），而非技术实现细节。
@@ -195,6 +338,8 @@ Provider 类型：
   - Windows: Credential Manager
   - Linux: Secret Service
 - **非敏感配置**（语言偏好、是否激活、超时设置等）：存储在统一配置文件 `~/.snaplingo/config.json`
+- **持久用户设置**（general/screenshot/translation）：通过 Settings Configuration Module 读写；前端只通过 `settingsConfigStore` hydrate 和 section update
+- **快捷键配置**（screenshot/translation/OCR）：通过 Hotkey Configuration / Runtime 读写和注册；前端只通过 `hotkeyConfigStore` hydrate 和 update
 - **配置持久性**：配置不随应用卸载删除，用户需在设置中主动"清除所有数据"才会删除
 
 ## Workflows

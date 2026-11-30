@@ -1,87 +1,144 @@
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::time::Instant;
+
 use tauri::{AppHandle, Manager, State};
 
 use crate::application::services::CaptureSessionOutput;
 use crate::domain::capture::{
-    AnnotationCommand, CaptureOutputAction, CaptureSessionId, CaptureSessionView, LogicalRect,
+    AnnotationCommand, CaptureOutputAction, CaptureSessionId, CaptureSessionView, LogicalPoint,
+    LogicalRect, PinnedImageView,
 };
 use crate::domain::ocr::OcrResult;
 use crate::infrastructure::system::capture_window::{
-    capture_snapshot_hide_settle_delay_ms, capture_window_bounds, hide_capture_snapshot_windows,
-    open_capture_window_for_session, restore_capture_snapshot_windows,
+    hide_capture_window as hide_capture_window_for_app,
+    prepare_capture_window_for_reveal as prepare_capture_window_for_reveal_for_app,
+    reveal_capture_window as reveal_capture_window_for_app,
 };
 use crate::infrastructure::system::pinned_window::open_pinned_image_window;
+
+static CAPTURE_SHORTCUT_OPEN_IN_FLIGHT: AtomicBool = AtomicBool::new(false);
+
+struct CaptureShortcutOpenGuard;
+
+impl Drop for CaptureShortcutOpenGuard {
+    fn drop(&mut self) {
+        CAPTURE_SHORTCUT_OPEN_IN_FLIGHT.store(false, Ordering::SeqCst);
+    }
+}
 
 #[tauri::command]
 pub async fn open_capture_window(
     mode: String,
-    app: AppHandle,
+    _app: AppHandle,
     state: State<'_, crate::AppState>,
 ) -> Result<(), String> {
-    open_capture_window_for_mode(&app, &state, &mode).await
+    open_capture_window_for_mode(state.inner(), &mode).await
 }
 
 pub async fn open_capture_window_for_mode(
-    app: &AppHandle,
     state: &crate::AppState,
     mode: &str,
 ) -> Result<(), String> {
-    let session = create_capture_session_from_visible_desktop(app, state).await?;
-    let open_result = capture_window_bounds(&session.monitors)
-        .ok_or_else(|| "Cannot open capture window without monitor bounds".to_string())
-        .and_then(|bounds| open_capture_window_for_session(app, mode, &session.id.0, &bounds));
-
-    if let Err(open_err) = open_result {
-        let restore_result =
-            restore_capture_snapshot_windows_for_session_id(app, state, &session.id);
-        let _ = state.capture_session_service.cancel_session(&session.id);
-
-        if let Err(restore_err) = restore_result {
-            return Err(format!(
-                "{}; also failed to restore hidden windows: {}",
-                open_err, restore_err
-            ));
-        }
-
-        return Err(open_err);
-    }
-
-    Ok(())
+    state
+        .capture_session_runtime
+        .open_capture_window_for_mode(mode)
+        .await
+        .map_err(|e| e.to_string())
 }
 
 #[tauri::command]
 pub async fn create_capture_session(
-    app: AppHandle,
     state: State<'_, crate::AppState>,
 ) -> Result<CaptureSessionView, String> {
-    create_capture_session_from_visible_desktop(&app, state.inner()).await
+    state
+        .capture_session_runtime
+        .create_session_from_visible_desktop()
+        .await
+        .map_err(|e| e.to_string())
 }
 
-async fn create_capture_session_from_visible_desktop(
+#[tauri::command]
+pub async fn reveal_capture_window(app: AppHandle) -> Result<(), String> {
+    reveal_capture_window_on_main_thread(&app).await
+}
+
+#[tauri::command]
+pub async fn prepare_capture_window_for_reveal(app: AppHandle) -> Result<(), String> {
+    prepare_capture_window_for_reveal_on_main_thread(&app).await
+}
+
+#[tauri::command]
+pub async fn hide_capture_window(app: AppHandle) -> Result<(), String> {
+    hide_capture_window_on_main_thread(&app).await
+}
+
+fn capture_session_view_base64_bytes(session: &CaptureSessionView) -> usize {
+    session
+        .monitors
+        .iter()
+        .map(|monitor| monitor.image_base64.len())
+        .sum::<usize>()
+        + session
+            .captured_cursor
+            .as_ref()
+            .map(|cursor| cursor.image_base64.len())
+            .unwrap_or_default()
+}
+
+fn elapsed_ms(start: Instant) -> f64 {
+    start.elapsed().as_secs_f64() * 1000.0
+}
+
+async fn run_on_main_thread<T, F>(
     app: &AppHandle,
-    state: &crate::AppState,
-) -> Result<CaptureSessionView, String> {
-    let hidden_window_labels = hide_capture_snapshot_windows(app)?;
-    let settle_delay_ms = capture_snapshot_hide_settle_delay_ms(&hidden_window_labels);
-    if settle_delay_ms > 0 {
-        tokio::time::sleep(tokio::time::Duration::from_millis(settle_delay_ms)).await;
-    }
+    operation_name: &'static str,
+    operation: F,
+) -> Result<T, String>
+where
+    T: Send + 'static,
+    F: FnOnce(AppHandle) -> Result<T, String> + Send + 'static,
+{
+    let (sender, receiver) = tokio::sync::oneshot::channel();
+    let app_for_operation = app.clone();
+    app.run_on_main_thread(move || {
+        let _ = sender.send(operation(app_for_operation));
+    })
+    .map_err(|e| format!("Failed to dispatch {operation_name}: {e}"))?;
 
-    let session_result = state
-        .capture_session_service
-        .create_session_with_hidden_window_labels(hidden_window_labels.clone())
+    receiver
         .await
-        .map_err(|e| e.to_string());
+        .map_err(|e| format!("Failed to receive {operation_name} result: {e}"))?
+}
 
-    match session_result {
-        Ok(session) => Ok(session),
-        Err(session_err) => match restore_capture_snapshot_windows(app, &hidden_window_labels) {
-            Ok(()) => Err(session_err),
-            Err(restore_err) => Err(format!(
-                "{}; also failed to restore hidden windows: {}",
-                session_err, restore_err
-            )),
-        },
-    }
+async fn reveal_capture_window_on_main_thread(app: &AppHandle) -> Result<(), String> {
+    run_on_main_thread(app, "reveal capture window", |app| {
+        reveal_capture_window_for_app(&app)
+    })
+    .await
+}
+
+async fn prepare_capture_window_for_reveal_on_main_thread(app: &AppHandle) -> Result<(), String> {
+    run_on_main_thread(app, "prepare capture window for reveal", |app| {
+        prepare_capture_window_for_reveal_for_app(&app)
+    })
+    .await
+}
+
+async fn hide_capture_window_on_main_thread(app: &AppHandle) -> Result<(), String> {
+    run_on_main_thread(app, "hide capture window", |app| {
+        hide_capture_window_for_app(&app)
+    })
+    .await
+}
+
+async fn open_pinned_image_window_on_main_thread(
+    app: &AppHandle,
+    image: PinnedImageView,
+) -> Result<(), String> {
+    run_on_main_thread(app, "open pinned image window", move |app| {
+        open_pinned_image_window(&app, &image)
+    })
+    .await
 }
 
 #[tauri::command]
@@ -89,52 +146,87 @@ pub fn get_capture_session(
     session_id: String,
     state: State<'_, crate::AppState>,
 ) -> Result<CaptureSessionView, String> {
+    let start = Instant::now();
+    let view = state
+        .capture_session_service
+        .get_session_view_without_monitor_images(&CaptureSessionId(session_id))
+        .map_err(|e| e.to_string())?;
+    let view_base64_bytes = capture_session_view_base64_bytes(&view);
+
+    log::info!(
+        "[capture-perf] get_capture_session session_id={} monitors={} candidates={} view_base64_bytes={} total_ms={:.1}",
+        view.id.0,
+        view.monitors.len(),
+        view.candidates.len(),
+        view_base64_bytes,
+        elapsed_ms(start),
+    );
+
+    Ok(view)
+}
+
+#[tauri::command]
+pub async fn hydrate_capture_session_snapshots(
+    session_id: String,
+    state: State<'_, crate::AppState>,
+) -> Result<CaptureSessionView, String> {
     state
         .capture_session_service
-        .get_session_view(&CaptureSessionId(session_id))
+        .hydrate_session_snapshots(&CaptureSessionId(session_id))
+        .await
+        .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+pub fn log_capture_frontend_perf(
+    event: String,
+    mode: String,
+    session_id: Option<String>,
+    elapsed_ms: f64,
+) {
+    log::info!(
+        "[capture-perf] frontend event={} mode={} session_id={} elapsed_ms={:.1}",
+        event,
+        mode,
+        session_id.unwrap_or_else(|| "none".to_string()),
+        elapsed_ms,
+    );
+}
+
+#[tauri::command]
+pub fn current_capture_cursor_position(
+    session_id: String,
+    state: State<'_, crate::AppState>,
+) -> Result<Option<LogicalPoint>, String> {
+    state
+        .capture_session_service
+        .current_cursor_position(&CaptureSessionId(session_id))
         .map_err(|e| e.to_string())
 }
 
 #[tauri::command]
 pub async fn cancel_capture_session(
     session_id: String,
-    app: AppHandle,
     state: State<'_, crate::AppState>,
 ) -> Result<(), String> {
-    let session_id = CaptureSessionId(session_id);
-
-    restore_capture_snapshot_windows_for_session_id(&app, state.inner(), &session_id)?;
-
     state
-        .capture_session_service
-        .cancel_session(&session_id)
+        .capture_session_runtime
+        .cancel_capture_session(&CaptureSessionId(session_id))
+        .await
         .map_err(|e| e.to_string())
 }
 
 #[tauri::command]
-pub fn restore_capture_snapshot_windows_for_session(
+pub async fn restore_capture_snapshot_windows_for_session(
     session_id: String,
-    app: AppHandle,
     state: State<'_, crate::AppState>,
 ) -> Result<(), String> {
-    restore_capture_snapshot_windows_for_session_id(
-        &app,
-        state.inner(),
-        &CaptureSessionId(session_id),
-    )
-}
-
-fn restore_capture_snapshot_windows_for_session_id(
-    app: &AppHandle,
-    state: &crate::AppState,
-    session_id: &CaptureSessionId,
-) -> Result<(), String> {
-    let hidden_window_labels = state
-        .capture_session_service
-        .take_hidden_window_labels(session_id)
+    state
+        .capture_session_runtime
+        .restore_capture_snapshot_windows_for_session(&CaptureSessionId(session_id))
+        .await
         .map_err(|e| e.to_string())?;
-
-    restore_capture_snapshot_windows(app, &hidden_window_labels)
+    Ok(())
 }
 
 #[tauri::command]
@@ -146,10 +238,10 @@ pub async fn render_capture_output(
     state: State<'_, crate::AppState>,
 ) -> Result<String, String> {
     let session_id = CaptureSessionId(session_id);
+
     state
-        .capture_session_service
+        .capture_session_runtime
         .render_png_base64(
-            &state.image_composition_service,
             &session_id,
             &rect,
             &annotations,
@@ -190,11 +282,10 @@ pub async fn output_capture(
     state: State<'_, crate::AppState>,
 ) -> Result<(), String> {
     let session_id = CaptureSessionId(session_id);
+
     let output = state
-        .capture_session_service
+        .capture_session_runtime
         .output_selection(
-            &state.image_composition_service,
-            &state.capture_output_service,
             &session_id,
             &rect,
             &annotations,
@@ -213,7 +304,7 @@ pub async fn output_capture(
                 .pin_png_view(png_data)
                 .map_err(|e| e.to_string())?;
 
-            open_pinned_image_window(&app, &image)
+            open_pinned_image_window_on_main_thread(&app, image).await
         }
     }
 }
@@ -224,23 +315,34 @@ pub async fn run_capture_ocr(
     rect: LogicalRect,
     state: State<'_, crate::AppState>,
 ) -> Result<OcrResult, String> {
-    let session_id = CaptureSessionId(session_id);
-    state
-        .capture_session_service
-        .recognize_selection_text(
-            &state.image_composition_service,
-            &state.ocr_coordinator,
-            &session_id,
-            &rect,
-        )
+    let capture_session_id = CaptureSessionId(session_id.clone());
+
+    let result = state
+        .capture_session_runtime
+        .recognize_selection_text(&capture_session_id, &rect)
         .await
-        .map_err(|e| e.to_string())
+        .map_err(|e| e.to_string())?;
+
+    log::info!(
+        "Capture OCR completed: session_id={} text_chars={} rect={}x{}",
+        session_id,
+        result.text.chars().count(),
+        rect.width,
+        rect.height
+    );
+
+    Ok(result)
 }
 
 pub async fn open_capture_window_from_shortcut(app: AppHandle, mode: &'static str) {
+    let Some(_guard) = try_begin_capture_shortcut_open() else {
+        log::info!("Ignoring capture shortcut while a capture window is already opening");
+        return;
+    };
+
     let result = async {
         let state = app.state::<crate::AppState>();
-        open_capture_window_for_mode(&app, state.inner(), mode)
+        open_capture_window_for_mode(state.inner(), mode)
             .await
             .map_err(crate::AppError::from)
     }
@@ -248,6 +350,27 @@ pub async fn open_capture_window_from_shortcut(app: AppHandle, mode: &'static st
 
     if let Err(err) = result {
         log::error!("Failed to open capture window: {}", err);
-        super::emit_screenshot_error(app, err.to_string());
+    }
+}
+
+fn try_begin_capture_shortcut_open() -> Option<CaptureShortcutOpenGuard> {
+    CAPTURE_SHORTCUT_OPEN_IN_FLIGHT
+        .compare_exchange(false, true, Ordering::SeqCst, Ordering::SeqCst)
+        .ok()
+        .map(|_| CaptureShortcutOpenGuard)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::try_begin_capture_shortcut_open;
+
+    #[test]
+    fn capture_shortcut_open_guard_blocks_reentrant_open_until_dropped() {
+        let guard = try_begin_capture_shortcut_open().expect("first open should start");
+
+        assert!(try_begin_capture_shortcut_open().is_none());
+
+        drop(guard);
+        assert!(try_begin_capture_shortcut_open().is_some());
     }
 }

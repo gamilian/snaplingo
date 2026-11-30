@@ -1,15 +1,14 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { invoke } from '@tauri-apps/api/core';
 import {
-  getCurrentWindow,
-  LogicalSize,
-  PhysicalPosition,
-} from '@tauri-apps/api/window';
-import {
-  getCurrentWebviewWindow,
-  WebviewWindow,
-} from '@tauri-apps/api/webviewWindow';
-import { useSettingsStore } from '../../stores/settingsStore';
+  createLogicalSize,
+  createPhysicalPosition,
+  getCurrentAppWebviewWindow,
+  getCurrentAppWindow,
+  getWebviewWindowByLabel,
+} from '../../tauri/window';
+import { writeClipboardText } from '../../tauri/clipboard';
+import { useSettingsConfigStore } from '../../stores/settingsConfigStore';
+import { getPinnedImage } from '../../tauri/pinnedImage';
 import type { PinnedImageView } from '../ScreenshotSession/types';
 import {
   getPinnedContextMenuPosition,
@@ -71,8 +70,8 @@ import {
   savePinnedImage,
 } from './pinActions';
 
-const appWindow = getCurrentWindow();
-const webviewWindow = getCurrentWebviewWindow();
+const appWindow = getCurrentAppWindow();
+const webviewWindow = getCurrentAppWebviewWindow();
 const PIN_CONTEXT_MENU_SIZE = { width: 132, height: 332 };
 const PIN_HOVER_TOOLBAR_ACTIONS = getPinnedHoverToolbarActions();
 const PIN_MAGNIFIER_SIZE = { width: 160, height: 112 };
@@ -106,7 +105,9 @@ interface PinnedImageWindowProps {
 }
 
 export function PinnedImageWindow({ imageId }: PinnedImageWindowProps) {
-  const screenshotSavePath = useSettingsStore((state) => state.screenshotSavePath);
+  const screenshotSavePath = useSettingsConfigStore(
+    (state) => state.screenshot?.savePath,
+  );
   const [image, setImage] = useState<PinnedImageView | null>(null);
   const [zoom, setZoom] = useState(1);
   const [opacity, setOpacity] = useState(1);
@@ -145,7 +146,7 @@ export function PinnedImageWindow({ imageId }: PinnedImageWindowProps) {
 
   const hideCurrentPinnedImage = useCallback(async () => {
     try {
-      await closePinnedImage(invoke, imageId);
+      await closePinnedImage(imageId);
     } catch (err) {
       console.error('Failed to hide pinned image:', err);
     }
@@ -153,7 +154,7 @@ export function PinnedImageWindow({ imageId }: PinnedImageWindowProps) {
 
   const destroyCurrentPinnedImage = useCallback(async () => {
     try {
-      await destroyPinnedImage(invoke, imageId, webviewWindow);
+      await destroyPinnedImage(imageId, webviewWindow);
     } catch (err) {
       console.error('Failed to destroy pinned image:', err);
     }
@@ -161,7 +162,7 @@ export function PinnedImageWindow({ imageId }: PinnedImageWindowProps) {
 
   const destroyCurrentPinnedImageGroup = useCallback(async () => {
     try {
-      await destroyPinnedImageGroup(invoke, imageId);
+      await destroyPinnedImageGroup(imageId);
       setContextMenuPosition(null);
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err));
@@ -170,7 +171,7 @@ export function PinnedImageWindow({ imageId }: PinnedImageWindowProps) {
 
   const hideCurrentPinnedImageGroup = useCallback(async () => {
     try {
-      await hidePinnedImageGroup(invoke, imageId);
+      await hidePinnedImageGroup(imageId);
       setContextMenuPosition(null);
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err));
@@ -180,7 +181,7 @@ export function PinnedImageWindow({ imageId }: PinnedImageWindowProps) {
   useEffect(() => {
     let disposed = false;
 
-    invoke<PinnedImageView>('get_pinned_image', { imageId })
+    getPinnedImage(imageId)
       .then((nextImage) => {
         if (!disposed) {
           setImage(nextImage);
@@ -244,7 +245,7 @@ export function PinnedImageWindow({ imageId }: PinnedImageWindowProps) {
     if (!cursorColor) return;
 
     try {
-      await navigator.clipboard.writeText(
+      await writeClipboardText(
         colorSampleToClipboardText(cursorColor, colorSampleFormat),
       );
     } catch (err) {
@@ -298,7 +299,7 @@ export function PinnedImageWindow({ imageId }: PinnedImageWindowProps) {
         nextTransform,
         nextThumbnailMode,
       );
-      await appWindow.setSize(new LogicalSize(size.width, size.height));
+      await appWindow.setSize(createLogicalSize(size.width, size.height));
     },
     [image, isThumbnailMode, transform],
   );
@@ -325,7 +326,7 @@ export function PinnedImageWindow({ imageId }: PinnedImageWindowProps) {
 
   const copyCurrentPinnedImage = useCallback(async () => {
     try {
-      await copyPinnedImage(invoke, imageId);
+      await copyPinnedImage(imageId);
       setContextMenuPosition(null);
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err));
@@ -335,7 +336,7 @@ export function PinnedImageWindow({ imageId }: PinnedImageWindowProps) {
   const copyPinnedSourceText = useCallback(async () => {
     try {
       await copyPinnedText(
-        (text) => navigator.clipboard.writeText(text),
+        writeClipboardText,
         image?.source_text,
       );
       setContextMenuPosition(null);
@@ -346,7 +347,7 @@ export function PinnedImageWindow({ imageId }: PinnedImageWindowProps) {
 
   const savePinnedImageAs = useCallback(async () => {
     try {
-      await savePinnedImage(invoke, imageId);
+      await savePinnedImage(imageId);
       setContextMenuPosition(null);
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err));
@@ -355,7 +356,7 @@ export function PinnedImageWindow({ imageId }: PinnedImageWindowProps) {
 
   const quickSavePinnedImageToDirectory = useCallback(async () => {
     try {
-      await quickSavePinnedImage(invoke, imageId, screenshotSavePath);
+      await quickSavePinnedImage(imageId, screenshotSavePath);
       setContextMenuPosition(null);
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err));
@@ -364,7 +365,7 @@ export function PinnedImageWindow({ imageId }: PinnedImageWindowProps) {
 
   const openPreferencesWindow = useCallback(async () => {
     try {
-      await openPinnedPreferences(() => WebviewWindow.getByLabel('main'));
+      await openPinnedPreferences(() => getWebviewWindowByLabel('settings'));
       setContextMenuPosition(null);
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err));
@@ -374,7 +375,6 @@ export function PinnedImageWindow({ imageId }: PinnedImageWindowProps) {
   const replacePinnedFromClipboard = useCallback(async () => {
     try {
       const nextImage = await replacePinnedImageFromClipboard<PinnedImageView>(
-        invoke,
         imageId,
       );
       const nextTransform = createDefaultPinnedTransform();
@@ -392,7 +392,7 @@ export function PinnedImageWindow({ imageId }: PinnedImageWindowProps) {
 
   const movePinnedToAnotherGroup = useCallback(async () => {
     try {
-      await movePinnedImageToNextGroup(invoke, imageId);
+      await movePinnedImageToNextGroup(imageId);
       setContextMenuPosition(null);
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err));
@@ -427,7 +427,7 @@ export function PinnedImageWindow({ imageId }: PinnedImageWindowProps) {
         setContextMenuPosition(null);
         const position = await appWindow.outerPosition();
         await appWindow.setPosition(
-          new PhysicalPosition(position.x + delta.x, position.y + delta.y),
+          createPhysicalPosition(position.x + delta.x, position.y + delta.y),
         );
       } catch (err) {
         setError(err instanceof Error ? err.message : String(err));

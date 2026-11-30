@@ -1,10 +1,10 @@
 import { describe, expect, it } from 'vitest';
 import type { AnnotationCommand, CaptureSessionView, LogicalRect } from './types';
 import {
-  type CaptureInvoke,
-  type CaptureInvokeArgs,
+  type CaptureActionClient,
   canToggleCapturedCursor,
   copyCaptureSelection,
+  getPreviewCaptureCompletionActionFromShortcut,
   getCaptureKeyboardToolbarAction,
   getCaptureSelectionFlowForMode,
   getCandidateCycleDirectionFromShortcut,
@@ -44,19 +44,59 @@ import {
   shouldCopyHoverSelectionFromShortcut,
 } from './captureActions';
 
+function createCaptureActionClient(
+  calls: Array<{ command: string; args?: unknown }>,
+  options: {
+    defaultPath?: string;
+    quickPath?: string;
+    nextSession?: CaptureSessionView;
+    renderedImage?: string;
+  } = {},
+): CaptureActionClient {
+  return {
+    defaultCaptureSavePath: async () => {
+      calls.push({ command: 'default_capture_save_path', args: undefined });
+      return options.defaultPath ?? '';
+    },
+    quickCaptureSavePath: async (directory) => {
+      calls.push({
+        command: 'quick_capture_save_path',
+        args: { directory },
+      });
+      return options.quickPath ?? '';
+    },
+    outputCapture: async (input) => {
+      calls.push({ command: 'output_capture', args: input });
+    },
+    createCaptureSession: async () => {
+      calls.push({ command: 'create_capture_session', args: undefined });
+      return (
+        options.nextSession ?? {
+          id: 'session-next',
+          monitors: [],
+          candidates: [],
+        }
+      );
+    },
+    cancelCaptureSession: async (sessionId) => {
+      calls.push({
+        command: 'cancel_capture_session',
+        args: { sessionId },
+      });
+    },
+    renderCaptureOutput: async (input) => {
+      calls.push({ command: 'render_capture_output', args: input });
+      return options.renderedImage ?? '';
+    },
+  };
+}
+
 describe('capture session actions', () => {
   it('saves the current frozen selection to the default capture path', async () => {
     const calls: Array<{ command: string; args?: unknown }> = [];
-    const invoke: CaptureInvoke = async <T>(
-      command: string,
-      args?: CaptureInvokeArgs,
-    ): Promise<T> => {
-      calls.push({ command, args });
-      if (command === 'default_capture_save_path') {
-        return '/tmp/SnapLingo-20260617-023000.png' as T;
-      }
-      return undefined as T;
-    };
+    const client = createCaptureActionClient(calls, {
+      defaultPath: '/tmp/SnapLingo-20260617-023000.png',
+    });
     const rect: LogicalRect = { x: 10, y: 20, width: 30, height: 40 };
     const annotations: AnnotationCommand[] = [
       {
@@ -68,7 +108,7 @@ describe('capture session actions', () => {
       },
     ];
 
-    await saveCaptureSelection(invoke, 'session-1', rect, annotations);
+    await saveCaptureSelection('session-1', rect, annotations, false, client);
 
     expect(calls).toEqual([
       { command: 'default_capture_save_path', args: undefined },
@@ -89,16 +129,10 @@ describe('capture session actions', () => {
 
   it('quick saves the current frozen selection to the configured capture path', async () => {
     const calls: Array<{ command: string; args?: unknown }> = [];
-    const invoke: CaptureInvoke = async <T>(
-      command: string,
-      args?: CaptureInvokeArgs,
-    ): Promise<T> => {
-      calls.push({ command, args });
-      if (command === 'quick_capture_save_path') {
-        return '/Users/alice/Pictures/SnapLingo/SnapLingo-20260617-023000.png' as T;
-      }
-      return undefined as T;
-    };
+    const client = createCaptureActionClient(calls, {
+      quickPath:
+        '/Users/alice/Pictures/SnapLingo/SnapLingo-20260617-023000.png',
+    });
     const rect: LogicalRect = { x: 10, y: 20, width: 30, height: 40 };
     const annotations: AnnotationCommand[] = [
       {
@@ -111,11 +145,12 @@ describe('capture session actions', () => {
     ];
 
     await quickSaveCaptureSelection(
-      invoke,
       'session-1',
       rect,
       annotations,
       '~/Pictures/SnapLingo',
+      false,
+      client,
     );
 
     expect(calls).toEqual([
@@ -145,18 +180,9 @@ describe('capture session actions', () => {
       monitors: [],
       candidates: [],
     };
-    const invoke: CaptureInvoke = async <T>(
-      command: string,
-      args?: CaptureInvokeArgs,
-    ): Promise<T> => {
-      calls.push({ command, args });
-      if (command === 'create_capture_session') {
-        return nextSession as T;
-      }
-      return undefined as T;
-    };
+    const client = createCaptureActionClient(calls, { nextSession });
 
-    const session = await refreshCaptureSession(invoke, 'session-prev');
+    const session = await refreshCaptureSession('session-prev', client);
 
     expect(session).toBe(nextSession);
     expect(calls).toEqual([
@@ -181,7 +207,11 @@ describe('capture session actions', () => {
 
   it('chooses the completion flow from the capture mode', () => {
     expect(getCaptureSelectionFlowForMode('screenshot')).toBe('preview');
+    expect(getCaptureSelectionFlowForMode('screenshot-copy')).toBe('copy');
     expect(getCaptureSelectionFlowForMode('screenshot-ocr')).toBe('ocr');
+    expect(getCaptureSelectionFlowForMode('silent-screenshot-ocr')).toBe(
+      'silent-ocr',
+    );
     expect(getCaptureSelectionFlowForMode('screenshot-translate')).toBe(
       'ocr-translate',
     );
@@ -596,13 +626,7 @@ describe('capture session actions', () => {
 
   it('copies the current frozen selection to the clipboard', async () => {
     const calls: Array<{ command: string; args?: unknown }> = [];
-    const invoke: CaptureInvoke = async <T>(
-      command: string,
-      args?: CaptureInvokeArgs,
-    ): Promise<T> => {
-      calls.push({ command, args });
-      return undefined as T;
-    };
+    const client = createCaptureActionClient(calls);
     const rect: LogicalRect = { x: 12, y: 24, width: 120, height: 80 };
     const annotations: AnnotationCommand[] = [
       {
@@ -614,7 +638,7 @@ describe('capture session actions', () => {
       },
     ];
 
-    await copyCaptureSelection(invoke, 'session-2', rect, annotations);
+    await copyCaptureSelection('session-2', rect, annotations, false, client);
 
     expect(calls).toEqual([
       {
@@ -631,16 +655,10 @@ describe('capture session actions', () => {
 
   it('requests cursor composition when copying with captured cursor enabled', async () => {
     const calls: Array<{ command: string; args?: unknown }> = [];
-    const invoke: CaptureInvoke = async <T>(
-      command: string,
-      args?: CaptureInvokeArgs,
-    ): Promise<T> => {
-      calls.push({ command, args });
-      return undefined as T;
-    };
+    const client = createCaptureActionClient(calls);
     const rect: LogicalRect = { x: 12, y: 24, width: 120, height: 80 };
 
-    await copyCaptureSelection(invoke, 'session-2', rect, [], true);
+    await copyCaptureSelection('session-2', rect, [], true, client);
 
     expect(calls).toEqual([
       {
@@ -659,13 +677,9 @@ describe('capture session actions', () => {
   it('prints the rendered current frozen selection', async () => {
     const calls: Array<{ command: string; args?: unknown }> = [];
     const printedImages: string[] = [];
-    const invoke: CaptureInvoke = async <T>(
-      command: string,
-      args?: CaptureInvokeArgs,
-    ): Promise<T> => {
-      calls.push({ command, args });
-      return 'rendered-png-base64' as T;
-    };
+    const client = createCaptureActionClient(calls, {
+      renderedImage: 'rendered-png-base64',
+    });
     const rect: LogicalRect = { x: 12, y: 24, width: 120, height: 80 };
     const annotations: AnnotationCommand[] = [
       {
@@ -678,13 +692,14 @@ describe('capture session actions', () => {
     ];
 
     await printCaptureSelection(
-      invoke,
       'session-2',
       rect,
       annotations,
       async (imageBase64) => {
         printedImages.push(imageBase64);
       },
+      false,
+      client,
     );
 
     expect(calls).toEqual([
@@ -703,17 +718,12 @@ describe('capture session actions', () => {
   it('requests cursor composition when printing with captured cursor enabled', async () => {
     const calls: Array<{ command: string; args?: unknown }> = [];
     const printedImages: string[] = [];
-    const invoke: CaptureInvoke = async <T>(
-      command: string,
-      args?: CaptureInvokeArgs,
-    ): Promise<T> => {
-      calls.push({ command, args });
-      return 'rendered-png-base64' as T;
-    };
+    const client = createCaptureActionClient(calls, {
+      renderedImage: 'rendered-png-base64',
+    });
     const rect: LogicalRect = { x: 12, y: 24, width: 120, height: 80 };
 
     await printCaptureSelection(
-      invoke,
       'session-2',
       rect,
       [],
@@ -721,6 +731,7 @@ describe('capture session actions', () => {
         printedImages.push(imageBase64);
       },
       true,
+      client,
     );
 
     expect(calls).toEqual([
@@ -1349,6 +1360,54 @@ describe('capture session actions', () => {
     ).toBe(false);
   });
 
+  it('maps preview capture output shortcuts to one completion action', () => {
+    expect(
+      getPreviewCaptureCompletionActionFromShortcut({
+        key: 'Enter',
+        metaKey: false,
+        ctrlKey: false,
+        altKey: false,
+        shiftKey: false,
+      }),
+    ).toBe('copy');
+    expect(
+      getPreviewCaptureCompletionActionFromShortcut({
+        key: 's',
+        metaKey: true,
+        ctrlKey: false,
+        altKey: false,
+        shiftKey: true,
+      }),
+    ).toBe('quick-save');
+    expect(
+      getPreviewCaptureCompletionActionFromShortcut({
+        key: 's',
+        metaKey: true,
+        ctrlKey: false,
+        altKey: false,
+        shiftKey: false,
+      }),
+    ).toBe('save');
+    expect(
+      getPreviewCaptureCompletionActionFromShortcut({
+        key: 'p',
+        metaKey: true,
+        ctrlKey: false,
+        altKey: false,
+        shiftKey: false,
+      }),
+    ).toBe('print');
+    expect(
+      getPreviewCaptureCompletionActionFromShortcut({
+        key: 'Enter',
+        metaKey: true,
+        ctrlKey: false,
+        altKey: false,
+        shiftKey: false,
+      }),
+    ).toBeNull();
+  });
+
   it('uses copy shortcuts for completing a hovered capture candidate', () => {
     expect(
       shouldCopyHoverSelectionFromShortcut({
@@ -1511,9 +1570,9 @@ describe('capture session actions', () => {
     ).toBe('copy');
   });
 
-  it('uses the capture mode for hovered candidate primary double click completion', () => {
+  it('uses the capture mode for hovered candidate primary click completion', () => {
     const event = {
-      detail: 2,
+      detail: 1,
       button: 0,
       metaKey: false,
       ctrlKey: false,
@@ -1671,6 +1730,15 @@ describe('capture session actions', () => {
     expect(shouldCancelCaptureOnBlur({ status: 'idle' })).toBe(false);
     expect(shouldCancelCaptureOnBlur({ status: 'loading' })).toBe(false);
     expect(shouldCancelCaptureOnBlur({ status: 'error' })).toBe(false);
+  });
+
+  it('keeps the capture session alive when the window blurs during output', () => {
+    expect(
+      shouldCancelCaptureOnBlur({
+        status: 'preview',
+        isRenderingOutput: true,
+      }),
+    ).toBe(false);
   });
 
   it('uses Space for moving an in-progress selection without system modifiers', () => {

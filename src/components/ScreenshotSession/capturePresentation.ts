@@ -1,25 +1,22 @@
 type CapturePresentationStatus = 'idle' | 'loading' | 'selecting' | 'preview' | 'error';
 type CaptureEditorCommandButtonVariant = 'default' | 'primary';
 
-interface CaptureRootClassNameOptions {
-  isSurfaceVisible?: boolean;
-}
-
-export function getCaptureRootClassName(
-  _status: CapturePresentationStatus,
-  { isSurfaceVisible = true }: CaptureRootClassNameOptions = {},
-) {
-  const opacityClassName = isSurfaceVisible ? 'opacity-100' : 'opacity-0';
-
+export function getCaptureRootClassName(_status: CapturePresentationStatus) {
   return [
     'fixed left-0 top-0 z-[9999] cursor-crosshair select-none overflow-hidden bg-transparent text-white',
-    'transition-opacity duration-[120ms] ease-linear will-change-[opacity]',
-    opacityClassName,
   ].join(' ');
+}
+
+export function getCaptureRootCursorStyle(status: CapturePresentationStatus) {
+  return status === 'selecting' ? 'none' : 'crosshair';
 }
 
 export function shouldShowCaptureLoadingMask(_status: CapturePresentationStatus) {
   return false;
+}
+
+export function getCaptureSelectionOverlayCanvasClassName() {
+  return 'pointer-events-none absolute left-0 top-0 h-full w-full';
 }
 
 export function getCaptureEditorToolbarClassName() {
@@ -32,14 +29,12 @@ export function getCaptureEditorToolbarClassName() {
 
 export function getCaptureEditorSelectionClassName(
   status: CapturePresentationStatus,
-  hasActiveAnnotationTool = false,
+  _hasActiveAnnotationTool = false,
 ) {
   return [
-    'absolute rounded-[8px] border-[3px] border-[#5b7fff] bg-transparent shadow-[0_0_0_1px_rgba(255,255,255,0.38)]',
+    'absolute rounded-[8px] bg-transparent',
     status === 'preview'
-      ? hasActiveAnnotationTool
-        ? 'cursor-crosshair'
-        : 'cursor-move'
+      ? 'cursor-crosshair'
       : '',
   ]
     .filter(Boolean)

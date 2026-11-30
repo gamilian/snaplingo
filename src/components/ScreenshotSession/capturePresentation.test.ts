@@ -4,16 +4,36 @@ import {
   getCaptureEditorCommandButtonClassName,
   getCaptureEditorIconButtonClassName,
   getCaptureEditorSelectionClassName,
+  getCaptureSelectionOverlayCanvasClassName,
   getCaptureEditorToolbarClassName,
+  getCaptureRootCursorStyle,
   getCaptureRootClassName,
   shouldShowCaptureLoadingMask,
 } from './capturePresentation';
 
 describe('capture presentation', () => {
-  it('keeps the document canvas transparent before the capture app mounts', () => {
+  it('keeps the default document canvas transparent before the app mounts', () => {
     const css = readFileSync(new URL('../../index.css', import.meta.url), 'utf8');
 
     expect(css).toMatch(/html,\s*body,\s*#root\s*{[^}]*background:\s*transparent/s);
+  });
+
+  it('keeps the capture html shell transparent before React renders', () => {
+    const html = readFileSync(new URL('../../../index.html', import.meta.url), 'utf8');
+
+    expect(html).toContain('data-window="capture"');
+    expect(html).toMatch(
+      /html\[data-window="capture"\][\s\S]*background:\s*transparent/s,
+    );
+  });
+
+  it('keeps the capture result html shell transparent before React renders', () => {
+    const html = readFileSync(new URL('../../../index.html', import.meta.url), 'utf8');
+
+    expect(html).toContain('data-window="capture-result"');
+    expect(html).toMatch(
+      /html\[data-window="capture-result"\][\s\S]*background:\s*transparent/s,
+    );
   });
 
   it('keeps the capture surface transparent while the snapshot session loads', () => {
@@ -26,25 +46,23 @@ describe('capture presentation', () => {
     expect(getCaptureRootClassName('preview')).toContain('bg-transparent');
   });
 
-  it('uses a short linear fade for the first visible capture frame', () => {
-    expect(
-      getCaptureRootClassName('selecting', { isSurfaceVisible: false }),
-    ).toContain('opacity-0');
-    expect(
-      getCaptureRootClassName('selecting', { isSurfaceVisible: true }),
-    ).toEqual(expect.stringContaining('opacity-100'));
-    expect(
-      getCaptureRootClassName('selecting', { isSurfaceVisible: true }),
-    ).toEqual(expect.stringContaining('transition-opacity'));
-    expect(
-      getCaptureRootClassName('selecting', { isSurfaceVisible: true }),
-    ).toEqual(expect.stringContaining('duration-[120ms]'));
-    expect(
-      getCaptureRootClassName('selecting', { isSurfaceVisible: true }),
-    ).toEqual(expect.stringContaining('ease-linear'));
-    expect(
-      getCaptureRootClassName('selecting', { isSurfaceVisible: true }),
-    ).toEqual(expect.stringContaining('will-change-[opacity]'));
+  it('does not fade the native capture root over underlying windows', () => {
+    const className = getCaptureRootClassName('selecting');
+
+    expect(className).not.toContain('opacity-0');
+    expect(className).not.toContain('transition-opacity');
+  });
+
+  it('hides the system cursor while the canvas crosshair is active', () => {
+    expect(getCaptureRootCursorStyle('selecting')).toBe('none');
+    expect(getCaptureRootCursorStyle('preview')).toBe('crosshair');
+  });
+
+  it('keeps the selection overlay canvas visible on the first revealed frame', () => {
+    const className = getCaptureSelectionOverlayCanvasClassName();
+
+    expect(className).not.toContain('opacity-0');
+    expect(className).not.toContain('transition-opacity');
   });
 
   it('uses a light floating toolbar for the editing surface', () => {
@@ -59,9 +77,18 @@ describe('capture presentation', () => {
     );
   });
 
-  it('uses blue selection and primary editor affordances', () => {
+  it('keeps the selection hit layer transparent and primary editor affordances', () => {
     expect(getCaptureEditorSelectionClassName('preview')).toEqual(
-      expect.stringContaining('border-[#5b7fff]'),
+      expect.stringContaining('bg-transparent'),
+    );
+    expect(getCaptureEditorSelectionClassName('preview')).not.toContain(
+      'border-[#5b7fff]',
+    );
+    expect(getCaptureEditorSelectionClassName('preview')).toEqual(
+      expect.stringContaining('cursor-crosshair'),
+    );
+    expect(getCaptureEditorSelectionClassName('preview')).not.toContain(
+      'cursor-move',
     );
     expect(getCaptureEditorSelectionClassName('preview')).toEqual(
       expect.stringContaining('rounded-[8px]'),

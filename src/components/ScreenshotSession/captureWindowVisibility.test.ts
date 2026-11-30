@@ -20,7 +20,7 @@ describe('capture window visibility', () => {
     ).toBe(false);
   });
 
-  it('keeps the capture window hidden until frozen screen images are decoded', () => {
+  it('reveals the capture window once metadata is ready even before image hydration', () => {
     expect(
       shouldRevealCaptureWindow({
         status: 'selecting',
@@ -28,7 +28,7 @@ describe('capture window visibility', () => {
         hasCaptureImagesReady: false,
         hasRevealed: false,
       }),
-    ).toBe(false);
+    ).toBe(true);
   });
 
   it('reveals the capture window once the frozen screen session is ready', () => {
@@ -64,7 +64,7 @@ describe('capture window visibility', () => {
     ).toBe(false);
   });
 
-  it('shows the capture window before focusing it', async () => {
+  it('delegates capture window reveal to the native client', async () => {
     const calls: string[] = [];
     const window: CaptureWindowHandle = {
       show: async () => {
@@ -75,12 +75,19 @@ describe('capture window visibility', () => {
       },
     };
 
-    await revealCaptureWindow(window);
+    await revealCaptureWindow(window, {
+      revealCaptureWindow: async () => {
+        calls.push('native_reveal_capture_window');
+      },
+      restoreCaptureSnapshotWindowsForSession: async () => {
+        calls.push('restore');
+      },
+    });
 
-    expect(calls).toEqual(['show', 'setFocus']);
+    expect(calls).toEqual(['native_reveal_capture_window']);
   });
 
-  it('restores hidden app windows only after the capture window is visible', async () => {
+  it('keeps the native capture presentation active after reveal', async () => {
     const calls: string[] = [];
     const window: CaptureWindowHandle = {
       show: async () => {
@@ -94,19 +101,32 @@ describe('capture window visibility', () => {
     await revealCaptureWindowForSession({
       window,
       sessionId: 'capture-1',
-      invoke: async (command, args) => {
-        calls.push(`${command}:${String(args?.sessionId)}`);
+      prepareSurface: async () => {
+        calls.push('prepare_surface');
+      },
+      client: {
+        prepareCaptureWindowForReveal: async () => {
+          calls.push('native_prepare_capture_window');
+        },
+        revealCaptureWindow: async () => {
+          calls.push('native_reveal_capture_window');
+        },
+        restoreCaptureSnapshotWindowsForSession: async (sessionId) => {
+          calls.push(
+            `restore_capture_snapshot_windows_for_session:${sessionId}`,
+          );
+        },
       },
     });
 
     expect(calls).toEqual([
-      'show',
-      'setFocus',
-      'restore_capture_snapshot_windows_for_session:capture-1',
+      'native_prepare_capture_window',
+      'prepare_surface',
+      'native_reveal_capture_window',
     ]);
   });
 
-  it('waits for two animation frames before fading in the capture surface', async () => {
+  it('waits for two animation frames before fading in the capture overlay', async () => {
     const calls: string[] = [];
     const pendingFrameCallbacks: FrameRequestCallback[] = [];
     const requestAnimationFrame = (callback: FrameRequestCallback) => {
@@ -127,9 +147,6 @@ describe('capture window visibility', () => {
   });
 
   it('declares the Tauri permissions required for delayed capture reveal', () => {
-    expect(getCaptureWindowRevealPermissions()).toEqual([
-      'core:window:allow-show',
-      'core:window:allow-set-focus',
-    ]);
+    expect(getCaptureWindowRevealPermissions()).toEqual([]);
   });
 });

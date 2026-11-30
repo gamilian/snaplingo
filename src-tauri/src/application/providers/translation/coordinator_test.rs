@@ -16,6 +16,11 @@ mod tests {
         response_text: String,
     }
 
+    struct FailingTranslationProvider {
+        id: String,
+        name: String,
+    }
+
     impl MockTranslationProvider {
         fn new(id: &str, name: &str) -> Self {
             Self {
@@ -64,6 +69,31 @@ mod tests {
         }
     }
 
+    impl Provider for FailingTranslationProvider {
+        fn id(&self) -> &str {
+            &self.id
+        }
+
+        fn name(&self) -> &str {
+            &self.name
+        }
+
+        fn is_configured(&self) -> bool {
+            true
+        }
+
+        fn requires_api_key(&self) -> bool {
+            false
+        }
+    }
+
+    #[async_trait]
+    impl TranslationProvider for FailingTranslationProvider {
+        async fn translate(&self, _request: &TranslationRequest) -> Result<TranslationResult> {
+            Err("upstream rejected request".into())
+        }
+    }
+
     fn sample_request() -> TranslationRequest {
         TranslationRequest {
             text: "Hello".to_string(),
@@ -77,7 +107,7 @@ mod tests {
     #[test]
     fn test_register_provider() {
         let config = Arc::new(ConfigFile::new_temp());
-        let mut coordinator = TranslationCoordinator::new(config);
+        let coordinator = TranslationCoordinator::new(config);
         let provider = MockTranslationProvider::new("google", "Google Translate");
 
         coordinator.register(provider).unwrap();
@@ -90,21 +120,54 @@ mod tests {
     #[test]
     fn test_register_duplicate_provider_fails() {
         let config = Arc::new(ConfigFile::new_temp());
-        let mut coordinator = TranslationCoordinator::new(config);
+        let coordinator = TranslationCoordinator::new(config);
 
         coordinator
             .register(MockTranslationProvider::new("google", "Google"))
             .unwrap();
-        let result =
-            coordinator.register(MockTranslationProvider::new("google", "Google"));
+        let result = coordinator.register(MockTranslationProvider::new("google", "Google"));
 
         assert!(result.is_err());
     }
 
     #[test]
+    fn test_replace_provider_preserves_active_order() {
+        let config = Arc::new(ConfigFile::new_temp());
+        let coordinator = TranslationCoordinator::new(config);
+        coordinator
+            .register(MockTranslationProvider::new("google", "Google Translate"))
+            .unwrap();
+        coordinator
+            .register(MockTranslationProvider::new("custom-gpt", "gpt-5-mini"))
+            .unwrap();
+        coordinator.activate("google").unwrap();
+        coordinator.activate("custom-gpt").unwrap();
+
+        coordinator
+            .replace(MockTranslationProvider::new(
+                "custom-gpt",
+                "gpt-5-mini updated",
+            ))
+            .unwrap();
+
+        let active = coordinator.get_active();
+        let active_names: Vec<_> = active
+            .iter()
+            .map(|provider| provider.read().name().to_string())
+            .collect();
+        assert_eq!(
+            active_names,
+            vec![
+                "Google Translate".to_string(),
+                "gpt-5-mini updated".to_string()
+            ]
+        );
+    }
+
+    #[test]
     fn test_activate_multiple_providers() {
         let config = Arc::new(ConfigFile::new_temp());
-        let mut coordinator = TranslationCoordinator::new(config);
+        let coordinator = TranslationCoordinator::new(config);
         coordinator
             .register(MockTranslationProvider::new("google", "Google Translate"))
             .unwrap();
@@ -124,7 +187,7 @@ mod tests {
     #[test]
     fn test_deactivate_provider() {
         let config = Arc::new(ConfigFile::new_temp());
-        let mut coordinator = TranslationCoordinator::new(config);
+        let coordinator = TranslationCoordinator::new(config);
         coordinator
             .register(MockTranslationProvider::new("google", "Google Translate"))
             .unwrap();
@@ -154,7 +217,7 @@ mod tests {
     #[test]
     fn test_activate_persists() {
         let config = Arc::new(ConfigFile::new_temp());
-        let mut coordinator = TranslationCoordinator::new(config.clone());
+        let coordinator = TranslationCoordinator::new(config.clone());
         coordinator
             .register(MockTranslationProvider::new("google", "Google"))
             .unwrap();
@@ -175,7 +238,7 @@ mod tests {
             )
             .unwrap();
 
-        let mut coordinator = TranslationCoordinator::new(config);
+        let coordinator = TranslationCoordinator::new(config);
         coordinator
             .register(MockTranslationProvider::new("google", "Google"))
             .unwrap();
@@ -185,6 +248,34 @@ mod tests {
         let active = coordinator.get_active();
         assert_eq!(active.len(), 1);
         assert_eq!(active[0].read().id(), "google");
+    }
+
+    #[test]
+    fn test_restore_from_config_maps_legacy_deepl_to_deeplx() {
+        let config = Arc::new(ConfigFile::new_temp());
+        config
+            .save(
+                "active_translation_providers",
+                &vec!["google".to_string(), "deepl".to_string()],
+            )
+            .unwrap();
+
+        let coordinator = TranslationCoordinator::new(config);
+        coordinator
+            .register(MockTranslationProvider::new("google", "Google"))
+            .unwrap();
+        coordinator
+            .register(MockTranslationProvider::new("deeplx", "DeepLX"))
+            .unwrap();
+
+        coordinator.restore_from_config().unwrap();
+
+        let active = coordinator.get_active();
+        let active_ids: Vec<_> = active
+            .iter()
+            .map(|provider| provider.read().id().to_string())
+            .collect();
+        assert_eq!(active_ids, vec!["google".to_string(), "deeplx".to_string()]);
     }
 
     // ---- Translation execution tests ----
@@ -206,6 +297,47 @@ mod tests {
 
         assert_eq!(results.len(), 1);
         assert_eq!(results[0].translated_text, "Hola");
+    }
+
+    #[tokio::test]
+    async fn test_translate_with_specific_provider() {
+        let config = Arc::new(ConfigFile::new_temp());
+        let coordinator = TranslationCoordinator::new(config);
+        coordinator
+            .register(MockTranslationProvider::with_response(
+                "google",
+                "Google Translate",
+                "Hola (Google)",
+            ))
+            .unwrap();
+        coordinator
+            .register(MockTranslationProvider::with_response(
+                "deepl",
+                "DeepL",
+                "Hola (DeepL)",
+            ))
+            .unwrap();
+
+        let result = coordinator
+            .translate_with_provider("deepl", &sample_request())
+            .await
+            .unwrap();
+
+        assert_eq!(result.provider_id, "deepl");
+        assert_eq!(result.translated_text, "Hola (DeepL)");
+    }
+
+    #[tokio::test]
+    async fn test_translate_with_specific_provider_reports_missing_provider() {
+        let config = Arc::new(ConfigFile::new_temp());
+        let coordinator = TranslationCoordinator::new(config);
+
+        let result = coordinator
+            .translate_with_provider("ghost", &sample_request())
+            .await;
+
+        assert!(result.is_err());
+        assert_eq!(result.unwrap_err().to_string(), "Provider not found: ghost");
     }
 
     #[tokio::test]
@@ -238,6 +370,38 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn test_translate_includes_active_provider_failure_results() {
+        let config = Arc::new(ConfigFile::new_temp());
+        let coordinator = TranslationCoordinator::new(config);
+        coordinator
+            .register(MockTranslationProvider::with_response(
+                "google",
+                "Google Translate",
+                "Hola (Google)",
+            ))
+            .unwrap();
+        coordinator
+            .register(FailingTranslationProvider {
+                id: "custom-gpt".to_string(),
+                name: "gpt-5-mini".to_string(),
+            })
+            .unwrap();
+        coordinator.activate("google").unwrap();
+        coordinator.activate("custom-gpt").unwrap();
+
+        let results = coordinator.translate(&sample_request()).await.unwrap();
+
+        assert_eq!(results.len(), 2);
+        assert_eq!(results[0].provider_id, "google");
+        assert_eq!(results[0].translated_text, "Hola (Google)");
+        assert_eq!(results[1].provider_id, "custom-gpt");
+        assert!(results[1].translated_text.contains("Translation failed"));
+        assert!(results[1]
+            .translated_text
+            .contains("upstream rejected request"));
+    }
+
+    #[tokio::test]
     async fn test_translate_with_no_active_provider() {
         let config = Arc::new(ConfigFile::new_temp());
         let coordinator = TranslationCoordinator::new(config);
@@ -253,8 +417,8 @@ mod tests {
 
     #[tokio::test]
     async fn test_coordinator_publishes_event_when_translation_completes() {
-        use crate::infrastructure::events::{EventBus, EventSubscriber};
         use crate::domain::events::DomainEvent;
+        use crate::infrastructure::events::{EventBus, EventSubscriber};
         use tokio::sync::Mutex as TokioMutex;
 
         // Mock subscriber to capture events

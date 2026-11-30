@@ -1,6 +1,12 @@
 import { create } from 'zustand';
 import { persist } from 'zustand/middleware';
-import { invoke } from '@tauri-apps/api/core';
+import * as providerApi from '../tauri/providers';
+import type {
+  AddCustomTranslationProviderRequest,
+  OcrProviderInfo,
+  ProviderInfo,
+  UpdateCustomTranslationProviderRequest,
+} from '../tauri/providers';
 
 export interface Provider {
   id: string;
@@ -21,28 +27,8 @@ export interface Provider {
   endpoint?: string;
   model?: string;
   reasoningLevel?: string;
-}
-
-interface ProviderInfo {
-  id: string;
-  name: string;
-  is_configured: boolean;
-  requires_api_key: boolean;
-  is_active: boolean;
-  is_builtin: boolean;
-  protocol?: string;
-  endpoint?: string;
-  model?: string;
-  reasoning_level?: string;
-}
-
-interface AddCustomTranslationProviderRequest {
-  name: string;
-  protocol: string;
-  endpoint: string;
-  model: string;
-  api_key: string;
-  reasoning_level?: string;
+  promptStrategyId?: string;
+  promptFallbackStrategyId?: string;
 }
 
 interface ProviderState {
@@ -61,12 +47,17 @@ interface ProviderState {
   activateTranslationProvider: (id: string) => Promise<void>;
   deactivateTranslationProvider: (id: string) => Promise<void>;
   addCustomTranslationProvider: (request: AddCustomTranslationProviderRequest) => Promise<void>;
+  updateCustomTranslationProvider: (
+    id: string,
+    request: UpdateCustomTranslationProviderRequest,
+  ) => Promise<void>;
   removeTranslationProvider: (id: string) => Promise<void>;
+  testCustomTranslationProvider: (id: string) => Promise<void>;
 
   // OCR Actions (后端驱动)
   loadOcrProviders: () => Promise<void>;
   activateOcrProvider: (id: string) => Promise<void>;
-  configureOcrProvider: (providerId: string, apiKey: string, secretKey?: string) => Promise<void>;
+  configureOcrProvider: (providerId: string, credentials: Record<string, string>) => Promise<void>;
 
   // TTS Actions (保留同步)
   activateTtsProvider: (id: string) => void;
@@ -92,7 +83,7 @@ const builtinTtsProviders: Provider[] = [
 function convertProviderInfo(info: ProviderInfo): Provider {
   return {
     id: info.id,
-    name: info.name,
+    name: displayProviderName(info),
     type: 'translation',
     status: info.is_active ? 'active' : (info.is_configured ? 'inactive' : 'unconfigured'),
     isBuiltin: info.is_builtin,
@@ -101,7 +92,30 @@ function convertProviderInfo(info: ProviderInfo): Provider {
     endpoint: info.endpoint,
     model: info.model,
     reasoningLevel: info.reasoning_level,
+    promptStrategyId: info.prompt_strategy_id,
+    promptFallbackStrategyId: info.prompt_fallback_strategy_id,
   };
+}
+
+function displayProviderName(info: ProviderInfo): string {
+  if (!info.is_builtin && info.name.startsWith('custom-llm-') && info.model) {
+    return info.model;
+  }
+
+  return info.name;
+}
+
+function normalizeTranslationCredentials(config: unknown): Record<string, string> {
+  if (
+    config &&
+    typeof config === 'object' &&
+    'apiKey' in config &&
+    typeof (config as { apiKey?: unknown }).apiKey === 'string'
+  ) {
+    return { api_key: (config as { apiKey: string }).apiKey };
+  }
+
+  return config as Record<string, string>;
 }
 
 export const useProviderStore = create<ProviderState>()(
@@ -119,7 +133,7 @@ export const useProviderStore = create<ProviderState>()(
       // 从后端加载翻译 Providers
       loadTranslationProviders: async () => {
         try {
-          const providers = await invoke<ProviderInfo[]>('list_translation_providers');
+          const providers = await providerApi.listTranslationProviders();
           const converted = providers.map(convertProviderInfo);
           const activeIds = converted.filter(p => p.status === 'active').map(p => p.id);
 
@@ -135,7 +149,7 @@ export const useProviderStore = create<ProviderState>()(
       // 激活翻译 Provider
       activateTranslationProvider: async (id: string) => {
         try {
-          await invoke('activate_translation_provider', { providerId: id });
+          await providerApi.activateTranslationProvider(id);
           await get().loadTranslationProviders();
         } catch (error) {
           console.error('Failed to activate provider:', error);
@@ -146,7 +160,7 @@ export const useProviderStore = create<ProviderState>()(
       // 停用翻译 Provider
       deactivateTranslationProvider: async (id: string) => {
         try {
-          await invoke('deactivate_translation_provider', { providerId: id });
+          await providerApi.deactivateTranslationProvider(id);
           await get().loadTranslationProviders();
         } catch (error) {
           console.error('Failed to deactivate provider:', error);
@@ -157,7 +171,7 @@ export const useProviderStore = create<ProviderState>()(
       // 添加自定义翻译 Provider
       addCustomTranslationProvider: async (request: AddCustomTranslationProviderRequest) => {
         try {
-          await invoke('add_custom_translation_provider', { request });
+          await providerApi.addCustomTranslationProvider(request);
           await get().loadTranslationProviders();
         } catch (error) {
           console.error('Failed to add custom provider:', error);
@@ -165,10 +179,23 @@ export const useProviderStore = create<ProviderState>()(
         }
       },
 
+      updateCustomTranslationProvider: async (
+        id: string,
+        request: UpdateCustomTranslationProviderRequest,
+      ) => {
+        try {
+          await providerApi.updateCustomTranslationProvider(id, request);
+          await get().loadTranslationProviders();
+        } catch (error) {
+          console.error('Failed to update custom provider:', error);
+          throw error;
+        }
+      },
+
       // 删除翻译 Provider
       removeTranslationProvider: async (id: string) => {
         try {
-          await invoke('remove_custom_translation_provider', { providerId: id });
+          await providerApi.removeCustomTranslationProvider(id);
           await get().loadTranslationProviders();
         } catch (error) {
           console.error('Failed to remove provider:', error);
@@ -176,11 +203,15 @@ export const useProviderStore = create<ProviderState>()(
         }
       },
 
+      testCustomTranslationProvider: async (id: string) => {
+        await providerApi.testCustomTranslationProvider(id);
+      },
+
       // 从后端加载 OCR Providers
       loadOcrProviders: async () => {
         try {
-          const providers = await invoke<any[]>('list_ocr_providers');
-          const converted = providers.map((p: any) => ({
+          const providers = await providerApi.listOcrProviders();
+          const converted = providers.map((p: OcrProviderInfo) => ({
             id: p.id,
             name: p.name,
             type: 'ocr' as const,
@@ -203,7 +234,7 @@ export const useProviderStore = create<ProviderState>()(
       // OCR Provider 激活
       activateOcrProvider: async (id: string) => {
         try {
-          await invoke('activate_ocr_provider', { providerId: id });
+          await providerApi.activateOcrProvider(id);
           await get().loadOcrProviders();
         } catch (error) {
           console.error('Failed to activate OCR provider:', error);
@@ -212,13 +243,9 @@ export const useProviderStore = create<ProviderState>()(
       },
 
       // 配置 OCR Provider
-      configureOcrProvider: async (providerId: string, apiKey: string, secretKey?: string) => {
+      configureOcrProvider: async (providerId: string, credentials: Record<string, string>) => {
         try {
-          await invoke('configure_ocr_provider', {
-            providerId,
-            apiKey,
-            secretKey: secretKey || null,
-          });
+          await providerApi.configureOcrProviderCredentials(providerId, credentials);
           await get().loadOcrProviders();
         } catch (error) {
           console.error('Failed to configure OCR provider:', error);
@@ -238,20 +265,8 @@ export const useProviderStore = create<ProviderState>()(
       // 更新 Provider 配置
       updateProviderConfig: async (_id: string, providerId: string, config: any) => {
         try {
-          // Check if config is a credentials map (new format)
-          if (typeof config === 'object' && !config.apiKey) {
-            // New format: HashMap<String, String>
-            await invoke('configure_translation_provider_credentials', {
-              providerId,
-              credentials: config,
-            });
-          } else if (config.apiKey) {
-            // Legacy format: single api_key
-            await invoke('configure_translation_provider', {
-              providerId,
-              apiKey: config.apiKey,
-            });
-          }
+          const credentials = normalizeTranslationCredentials(config);
+          await providerApi.configureTranslationProviderCredentials(providerId, credentials);
           await get().loadTranslationProviders();
         } catch (error) {
           console.error('Failed to update provider config:', error);
@@ -272,9 +287,7 @@ export const useProviderStore = create<ProviderState>()(
           }
 
           // 调用后端命令更新顺序
-          await invoke('reorder_active_translation_providers', {
-            providerIds: reorderedActiveIds,
-          });
+          await providerApi.reorderActiveTranslationProviders(reorderedActiveIds);
 
           // 重新加载以同步状态
           await get().loadTranslationProviders();

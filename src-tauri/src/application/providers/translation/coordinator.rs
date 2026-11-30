@@ -1,14 +1,14 @@
 use super::TranslationProvider;
-use crate::domain::translation::{TranslationRequest, TranslationResult};
 use crate::domain::events::DomainEvent;
-use crate::infrastructure::storage::ConfigFile;
+use crate::domain::translation::{TranslationRequest, TranslationResult};
 use crate::infrastructure::events::EventBus;
+use crate::infrastructure::storage::ConfigFile;
 use crate::Result;
+use chrono::Utc;
+use parking_lot::RwLock;
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
-use parking_lot::RwLock;
 use std::time::Instant;
-use chrono::Utc;
 
 /// Coordinator for managing translation providers and operations.
 ///
@@ -62,6 +62,17 @@ impl TranslationCoordinator {
         let mut providers = self.providers.write();
         if providers.contains_key(&id) {
             return Err(format!("Provider already registered: {}", id).into());
+        }
+        providers.insert(id, Arc::new(RwLock::new(provider)));
+        Ok(())
+    }
+
+    /// Replaces a registered provider instance without changing active provider order.
+    pub fn replace<T: TranslationProvider + 'static>(&self, provider: T) -> Result<()> {
+        let id = provider.id().to_string();
+        let mut providers = self.providers.write();
+        if !providers.contains_key(&id) {
+            return Err(format!("Provider not found: {}", id).into());
         }
         providers.insert(id, Arc::new(RwLock::new(provider)));
         Ok(())
@@ -177,13 +188,11 @@ impl TranslationCoordinator {
         new_sorted.sort();
 
         if current_sorted != new_sorted {
-            return Err(
-                format!(
-                    "Reorder validation failed: expected {:?}, got {:?}",
-                    current_sorted, new_sorted
-                )
-                .into(),
-            );
+            return Err(format!(
+                "Reorder validation failed: expected {:?}, got {:?}",
+                current_sorted, new_sorted
+            )
+            .into());
         }
 
         // Update order
@@ -236,13 +245,17 @@ impl TranslationCoordinator {
     ///
     /// Skips any provider IDs that are not registered.
     pub fn restore_from_config(&self) -> Result<()> {
-        if let Ok(active_ids) = self.config.load::<Vec<String>>("active_translation_providers") {
+        if let Ok(active_ids) = self
+            .config
+            .load::<Vec<String>>("active_translation_providers")
+        {
             let mut active = self.active.lock().unwrap();
             let providers = self.providers.read();
             active.clear();
             for id in active_ids {
-                if providers.contains_key(&id) {
-                    active.push(id);
+                let id = normalize_translation_provider_id(&id);
+                if providers.contains_key(id) {
+                    active.push(id.to_string());
                 }
             }
         }
@@ -282,6 +295,7 @@ impl TranslationCoordinator {
         // Spawn concurrent translation tasks
         let mut tasks = Vec::new();
         for provider_lock in &active_providers {
+            let provider_id = provider_lock.read().id().to_string();
             let request = request.clone();
             let provider_lock = provider_lock.clone();
 
@@ -290,23 +304,33 @@ impl TranslationCoordinator {
                 provider.translate(&request).await
             });
 
-            tasks.push(task);
+            tasks.push((provider_id, task));
         }
 
         // Collect results
         let mut results = Vec::new();
-        for task in tasks {
+        for (provider_id, task) in tasks {
             match task.await {
                 Ok(Ok(result)) => {
                     results.push(result);
                 }
                 Ok(Err(e)) => {
-                    // Log provider error but continue with other providers
                     eprintln!("Translation provider error: {}", e);
+                    results.push(TranslationResult {
+                        provider_id,
+                        translated_text: format!("Translation failed: {}", e),
+                        detected_language: None,
+                        confidence: None,
+                    });
                 }
                 Err(e) => {
-                    // Log task join error but continue
                     eprintln!("Translation task error: {}", e);
+                    results.push(TranslationResult {
+                        provider_id,
+                        translated_text: format!("Translation task failed: {}", e),
+                        detected_language: None,
+                        confidence: None,
+                    });
                 }
             }
         }
@@ -330,6 +354,19 @@ impl TranslationCoordinator {
         Ok(results)
     }
 
+    /// Translates text using one registered provider.
+    pub async fn translate_with_provider(
+        &self,
+        provider_id: &str,
+        request: &TranslationRequest,
+    ) -> Result<TranslationResult> {
+        let provider_lock = self.get(provider_id).ok_or_else(|| {
+            crate::AppError::Other(format!("Provider not found: {}", provider_id))
+        })?;
+        let provider = provider_lock.read();
+        provider.translate(request).await
+    }
+
     /// Reconfigures a provider's credentials at runtime.
     ///
     /// This allows hot-reloading of credentials without restarting the application.
@@ -342,7 +379,11 @@ impl TranslationCoordinator {
     /// # Returns
     ///
     /// * `Result<()>` - Ok if successful, Err if provider not found or reconfiguration fails
-    pub fn reconfigure_provider(&self, provider_id: &str, credentials: &HashMap<String, String>) -> Result<()> {
+    pub fn reconfigure_provider(
+        &self,
+        provider_id: &str,
+        credentials: &HashMap<String, String>,
+    ) -> Result<()> {
         let providers = self.providers.read();
         let provider_lock = providers
             .get(provider_id)
@@ -367,5 +408,12 @@ impl TranslationCoordinator {
         }
 
         result
+    }
+}
+
+fn normalize_translation_provider_id(id: &str) -> &str {
+    match id {
+        "deepl" => "deeplx",
+        _ => id,
     }
 }

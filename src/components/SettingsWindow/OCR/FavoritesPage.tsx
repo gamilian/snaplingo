@@ -1,5 +1,7 @@
 import { useHistoryStore } from '../../../stores/historyStore';
+import { writeClipboardText } from '../../../tauri/clipboard';
 import { formatRelativeTime } from '../../../utils/formatTime';
+import IconActionButton from '../../common/IconActionButton';
 
 const typeLabels: Record<string, string> = {
   screenshot: '截图 OCR',
@@ -14,7 +16,7 @@ export function FavoritesPage() {
   const favorites = history.filter((item) => item.favorite);
 
   const handleCopy = (text: string) => {
-    navigator.clipboard.writeText(text);
+    void writeClipboardText(text);
   };
 
   return (
@@ -40,20 +42,20 @@ export function FavoritesPage() {
                 </div>
                 <div className="flex items-center space-x-2">
                   <span className="text-xs text-gray-400">{formatRelativeTime(item.timestamp)}</span>
-                  <button
+                  <IconActionButton
                     onClick={() => handleCopy(item.text)}
-                    className="w-6 h-6 flex items-center justify-center text-gray-400 hover:text-blue-500 rounded transition-colors"
                     title="复制文本"
+                    className="w-6 h-6 flex items-center justify-center rounded text-gray-400 transition-colors hover:text-blue-500"
                   >
                     📋
-                  </button>
-                  <button
+                  </IconActionButton>
+                  <IconActionButton
                     onClick={() => toggleFavorite(item.id)}
-                    className="w-6 h-6 flex items-center justify-center text-yellow-500 rounded transition-colors"
                     title="取消收藏"
+                    className="w-6 h-6 flex items-center justify-center rounded text-yellow-500 transition-colors"
                   >
                     ★
-                  </button>
+                  </IconActionButton>
                 </div>
               </div>
               <div className="text-sm text-gray-800 whitespace-pre-wrap">{item.text}</div>

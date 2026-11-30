@@ -5,7 +5,9 @@ export const CAPTURE_WINDOW_LABEL = 'capture';
 export function isCaptureMode(value: unknown): value is CaptureMode {
   return (
     value === 'screenshot' ||
+    value === 'screenshot-copy' ||
     value === 'screenshot-ocr' ||
+    value === 'silent-screenshot-ocr' ||
     value === 'screenshot-translate'
   );
 }
@@ -15,8 +17,10 @@ export function readCaptureLaunch(search: string): CaptureLaunch | null {
   if (params.get('window') !== CAPTURE_WINDOW_LABEL) return null;
 
   const mode = params.get('mode');
+  if (!isCaptureMode(mode)) return null;
+
   return {
-    mode: isCaptureMode(mode) ? mode : 'screenshot',
+    mode,
     sessionId: params.get('sessionId') || undefined,
   };
 }

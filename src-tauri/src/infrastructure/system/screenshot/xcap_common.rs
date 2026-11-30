@@ -1,10 +1,14 @@
 #[cfg(any(target_os = "windows", target_os = "linux"))]
 use super::backend::ScreenRegion;
+#[cfg(any(target_os = "windows", target_os = "linux"))]
 use super::backend::{
-    MonitorSnapshot, WindowCandidate, monitor_snapshot_from_physical_geometry, rgba_image_to_png,
-    window_candidate_from_physical_geometry,
+    monitor_layout_from_physical_geometry, monitor_snapshot_from_physical_geometry,
+    rgba_image_to_png, window_candidate_from_physical_geometry, MonitorLayout, MonitorSnapshot,
+    WindowCandidate,
 };
+#[cfg(any(target_os = "windows", target_os = "linux"))]
 use crate::error::AppError;
+#[cfg(any(target_os = "windows", target_os = "linux"))]
 use xcap::{Monitor, Window};
 
 /// Get the primary monitor (not just the first enumerated one).
@@ -18,6 +22,7 @@ fn get_primary_monitor() -> Result<Monitor, AppError> {
 }
 
 /// Wrap an error message with a platform-specific troubleshooting hint.
+#[cfg(any(target_os = "windows", target_os = "linux"))]
 fn with_platform_hint(msg: String) -> AppError {
     let hint = if cfg!(target_os = "linux") {
         " (Linux: ensure xdg-desktop-portal is running for Wayland support)"
@@ -37,6 +42,7 @@ pub fn capture_full_screen_png() -> Result<Vec<u8>, AppError> {
     rgba_image_to_png(image)
 }
 
+#[cfg(any(target_os = "windows", target_os = "linux"))]
 pub fn capture_all_monitor_snapshots() -> Result<Vec<MonitorSnapshot>, AppError> {
     let mut monitors = Monitor::all()
         .map_err(|e| with_platform_hint(format!("Failed to enumerate monitors: {}", e)))?;
@@ -55,6 +61,26 @@ pub fn capture_all_monitor_snapshots() -> Result<Vec<MonitorSnapshot>, AppError>
         .collect()
 }
 
+#[cfg(any(target_os = "windows", target_os = "linux"))]
+pub fn capture_all_monitor_layouts() -> Result<Vec<MonitorLayout>, AppError> {
+    let mut monitors = Monitor::all()
+        .map_err(|e| with_platform_hint(format!("Failed to enumerate monitors: {}", e)))?;
+    monitors.sort_by_key(|monitor| {
+        if monitor.is_primary().unwrap_or(false) {
+            0
+        } else {
+            1
+        }
+    });
+
+    monitors
+        .iter()
+        .enumerate()
+        .map(|(index, monitor)| capture_monitor_layout(monitor, index))
+        .collect()
+}
+
+#[cfg(any(target_os = "windows", target_os = "linux"))]
 pub fn capture_window_candidates(
     monitors: &[MonitorSnapshot],
 ) -> Result<Vec<WindowCandidate>, AppError> {
@@ -107,6 +133,7 @@ pub fn capture_window_candidates(
     Ok(candidates)
 }
 
+#[cfg(any(target_os = "windows", target_os = "linux"))]
 fn should_skip_window_candidate(title: &str, app_name: &str) -> bool {
     let title = title.to_ascii_lowercase();
     let app_name = app_name.to_ascii_lowercase();
@@ -117,6 +144,7 @@ fn should_skip_window_candidate(title: &str, app_name: &str) -> bool {
         || app_name == "snaplingo pin"
 }
 
+#[cfg(any(target_os = "windows", target_os = "linux"))]
 fn capture_monitor_snapshot(
     monitor: &Monitor,
     fallback_index: usize,
@@ -147,6 +175,39 @@ fn capture_monitor_snapshot(
         height,
         scale_factor,
         png_data,
+    ))
+}
+
+#[cfg(any(target_os = "windows", target_os = "linux"))]
+fn capture_monitor_layout(
+    monitor: &Monitor,
+    fallback_index: usize,
+) -> Result<MonitorLayout, AppError> {
+    let x = monitor
+        .x()
+        .map_err(|e| with_platform_hint(format!("Failed to read monitor x: {}", e)))?;
+    let y = monitor
+        .y()
+        .map_err(|e| with_platform_hint(format!("Failed to read monitor y: {}", e)))?;
+    let width = monitor
+        .width()
+        .map_err(|e| with_platform_hint(format!("Failed to read monitor width: {}", e)))?;
+    let height = monitor
+        .height()
+        .map_err(|e| with_platform_hint(format!("Failed to read monitor height: {}", e)))?;
+    let scale_factor = monitor.scale_factor().unwrap_or(1.0).max(1.0) as f64;
+    let id = monitor
+        .id()
+        .map(|id| format!("monitor-{}", id))
+        .unwrap_or_else(|_| format!("monitor-{}", fallback_index));
+
+    Ok(monitor_layout_from_physical_geometry(
+        id,
+        x,
+        y,
+        width,
+        height,
+        scale_factor,
     ))
 }
 
