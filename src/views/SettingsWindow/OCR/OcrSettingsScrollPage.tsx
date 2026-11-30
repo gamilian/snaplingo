@@ -129,6 +129,7 @@ export function OcrSettingsScrollPage() {
 
 function ToggleRow({
   label,
+  description,
   checked,
   onChange,
 }: {
@@ -138,7 +139,7 @@ function ToggleRow({
   onChange: (checked: boolean) => void;
 }) {
   return (
-    <SettingRow label={label}>
+    <SettingRow label={label} description={description}>
       <SettingsToggle label={label} checked={checked} onChange={onChange} />
     </SettingRow>
   );

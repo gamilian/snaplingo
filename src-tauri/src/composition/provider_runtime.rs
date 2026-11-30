@@ -9,7 +9,10 @@ use crate::application::providers::ocr::impls::SystemOcrProvider;
 use crate::application::providers::ocr::impls::TesseractProvider;
 #[cfg(any(target_os = "macos", target_os = "windows"))]
 use crate::application::providers::ocr::SystemOcrEngine;
-use crate::application::providers::ocr::{impls::BaiduOcrProvider, OcrCoordinator};
+use crate::application::providers::ocr::{
+    impls::{BaiduOcrProvider, PaddleOcrProvider},
+    OcrCoordinator, PaddleOcrEngine,
+};
 use crate::application::providers::translation::{
     BaiduTranslateProvider, DeepLProvider, GoogleTranslateProvider as GoogleTranslateProviderV2,
     TranslationCoordinator,
@@ -86,6 +89,7 @@ pub(crate) fn build_translation_coordinator(
     config_store: Arc<dyn ProviderConfigStore>,
     http_client: Arc<dyn HttpClient>,
     event_sink: Arc<dyn ProviderEventSink>,
+    lifecycle: Arc<crate::application::providers::request_lifecycle::RequestLifecycle>,
 ) -> Arc<TranslationCoordinator> {
     let translation_coordinator = TranslationCoordinator::new(config_store);
 
@@ -109,7 +113,11 @@ pub(crate) fn build_translation_coordinator(
         log::warn!("Failed to restore active providers from config: {}", e);
     }
 
-    Arc::new(translation_coordinator.with_event_sink(event_sink))
+    Arc::new(
+        translation_coordinator
+            .with_event_sink(event_sink)
+            .with_lifecycle(lifecycle),
+    )
 }
 
 pub(crate) fn build_ocr_coordinator(
@@ -117,8 +125,18 @@ pub(crate) fn build_ocr_coordinator(
     http_client: Arc<dyn HttpClient>,
     event_sink: Arc<dyn ProviderEventSink>,
     change_notifier: Arc<dyn crate::application::providers::ProviderChangeNotifier>,
+    paddle_engine: Arc<dyn PaddleOcrEngine>,
+    settings: Arc<crate::SettingsConfiguration>,
+    lifecycle: Arc<crate::application::providers::request_lifecycle::RequestLifecycle>,
 ) -> Arc<OcrCoordinator> {
     let ocr_coordinator = OcrCoordinator::new(config_store);
+    ocr_coordinator
+        .register(PaddleOcrProvider::new(
+            paddle_engine,
+            settings,
+            change_notifier.clone(),
+        ))
+        .ok();
 
     #[cfg(any(
         target_os = "linux",
@@ -142,7 +160,8 @@ pub(crate) fn build_ocr_coordinator(
     Arc::new(
         ocr_coordinator
             .with_event_sink(event_sink)
-            .with_change_notifier(change_notifier),
+            .with_change_notifier(change_notifier)
+            .with_lifecycle(lifecycle),
     )
 }
 
@@ -226,9 +245,15 @@ mod tests {
             Arc::new(StubHttpClient),
             Arc::new(EventBus::new()),
             Arc::new(TestProviderChangeNotifier),
+            Arc::new(crate::infrastructure::ocr::LocalPaddleOcrEngine::new(None)),
+            Arc::new(crate::SettingsConfiguration::new(Arc::new(
+                SqliteConfigStore::new_temp(),
+            ))),
+            Arc::new(crate::application::providers::request_lifecycle::RequestLifecycle::default()),
         );
 
         assert!(coordinator.get("system-ocr").is_some());
+        assert!(coordinator.get("paddle-ocr").is_some());
     }
 
     #[test]

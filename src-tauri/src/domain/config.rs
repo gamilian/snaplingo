@@ -1,4 +1,10 @@
 use serde::{Deserialize, Serialize};
+use std::collections::HashMap;
+
+pub fn default_annotation_tool_shortcuts() -> HashMap<String, String> {
+    serde_json::from_str(include_str!("../../../src/domain/annotationShortcuts.json"))
+        .expect("bundled annotation shortcuts are valid")
+}
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(default)]
@@ -60,15 +66,24 @@ pub struct ScreenshotSettings {
     pub quality: u8,
     pub naming_rule: String,
     pub custom_file_name: String,
+    pub last_save_directory: Option<String>,
+    pub last_save_format: Option<String>,
     pub auto_copy: bool,
     pub default_stroke_width: u8,
     pub default_font_size: u8,
+    // Legacy serialized preference; tool selection now lives within one capture.
     pub remember_last_tool: bool,
     pub show_selection_size: bool,
     pub show_magnifier: bool,
     pub magnifier_zoom: u8,
     pub pin_opacity: u8,
     pub pin_shadow: bool,
+    pub pin_border: bool,
+    pub pin_position: String,
+    pub pin_border_shortcut: String,
+    pub longshot_max_height: u32,
+    pub capture_ui_scale: String,
+    pub annotation_tool_shortcuts: HashMap<String, String>,
     pub annotation_colors: Vec<[u8; 4]>,
     pub selection_border_width: u8,
     pub selection_border_color: [u8; 4],
@@ -83,15 +98,23 @@ impl Default for ScreenshotSettings {
             quality: 90,
             naming_rule: "timestamp".to_string(),
             custom_file_name: "SnapLingo".to_string(),
+            last_save_directory: None,
+            last_save_format: None,
             auto_copy: false,
             default_stroke_width: 2,
             default_font_size: 24,
-            remember_last_tool: true,
+            remember_last_tool: false,
             show_selection_size: true,
             show_magnifier: false,
             magnifier_zoom: 12,
             pin_opacity: 100,
             pin_shadow: true,
+            pin_border: false,
+            pin_position: "original".to_string(),
+            pin_border_shortcut: "b".to_string(),
+            longshot_max_height: 30_000,
+            capture_ui_scale: "auto".to_string(),
+            annotation_tool_shortcuts: default_annotation_tool_shortcuts(),
             annotation_colors: vec![
                 [255, 77, 79, 255],
                 [40, 167, 69, 255],
@@ -152,6 +175,7 @@ impl Default for TranslationSettings {
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(default)]
 pub struct OcrSettings {
+    pub gpu_acceleration: bool,
     pub recognition_language: String,
     pub preserve_formatting: bool,
     pub remove_chinese_spaces: bool,
@@ -163,6 +187,7 @@ pub struct OcrSettings {
 impl Default for OcrSettings {
     fn default() -> Self {
         Self {
+            gpu_acceleration: true,
             recognition_language: "auto".to_string(),
             preserve_formatting: true,
             remove_chinese_spaces: true,

@@ -22,6 +22,7 @@ import {
 } from './captureEditorRuntime';
 import { emptyAnnotationHistory, type AnnotationHistory } from './annotationHistory';
 import type { AnnotationStyle } from './annotationStyle';
+import { applyAnnotationStyle } from './annotationStyle';
 import type { AnnotationCommand } from '../../domain/capture';
 
 const baseStyle: AnnotationStyle = {
@@ -31,6 +32,15 @@ const baseStyle: AnnotationStyle = {
 };
 
 describe('captureEditorRuntime', () => {
+  it('changes a selected blur strength without widening a minimum-size dab', () => {
+    const annotation: AnnotationCommand = {
+      type: 'blur', points: [{ x: 15, y: 20 }], stroke_width: 18, radius: 12,
+    };
+    const toolbar = deriveCaptureEditorToolbarState({ annotationStyle: baseStyle, textFontSize: 24 }, annotation);
+    expect(applyAnnotationStyle(annotation, { ...toolbar.annotationStyle, blurRadius: 24 }))
+      .toEqual({ ...annotation, radius: 24 });
+  });
+
   it('derives toolbar state from annotation-specific fields while preserving unrelated controls', () => {
     expect(
       deriveCaptureEditorToolbarState(
@@ -55,6 +65,9 @@ describe('captureEditorRuntime', () => {
         color: [40, 167, 69, 255],
         strokeWidth: 4,
         filled: true,
+        fontFamily: '',
+        bold: false,
+        italic: false,
       },
       textFontSize: 32,
     });
@@ -862,6 +875,9 @@ describe('captureEditorRuntime', () => {
         annotationStyle: {
           ...baseStyle,
           color: [40, 167, 69, 255],
+          fontFamily: '',
+          bold: false,
+          italic: false,
         },
         textFontSize: 32,
       },
@@ -898,7 +914,7 @@ describe('captureEditorRuntime', () => {
         startAnnotation: annotations[0],
       },
       toolbarState: {
-        annotationStyle: baseStyle,
+        annotationStyle: { ...baseStyle, cornerRadius: 0 },
         textFontSize: 20,
       },
     });

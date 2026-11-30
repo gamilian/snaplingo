@@ -20,15 +20,21 @@ use crate::Result;
 
 /// Coordinates Capture Session operations that span several application modules.
 pub struct CaptureSessionRuntime {
-    sessions: Arc<CaptureSessions>,
-    image_composition: Arc<CaptureImageComposer>,
-    output: Arc<CaptureOutput>,
+    pub(super) sessions: Arc<CaptureSessions>,
+    pub(super) image_composition: Arc<CaptureImageComposer>,
+    pub(super) output: Arc<CaptureOutput>,
+    pub(super) settings: Option<Arc<crate::application::settings::SettingsConfiguration>>,
     ocr: Arc<OcrCoordinator>,
-    host: Arc<dyn CaptureSessionRuntimeHost>,
-    pin_output: Arc<dyn CapturePinOutput>,
-    startup: tokio::sync::Mutex<()>,
-    presentations: tokio::sync::Mutex<HashMap<CaptureSessionId, u64>>,
-    ocr_generation: tokio::sync::watch::Sender<u64>,
+    pub(super) host: Arc<dyn CaptureSessionRuntimeHost>,
+    pub(super) pin_output: Arc<dyn CapturePinOutput>,
+    pub(super) startup: tokio::sync::Mutex<()>,
+    // Serialize native open/prepare/hide, including a WebView request arriving
+    // before the open call has returned from the main thread.
+    prepared_window_session: tokio::sync::Mutex<Option<CaptureSessionId>>,
+    pub(super) scrolling: tokio::sync::Mutex<Option<super::scrolling::ScrollingCaptureTask>>,
+    pub(super) scrolling_host: Arc<dyn super::scrolling::ScrollingCaptureHost>,
+    pub(super) presentations: tokio::sync::Mutex<HashMap<CaptureSessionId, u64>>,
+    pub(super) ocr_generation: tokio::sync::watch::Sender<u64>,
     pending_ocr: tokio::sync::Mutex<Option<PendingCaptureOcr>>,
 }
 
@@ -64,7 +70,11 @@ impl CaptureSessionRuntime {
             ocr,
             host,
             pin_output,
+            settings: None,
             startup: tokio::sync::Mutex::new(()),
+            prepared_window_session: tokio::sync::Mutex::new(None),
+            scrolling: tokio::sync::Mutex::new(None),
+            scrolling_host: Arc::new(super::scrolling::UnconfiguredScrollingCaptureHost),
             presentations: tokio::sync::Mutex::new(HashMap::new()),
             ocr_generation: tokio::sync::watch::channel(0).0,
             pending_ocr: tokio::sync::Mutex::new(None),
@@ -72,10 +82,43 @@ impl CaptureSessionRuntime {
     }
 
     pub async fn create_session_from_visible_desktop(&self) -> Result<CaptureSessionView> {
+        self.cancel_active_scrolling_capture().await?;
         let _startup = self.startup.try_lock().map_err(|_| {
             crate::AppError::System("Capture session startup is already in progress".into())
         })?;
         self.create_visible_desktop_session().await
+    }
+
+    pub(crate) fn with_settings(
+        mut self,
+        settings: Arc<crate::application::settings::SettingsConfiguration>,
+    ) -> Self {
+        self.settings = Some(settings);
+        self
+    }
+
+    pub fn annotation_font_families(&self) -> Vec<String> {
+        self.image_composition.annotation_font_families()
+    }
+
+    pub async fn pin_from_shortcut(&self) -> Result<()> {
+        let Ok(_startup) = self.startup.try_lock() else {
+            return Ok(());
+        };
+        let generation = *self.ocr_generation.borrow();
+        let active = self
+            .presentations
+            .lock()
+            .await
+            .iter()
+            .find(|(_, value)| **value == generation)
+            .map(|(id, _)| id.clone());
+        if let Some(id) = active {
+            if self.host.request_capture_selection_pin(&id).await? {
+                return Ok(());
+            }
+        }
+        self.pin_output.pin_clipboard_image().await
     }
 
     async fn create_visible_desktop_session(&self) -> Result<CaptureSessionView> {
@@ -89,7 +132,7 @@ impl CaptureSessionRuntime {
         let begin_ms = elapsed_ms(begin_start);
 
         let hide_overlay_start = Instant::now();
-        if let Err(err) = self.host.hide_capture_window().await {
+        if let Err(err) = self.hide_capture_window().await {
             let presentation_result = self.host.end_capture_presentation().await;
             return match presentation_result {
                 Ok(()) => Err(err),
@@ -161,6 +204,7 @@ impl CaptureSessionRuntime {
     }
 
     pub async fn open_capture_window_for_mode(&self, mode: &str) -> Result<()> {
+        self.cancel_active_scrolling_capture().await?;
         let Ok(_startup) = self.startup.try_lock() else {
             log::info!("Ignoring capture request while a capture window is already opening");
             return Ok(());
@@ -174,13 +218,18 @@ impl CaptureSessionRuntime {
         let view_base64_bytes = capture_session_view_base64_bytes(&session);
 
         let open_start = Instant::now();
-        let open_result = match self.sessions.window_geometry(&session.id) {
-            Ok(geometry) => {
-                self.host
-                    .open_capture_window_for_session(mode, &session.id.0, &geometry)
-                    .await
-            }
-            Err(error) => Err(error),
+        let open_result = {
+            let mut prepared = self.prepared_window_session.lock().await;
+            let result = match self.sessions.window_geometry(&session.id) {
+                Ok(geometry) => {
+                    self.host
+                        .open_capture_window_for_session(mode, &session.id.0, &geometry)
+                        .await
+                }
+                Err(error) => Err(error),
+            };
+            *prepared = result.is_ok().then(|| session.id.clone());
+            result
         };
         let open_ms = elapsed_ms(open_start);
 
@@ -229,12 +278,20 @@ impl CaptureSessionRuntime {
         &self,
         session_id: Option<&CaptureSessionId>,
     ) -> Result<()> {
+        let mut prepared = self.prepared_window_session.lock().await;
+        // Validate the session even when its native window was already prepared.
         let geometry = session_id
             .map(|id| self.sessions.window_geometry(id))
             .transpose()?;
+        if session_id.is_some() && prepared.as_ref() == session_id {
+            return Ok(());
+        }
+        *prepared = None;
         self.host
             .prepare_capture_window_for_reveal(session_id, geometry.as_ref())
-            .await
+            .await?;
+        *prepared = session_id.cloned();
+        Ok(())
     }
 
     pub async fn reveal_capture_window(&self, session_id: Option<&CaptureSessionId>) -> Result<()> {
@@ -245,6 +302,8 @@ impl CaptureSessionRuntime {
     }
 
     pub async fn hide_capture_window(&self) -> Result<()> {
+        let mut prepared = self.prepared_window_session.lock().await;
+        *prepared = None;
         self.host.hide_capture_window().await
     }
 
@@ -449,11 +508,23 @@ impl CaptureSessionRuntime {
             return Err("Capture OCR session is no longer current".into());
         }
         let result_id = self.host.reserve_capture_ocr_result(job.target)?;
-        let hide_result = self.host.hide_capture_window().await;
+        let hide_result = self.hide_capture_window().await;
         let cancel_result = self.cancel_capture_session_inner(session_id).await;
         if let Err(error) = hide_result.and(cancel_result) {
             self.host
-                .report_capture_ocr_error(job.target, result_id, &error.to_string())
+                .report_capture_ocr_start_error(job.target, result_id, &error.to_string())
+                .await;
+            return Err(error);
+        }
+        // Reveal the empty result before any provider initialization or inference.
+        // The window owns its loading state after the capture WebView is destroyed.
+        if let Err(error) = self
+            .host
+            .begin_capture_ocr_result(job.target, result_id, job.preview.clone())
+            .await
+        {
+            self.host
+                .report_capture_ocr_start_error(job.target, result_id, &error.to_string())
                 .await;
             return Err(error);
         }
@@ -481,16 +552,25 @@ impl CaptureSessionRuntime {
         mut generation: tokio::sync::watch::Receiver<u64>,
     ) {
         if *generation.borrow() != job.generation {
+            self.host
+                .cancel_capture_ocr_result(job.target, result_id)
+                .await;
             return;
         }
         let result = tokio::select! {
             biased;
-            _ = generation.changed() => return,
+            _ = generation.changed() => {
+                self.host.cancel_capture_ocr_result(job.target, result_id).await;
+                return;
+            },
             result = self.ocr.recognize(&job.request) => result,
         };
         // Serialize delivery with a new capture's startup, including native window calls.
         let startup = self.startup.lock().await;
         if *self.ocr_generation.borrow() != job.generation {
+            self.host
+                .cancel_capture_ocr_result(job.target, result_id)
+                .await;
             return;
         }
         if job.target == CaptureOcrTarget::Clipboard
@@ -553,6 +633,25 @@ impl CaptureSessionRuntime {
     ) -> Result<()> {
         self.ensure_selection_snapshots_ready(session_id, rect)?;
 
+        let pin_position = if matches!(&action, CaptureOutputAction::Pin) {
+            let session = self.sessions.get_session(session_id)?;
+            Some(match session.desktop_scale {
+                Some(scale) => crate::domain::capture::DesktopPosition::Physical(
+                    crate::domain::capture::PhysicalPoint {
+                        x: (rect.x * scale).round() as i32,
+                        y: (rect.y * scale).round() as i32,
+                    },
+                ),
+                None => crate::domain::capture::DesktopPosition::Logical(
+                    crate::domain::capture::LogicalPoint {
+                        x: rect.x,
+                        y: rect.y,
+                    },
+                ),
+            })
+        } else {
+            None
+        };
         let output = output_capture_selection(
             &self.sessions,
             &self.image_composition,
@@ -562,15 +661,18 @@ impl CaptureSessionRuntime {
             annotations,
             include_cursor,
             action,
+            self.settings.as_deref(),
         )
         .await?;
         match output {
             CaptureSessionOutput::Completed => Ok(()),
-            CaptureSessionOutput::Pin(png_data) => self.pin_output.pin_png(png_data).await,
+            CaptureSessionOutput::Pin(png_data) => {
+                self.pin_output.pin_png(png_data, pin_position).await
+            }
         }
     }
 
-    fn ensure_selection_snapshots_ready(
+    pub(super) fn ensure_selection_snapshots_ready(
         &self,
         session_id: &CaptureSessionId,
         rect: &LogicalRect,
@@ -659,6 +761,52 @@ mod tests {
         EndPresentation,
     }
 
+    #[derive(Default)]
+    struct OcrWindowEffects {
+        opens: std::sync::atomic::AtomicUsize,
+        fail_notification: std::sync::atomic::AtomicBool,
+        fail_open: std::sync::atomic::AtomicBool,
+        errors: Mutex<Vec<String>>,
+    }
+    impl super::super::CaptureOcrEffects for OcrWindowEffects {
+        fn copy_text(&self, _: String) -> crate::Result<()> {
+            Ok(())
+        }
+        fn show_error(&self, error: &str) {
+            self.errors.lock().unwrap().push(error.into());
+        }
+    }
+    #[async_trait]
+    impl crate::application::result_window::ResultWindowWindowPort for OcrWindowEffects {
+        async fn show_or_create(&self) -> crate::Result<()> {
+            self.opens.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+            if self
+                .fail_open
+                .swap(false, std::sync::atomic::Ordering::SeqCst)
+            {
+                Err("Result window failed to open".into())
+            } else {
+                Ok(())
+            }
+        }
+    }
+    #[async_trait]
+    impl crate::application::result_window::ResultWindowNotifierPort for OcrWindowEffects {
+        async fn notify_payload_ready(
+            &self,
+            _: crate::application::result_window::ResultWindowRequestId,
+        ) -> crate::Result<()> {
+            if self
+                .fail_notification
+                .swap(false, std::sync::atomic::Ordering::SeqCst)
+            {
+                Err("Result notification failed".into())
+            } else {
+                Ok(())
+            }
+        }
+    }
+
     struct RecordingRuntimeHost {
         calls: Arc<Mutex<Vec<HostCall>>>,
         hide_result: Result<(), String>,
@@ -668,6 +816,10 @@ mod tests {
         end_result: Result<(), String>,
         destroy_result: Result<(), String>,
         destroy_calls: std::sync::atomic::AtomicUsize,
+        fail_cleanup: std::sync::atomic::AtomicBool,
+        result_window: Arc<crate::application::result_window::ResultWindowRuntime>,
+        result_effects: Arc<OcrWindowEffects>,
+        ocr_delivery: super::super::CaptureOcrDelivery,
         ocr_results: Mutex<
             Vec<(
                 super::CaptureOcrTarget,
@@ -679,11 +831,26 @@ mod tests {
         ocr_statuses: Mutex<Vec<Option<super::CaptureOcrStatus>>>,
         ocr_completed: tokio::sync::Notify,
         clipboard_revision: std::sync::atomic::AtomicU64,
+        pin_visible: std::sync::atomic::AtomicBool,
+        pin_requests: Mutex<Vec<CaptureSessionId>>,
     }
 
     impl RecordingRuntimeHost {
         fn succeeds() -> Self {
+            let result_effects = Arc::new(OcrWindowEffects::default());
+            let result_window =
+                Arc::new(crate::application::result_window::ResultWindowRuntime::new(
+                    result_effects.clone(),
+                    result_effects.clone(),
+                ));
+            let ocr_delivery = super::super::CaptureOcrDelivery::new(
+                result_window.clone(),
+                result_effects.clone(),
+            );
             Self {
+                result_window,
+                result_effects,
+                ocr_delivery,
                 calls: Arc::new(Mutex::new(Vec::new())),
                 hide_result: Ok(()),
                 open_result: Mutex::new(Ok(())),
@@ -692,11 +859,14 @@ mod tests {
                 end_result: Ok(()),
                 destroy_result: Ok(()),
                 destroy_calls: std::sync::atomic::AtomicUsize::new(0),
+                fail_cleanup: std::sync::atomic::AtomicBool::new(false),
                 ocr_results: Mutex::new(Vec::new()),
                 ocr_errors: Mutex::new(Vec::new()),
                 ocr_statuses: Mutex::new(Vec::new()),
                 ocr_completed: tokio::sync::Notify::new(),
                 clipboard_revision: std::sync::atomic::AtomicU64::new(0),
+                pin_visible: std::sync::atomic::AtomicBool::new(false),
+                pin_requests: Mutex::new(Vec::new()),
             }
         }
 
@@ -721,6 +891,13 @@ mod tests {
 
     #[async_trait]
     impl CaptureSessionRuntimeHost for RecordingRuntimeHost {
+        async fn request_capture_selection_pin(
+            &self,
+            id: &CaptureSessionId,
+        ) -> crate::Result<bool> {
+            self.pin_requests.lock().unwrap().push(id.clone());
+            Ok(self.pin_visible.load(std::sync::atomic::Ordering::SeqCst))
+        }
         fn clipboard_revision(&self) -> u64 {
             self.clipboard_revision
                 .load(std::sync::atomic::Ordering::Relaxed)
@@ -729,13 +906,36 @@ mod tests {
             self.ocr_statuses.lock().unwrap().push(status);
         }
 
+        fn reserve_capture_ocr_result(
+            &self,
+            target: super::CaptureOcrTarget,
+        ) -> crate::Result<u64> {
+            self.ocr_delivery.reserve_result(target)
+        }
+
+        async fn begin_capture_ocr_result(
+            &self,
+            target: super::CaptureOcrTarget,
+            result_id: u64,
+            preview: Option<String>,
+        ) -> crate::Result<()> {
+            self.ocr_delivery.begin(target, result_id, preview).await
+        }
+
+        async fn cancel_capture_ocr_result(&self, target: super::CaptureOcrTarget, result_id: u64) {
+            self.ocr_delivery.cancel(target, result_id).await;
+        }
+
         async fn publish_capture_ocr(
             &self,
             target: super::CaptureOcrTarget,
-            _: u64,
+            result_id: u64,
             result: crate::domain::ocr::OcrResult,
             preview: Option<String>,
         ) -> crate::Result<()> {
+            self.ocr_delivery
+                .publish(target, result_id, result.clone(), preview.clone())
+                .await?;
             self.ocr_results
                 .lock()
                 .unwrap()
@@ -744,7 +944,28 @@ mod tests {
             Ok(())
         }
 
-        async fn report_capture_ocr_error(&self, _: super::CaptureOcrTarget, _: u64, error: &str) {
+        async fn report_capture_ocr_start_error(
+            &self,
+            target: super::CaptureOcrTarget,
+            result_id: u64,
+            error: &str,
+        ) {
+            self.ocr_delivery
+                .report_start_error(target, result_id, error)
+                .await;
+            self.ocr_errors.lock().unwrap().push(error.into());
+            self.ocr_completed.notify_one();
+        }
+
+        async fn report_capture_ocr_error(
+            &self,
+            target: super::CaptureOcrTarget,
+            result_id: u64,
+            error: &str,
+        ) {
+            self.ocr_delivery
+                .report_error(target, result_id, error)
+                .await;
             self.ocr_errors.lock().unwrap().push(error.into());
             self.ocr_completed.notify_one();
         }
@@ -790,7 +1011,14 @@ mod tests {
         async fn destroy_inactive_capture_window(&self) -> crate::Result<()> {
             self.destroy_calls
                 .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-            self.destroy_result.clone().map_err(AppError::from)
+            if self
+                .fail_cleanup
+                .swap(false, std::sync::atomic::Ordering::SeqCst)
+            {
+                Err("Capture cleanup failed".into())
+            } else {
+                self.destroy_result.clone().map_err(AppError::from)
+            }
         }
 
         async fn open_capture_window_for_session(
@@ -838,14 +1066,26 @@ mod tests {
 
     #[derive(Default)]
     struct RecordingPinOutput {
+        clipboard_pins: std::sync::atomic::AtomicUsize,
         pngs: Mutex<Vec<Vec<u8>>>,
+        positions: Mutex<Vec<Option<crate::domain::capture::DesktopPosition>>>,
         error: Mutex<Option<String>>,
     }
 
     #[async_trait]
     impl CapturePinOutput for RecordingPinOutput {
-        async fn pin_png(&self, png_data: Vec<u8>) -> crate::Result<()> {
+        async fn pin_clipboard_image(&self) -> crate::Result<()> {
+            self.clipboard_pins
+                .fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+            Ok(())
+        }
+        async fn pin_png(
+            &self,
+            png_data: Vec<u8>,
+            position: Option<crate::domain::capture::DesktopPosition>,
+        ) -> crate::Result<()> {
             self.pngs.lock().unwrap().push(png_data);
+            self.positions.lock().unwrap().push(position);
             match self.error.lock().unwrap().clone() {
                 Some(error) => Err(AppError::from(error)),
                 None => Ok(()),
@@ -986,9 +1226,21 @@ mod tests {
         Arc<CaptureSessions>,
         Arc<RecordingPinOutput>,
     ) {
+        make_runtime_with_policy(host, snapshots, CaptureCoordinatePolicy::NativeLogical)
+    }
+
+    fn make_runtime_with_policy(
+        host: Arc<dyn CaptureSessionRuntimeHost>,
+        snapshots: Vec<MonitorSnapshot>,
+        coordinate_policy: CaptureCoordinatePolicy,
+    ) -> (
+        CaptureSessionRuntime,
+        Arc<CaptureSessions>,
+        Arc<RecordingPinOutput>,
+    ) {
         let sessions = Arc::new(CaptureSessions::new(Arc::new(MockCaptureSessionSource {
             snapshots: Mutex::new(snapshots),
-            coordinate_policy: CaptureCoordinatePolicy::NativeLogical,
+            coordinate_policy,
         })));
         let pin_output = Arc::new(RecordingPinOutput::default());
         let runtime = CaptureSessionRuntime::with_host(
@@ -1001,6 +1253,703 @@ mod tests {
         );
 
         (runtime, sessions, pin_output)
+    }
+
+    mod scrolling_tests {
+        use super::*;
+        use crate::application::capture::{
+            ScrollingCaptureGeometry, ScrollingCaptureHost, ScrollingWindowOptions,
+        };
+        use crate::domain::capture::{
+            DesktopPosition, PhysicalPoint, ScrollingCaptureStatus, ScrollingCaptureView,
+            ScrollingShortcutAction,
+        };
+        use std::collections::VecDeque;
+
+        #[derive(Default)]
+        struct ScrollingHost {
+            frames: Mutex<VecDeque<crate::Result<Vec<MonitorSnapshot>>>>,
+            geometries: Mutex<Vec<ScrollingCaptureGeometry>>,
+            closed: Mutex<Vec<(String, Option<bool>)>>,
+            open_error: Mutex<Option<String>>,
+        }
+
+        #[async_trait]
+        impl ScrollingCaptureHost for ScrollingHost {
+            async fn open(
+                &self,
+                _: &ScrollingCaptureView,
+                geometry: &ScrollingCaptureGeometry,
+            ) -> crate::Result<ScrollingWindowOptions> {
+                self.geometries.lock().unwrap().push(geometry.clone());
+                if let Some(error) = self.open_error.lock().unwrap().as_ref() {
+                    return Err(error.clone().into());
+                }
+                Ok(ScrollingWindowOptions {
+                    shortcuts: vec![ScrollingShortcutAction::Copy],
+                    preview_expanded: true,
+                })
+            }
+            async fn capture_snapshots(
+                &self,
+                _: &str,
+                geometry: &ScrollingCaptureGeometry,
+            ) -> crate::Result<Vec<MonitorSnapshot>> {
+                self.geometries.lock().unwrap().push(geometry.clone());
+                self.frames
+                    .lock()
+                    .unwrap()
+                    .pop_front()
+                    .unwrap_or_else(|| Err("No fresh frame".into()))
+            }
+            async fn close(
+                &self,
+                id: &str,
+                _: &CaptureSessionId,
+                completed: Option<bool>,
+            ) -> crate::Result<()> {
+                self.closed
+                    .lock()
+                    .unwrap()
+                    .push((id.to_string(), completed));
+                Ok(())
+            }
+        }
+
+        struct OutputRecorder {
+            writes: Mutex<Vec<Vec<u8>>>,
+            copies: Mutex<Vec<Vec<u8>>>,
+            fail_copy: bool,
+        }
+        impl crate::application::capture::output::CaptureOutputHost for OutputRecorder {
+            fn system_paths(
+                &self,
+            ) -> crate::application::capture::output::CaptureOutputSystemPaths {
+                crate::application::capture::output::CaptureOutputSystemPaths {
+                    download_dir: None,
+                    picture_dir: None,
+                    home_dir: None,
+                    temp_dir: std::env::temp_dir(),
+                }
+            }
+            fn now(&self) -> chrono::DateTime<chrono::Local> {
+                chrono::Local::now()
+            }
+            fn path_exists(&self, _: &std::path::Path) -> bool {
+                false
+            }
+            fn write_file(&self, _: &std::path::Path, data: &[u8]) -> crate::Result<()> {
+                self.writes.lock().unwrap().push(data.to_vec());
+                Ok(())
+            }
+            fn copy_png(&self, data: &[u8]) -> crate::Result<()> {
+                self.copies.lock().unwrap().push(data.to_vec());
+                if self.fail_copy {
+                    Err("Clipboard busy".into())
+                } else {
+                    Ok(())
+                }
+            }
+            fn read_clipboard_png(&self) -> crate::Result<Vec<u8>> {
+                Err("Unused".into())
+            }
+            fn read_clipboard_text(&self) -> crate::Result<String> {
+                Err("Unused".into())
+            }
+        }
+
+        #[tokio::test]
+        async fn reaching_the_configured_height_copies_and_saves_the_cropped_result() {
+            for fail_copy in [false, true] {
+                let live = Arc::new(ScrollingHost::default());
+                live.frames
+                    .lock()
+                    .unwrap()
+                    .push_back(Ok(vec![snapshot(40)]));
+                let (mut runtime, sessions, _) = make_runtime(
+                    Arc::new(RecordingRuntimeHost::succeeds()),
+                    vec![snapshot(0)],
+                );
+                let settings = Arc::new(crate::application::settings::SettingsConfiguration::new(
+                    Arc::new(crate::infrastructure::storage::SqliteConfigStore::new_in_memory()),
+                ));
+                settings
+                    .update_screenshot(crate::domain::ScreenshotSettings {
+                        longshot_max_height: 125,
+                        ..Default::default()
+                    })
+                    .unwrap();
+                let output = Arc::new(OutputRecorder {
+                    writes: Mutex::new(Vec::new()),
+                    copies: Mutex::new(Vec::new()),
+                    fail_copy,
+                });
+                runtime.output = Arc::new(CaptureOutput::with_host(output.clone()));
+                let runtime = runtime
+                    .with_settings(settings)
+                    .with_scrolling_host(live.clone());
+                let (session_id, view) =
+                    start(&runtime, &sessions, snapshot(0).logical_bounds).await;
+                let result = runtime.capture_scrolling_frame(&view.id).await.unwrap();
+                assert_eq!(result.height, 125);
+                assert_eq!(output.copies.lock().unwrap().len(), 1);
+                assert_eq!(output.writes.lock().unwrap().len(), 1);
+                assert_eq!(
+                    image::load_from_memory(&output.writes.lock().unwrap()[0])
+                        .unwrap()
+                        .height(),
+                    125
+                );
+                if fail_copy {
+                    assert_eq!(result.status, ScrollingCaptureStatus::Error);
+                    assert!(result.hint.unwrap().contains("图片已保存"));
+                    assert!(sessions.has_session(&session_id));
+                    runtime.cancel_scrolling_capture(&view.id).await.unwrap();
+                } else {
+                    assert_eq!(result.status, ScrollingCaptureStatus::Completed);
+                    assert!(!sessions.has_session(&session_id));
+                    assert_eq!(live.closed.lock().unwrap()[0].1, Some(true));
+                }
+            }
+        }
+
+        fn snapshot(start: u32) -> MonitorSnapshot {
+            let frame = image::RgbaImage::from_fn(64, 100, |x, y| {
+                let row = start + y;
+                image::Rgba([
+                    ((row * 13 + x * 7) % 251) as u8,
+                    ((row * 29 + x * 3) % 253) as u8,
+                    ((row * 3 + x * 11) % 249) as u8,
+                    255,
+                ])
+            });
+            let mut png_data = Vec::new();
+            image::codecs::png::PngEncoder::new(&mut png_data)
+                .write_image(frame.as_raw(), 64, 100, image::ExtendedColorType::Rgba8)
+                .unwrap();
+            MonitorSnapshot {
+                id: "primary".into(),
+                logical_bounds: LogicalRect {
+                    x: 0.0,
+                    y: 0.0,
+                    width: 64.0,
+                    height: 100.0,
+                },
+                physical_bounds: PhysicalRect {
+                    x: 0,
+                    y: 0,
+                    width: 64,
+                    height: 100,
+                },
+                scale_factor: 1.0,
+                png_data,
+            }
+        }
+
+        async fn start(
+            runtime: &CaptureSessionRuntime,
+            sessions: &CaptureSessions,
+            viewport: LogicalRect,
+        ) -> (CaptureSessionId, ScrollingCaptureView) {
+            let session = runtime.create_session_from_visible_desktop().await.unwrap();
+            sessions
+                .hydrate_session_snapshots(&session.id)
+                .await
+                .unwrap();
+            let view = runtime
+                .begin_scrolling_capture(session.id.clone(), viewport)
+                .await
+                .unwrap();
+            (session.id, view)
+        }
+
+        #[tokio::test]
+        async fn oversized_viewports_are_rejected_before_decoding_pixels_or_hiding_the_editor() {
+            let host = Arc::new(RecordingRuntimeHost::succeeds());
+            let live = Arc::new(ScrollingHost::default());
+            let mut original = snapshot(0);
+            original.png_data = vec![1, 2, 3];
+            let (runtime, sessions, _) = make_runtime(host.clone(), vec![original]);
+            let runtime = runtime.with_scrolling_host(live.clone());
+            let session = runtime.create_session_from_visible_desktop().await.unwrap();
+            sessions
+                .hydrate_session_snapshots(&session.id)
+                .await
+                .unwrap();
+            for (width, height) in [(9000.0, 9000.0), (64.0, 30_001.0)] {
+                let viewport = LogicalRect {
+                    x: 0.0,
+                    y: 0.0,
+                    width,
+                    height,
+                };
+                let error = runtime
+                    .begin_scrolling_capture(session.id.clone(), viewport)
+                    .await
+                    .unwrap_err();
+                assert!(error.to_string().contains("too large"));
+                assert!(sessions.has_session(&session.id));
+            }
+            assert!(live.geometries.lock().unwrap().is_empty());
+            assert_eq!(host.calls().len(), 2);
+        }
+
+        #[tokio::test]
+        async fn captures_fresh_frames_without_mutating_the_frozen_session_and_includes_the_final_frame(
+        ) {
+            let host = Arc::new(RecordingRuntimeHost::succeeds());
+            let live = Arc::new(ScrollingHost::default());
+            live.frames
+                .lock()
+                .unwrap()
+                .extend([Ok(vec![snapshot(20)]), Ok(vec![snapshot(40)])]);
+            let original = snapshot(0);
+            let (runtime, sessions, pins) = make_runtime(host.clone(), vec![original.clone()]);
+            let runtime = runtime.with_scrolling_host(live.clone());
+            let (session, view) = start(&runtime, &sessions, original.logical_bounds.clone()).await;
+            assert!(view.preview_expanded);
+            assert_eq!(
+                runtime
+                    .capture_scrolling_frame(&view.id)
+                    .await
+                    .unwrap()
+                    .height,
+                120
+            );
+            assert_eq!(
+                sessions.get_session(&session).unwrap().snapshots[0].png_data,
+                original.png_data
+            );
+            runtime
+                .finish_scrolling_capture(
+                    &view.id,
+                    crate::domain::capture::ScrollingCaptureOutputAction::Pin,
+                )
+                .await
+                .unwrap();
+            assert_eq!(
+                image::load_from_memory(&pins.pngs.lock().unwrap()[0])
+                    .unwrap()
+                    .height(),
+                140
+            );
+            assert!(!sessions.has_session(&session));
+            runtime.cancel_scrolling_capture(&view.id).await.unwrap();
+            assert_eq!(*live.closed.lock().unwrap(), vec![(view.id, Some(true))]);
+            assert_eq!(
+                host.calls()
+                    .iter()
+                    .filter(|call| **call == HostCall::EndPresentation)
+                    .count(),
+                1
+            );
+        }
+
+        #[tokio::test]
+        async fn scrolling_back_updates_the_preview_and_exports_only_the_retained_rows() {
+            use base64::Engine;
+
+            let live = Arc::new(ScrollingHost::default());
+            live.frames.lock().unwrap().extend(
+                [20, 40, 10, 10]
+                    .into_iter()
+                    .map(|offset| Ok(vec![snapshot(offset)])),
+            );
+            let (runtime, sessions, pins) = make_runtime(
+                Arc::new(RecordingRuntimeHost::succeeds()),
+                vec![snapshot(0)],
+            );
+            let runtime = runtime.with_scrolling_host(live);
+            let (_, view) = start(&runtime, &sessions, snapshot(0).logical_bounds).await;
+            for expected_height in [120, 140, 110] {
+                let view = runtime.capture_scrolling_frame(&view.id).await.unwrap();
+                assert_eq!(view.height, expected_height);
+                let preview = base64::engine::general_purpose::STANDARD
+                    .decode(&view.preview_base64)
+                    .unwrap();
+                assert_eq!(
+                    image::load_from_memory(&preview).unwrap().height(),
+                    expected_height
+                );
+                assert!(view.hint.is_none());
+            }
+            runtime
+                .finish_scrolling_capture(
+                    &view.id,
+                    crate::domain::capture::ScrollingCaptureOutputAction::Pin,
+                )
+                .await
+                .unwrap();
+            let output = image::load_from_memory(&pins.pngs.lock().unwrap()[0])
+                .unwrap()
+                .to_rgba8();
+            assert_eq!(output.dimensions(), (64, 110));
+            let last = image::load_from_memory(&snapshot(10).png_data)
+                .unwrap()
+                .to_rgba8();
+            assert_eq!(output.get_pixel(8, 109), last.get_pixel(8, 99));
+        }
+
+        #[tokio::test]
+        async fn a_failed_open_restores_the_original_editor_without_an_end_notification() {
+            let host = Arc::new(RecordingRuntimeHost::succeeds());
+            let live = Arc::new(ScrollingHost::default());
+            *live.open_error.lock().unwrap() = Some("Window failed".into());
+            let original = snapshot(0);
+            let (runtime, sessions, _) = make_runtime(host.clone(), vec![original.clone()]);
+            let runtime = runtime.with_scrolling_host(live.clone());
+            let session = runtime.create_session_from_visible_desktop().await.unwrap();
+            sessions
+                .hydrate_session_snapshots(&session.id)
+                .await
+                .unwrap();
+            assert!(runtime
+                .begin_scrolling_capture(session.id.clone(), original.logical_bounds)
+                .await
+                .is_err());
+            assert!(sessions.has_session(&session.id));
+            assert_eq!(live.closed.lock().unwrap()[0].1, None);
+            assert!(matches!(
+                host.calls().last(),
+                Some(HostCall::RevealCaptureWindow(_))
+            ));
+            *live.open_error.lock().unwrap() = None;
+            assert!(runtime
+                .begin_scrolling_capture(session.id, snapshot(0).logical_bounds)
+                .await
+                .is_ok());
+        }
+
+        #[tokio::test]
+        async fn changed_display_layout_preserves_the_completed_image_for_output() {
+            let live = Arc::new(ScrollingHost::default());
+            let mut changed = snapshot(20);
+            changed.physical_bounds.x = 100;
+            live.frames.lock().unwrap().push_back(Ok(vec![changed]));
+            let (runtime, sessions, pins) = make_runtime(
+                Arc::new(RecordingRuntimeHost::succeeds()),
+                vec![snapshot(0)],
+            );
+            let runtime = runtime.with_scrolling_host(live);
+            let (_, view) = start(&runtime, &sessions, snapshot(0).logical_bounds).await;
+            let failed = runtime.capture_scrolling_frame(&view.id).await.unwrap();
+            assert_eq!(failed.status, ScrollingCaptureStatus::Error);
+            assert_eq!(failed.height, 100);
+            runtime
+                .finish_scrolling_capture(
+                    &view.id,
+                    crate::domain::capture::ScrollingCaptureOutputAction::Pin,
+                )
+                .await
+                .unwrap();
+            assert_eq!(
+                image::load_from_memory(&pins.pngs.lock().unwrap()[0])
+                    .unwrap()
+                    .height(),
+                100
+            );
+        }
+
+        #[tokio::test]
+        async fn failed_output_retains_the_capture_and_retry_ends_it_once() {
+            let live = Arc::new(ScrollingHost::default());
+            let (runtime, sessions, pins) = make_runtime(
+                Arc::new(RecordingRuntimeHost::succeeds()),
+                vec![snapshot(0)],
+            );
+            let runtime = runtime.with_scrolling_host(live.clone());
+            let (session, view) = start(&runtime, &sessions, snapshot(0).logical_bounds).await;
+            *pins.error.lock().unwrap() = Some("Pin failed".into());
+            assert!(runtime
+                .finish_scrolling_capture(
+                    &view.id,
+                    crate::domain::capture::ScrollingCaptureOutputAction::Pin
+                )
+                .await
+                .is_err());
+            assert!(sessions.has_session(&session));
+            assert_eq!(
+                runtime
+                    .scrolling_capture_view(&view.id)
+                    .await
+                    .unwrap()
+                    .height,
+                100
+            );
+            assert!(live.closed.lock().unwrap().is_empty());
+            *pins.error.lock().unwrap() = None;
+            runtime
+                .finish_scrolling_capture(
+                    &view.id,
+                    crate::domain::capture::ScrollingCaptureOutputAction::Pin,
+                )
+                .await
+                .unwrap();
+            assert_eq!(live.closed.lock().unwrap().len(), 1);
+        }
+
+        #[tokio::test]
+        async fn a_new_capture_cancels_scrolling_and_stale_ids_do_not_affect_the_replacement() {
+            let host = Arc::new(RecordingRuntimeHost::succeeds());
+            let live = Arc::new(ScrollingHost::default());
+            let (runtime, sessions, _) = make_runtime(host, vec![snapshot(0)]);
+            let runtime = runtime.with_scrolling_host(live.clone());
+            let (old, old_view) = start(&runtime, &sessions, snapshot(0).logical_bounds).await;
+            let (current, view) = start(&runtime, &sessions, snapshot(0).logical_bounds).await;
+            assert!(!sessions.has_session(&old));
+            assert_eq!(live.closed.lock().unwrap()[0].1, Some(false));
+            assert!(runtime.capture_scrolling_frame(&old_view.id).await.is_err());
+            assert!(runtime.undo_scrolling_capture(&old_view.id).await.is_err());
+            runtime
+                .cancel_scrolling_capture(&old_view.id)
+                .await
+                .unwrap();
+            assert!(sessions.has_session(&current));
+            assert_eq!(
+                runtime
+                    .scrolling_capture_view(&view.id)
+                    .await
+                    .unwrap()
+                    .height,
+                100
+            );
+            runtime.cancel_scrolling_capture(&view.id).await.unwrap();
+            runtime.cancel_scrolling_capture(&view.id).await.unwrap();
+            assert_eq!(live.closed.lock().unwrap().len(), 2);
+        }
+
+        #[tokio::test]
+        async fn windows_secondary_display_uses_the_frozen_primary_scale_and_physical_pin_origin() {
+            let live = Arc::new(ScrollingHost::default());
+            let mut primary = snapshot(0);
+            primary.scale_factor = 2.0;
+            let mut secondary = snapshot(0);
+            secondary.id = "left".into();
+            secondary.physical_bounds.x = -64;
+            secondary.scale_factor = 1.25;
+            secondary.logical_bounds.x = -51.2;
+            let mut fresh = secondary.clone();
+            fresh.png_data = snapshot(20).png_data;
+            live.frames.lock().unwrap().push_back(Ok(vec![fresh]));
+            let (runtime, sessions, pins) = make_runtime_with_policy(
+                Arc::new(RecordingRuntimeHost::succeeds()),
+                vec![primary, secondary],
+                CaptureCoordinatePolicy::PrimaryMonitorScale,
+            );
+            let runtime = runtime.with_scrolling_host(live.clone());
+            let viewport = LogicalRect {
+                x: -32.0,
+                y: 0.0,
+                width: 32.0,
+                height: 50.0,
+            };
+            let (_, view) = start(&runtime, &sessions, viewport.clone()).await;
+            runtime
+                .finish_scrolling_capture(
+                    &view.id,
+                    crate::domain::capture::ScrollingCaptureOutputAction::Pin,
+                )
+                .await
+                .unwrap();
+            let geometry = &live.geometries.lock().unwrap()[0];
+            assert_eq!(geometry.desktop_scale, Some(2.0));
+            assert_eq!(geometry.monitors.len(), 1);
+            assert_eq!(geometry.monitors[0].logical_bounds, viewport);
+            assert_eq!(geometry.monitors[0].scale_factor, 2.0);
+            assert_eq!(
+                image::load_from_memory(&pins.pngs.lock().unwrap()[0])
+                    .unwrap()
+                    .height(),
+                120
+            );
+            assert_eq!(
+                pins.positions.lock().unwrap()[0],
+                Some(DesktopPosition::Physical(PhysicalPoint { x: -64, y: 0 }))
+            );
+        }
+
+        #[tokio::test]
+        async fn saves_the_assembled_image_to_the_requested_path() {
+            let live = Arc::new(ScrollingHost::default());
+            live.frames
+                .lock()
+                .unwrap()
+                .push_back(Ok(vec![snapshot(20)]));
+            let (runtime, sessions, _) = make_runtime(
+                Arc::new(RecordingRuntimeHost::succeeds()),
+                vec![snapshot(0)],
+            );
+            let runtime = runtime.with_scrolling_host(live);
+            let (_, view) = start(&runtime, &sessions, snapshot(0).logical_bounds).await;
+            let directory = tempfile::tempdir().unwrap();
+            let file = directory.path().join("scrolling.png");
+            runtime
+                .finish_scrolling_capture(
+                    &view.id,
+                    crate::domain::capture::ScrollingCaptureOutputAction::Save {
+                        path: file.to_string_lossy().into(),
+                        format: "png".into(),
+                        quality: 90,
+                        copy_after_save: false,
+                        remember_choice: false,
+                    },
+                )
+                .await
+                .unwrap();
+            let output = image::open(file).unwrap();
+            assert_eq!((output.width(), output.height()), (64, 120));
+        }
+
+        #[tokio::test]
+        async fn a_region_spanning_displays_composes_fresh_frames_by_monitor_id() {
+            let live = Arc::new(ScrollingHost::default());
+            let mut right = snapshot(0);
+            right.id = "right".into();
+            right.logical_bounds.x = 64.0;
+            right.physical_bounds.x = 64;
+            let mut fresh_right = right.clone();
+            fresh_right.png_data = snapshot(20).png_data;
+            live.frames
+                .lock()
+                .unwrap()
+                .push_back(Ok(vec![fresh_right, snapshot(20)]));
+            let (runtime, sessions, pins) = make_runtime(
+                Arc::new(RecordingRuntimeHost::succeeds()),
+                vec![snapshot(0), right],
+            );
+            let runtime = runtime.with_scrolling_host(live);
+            let (_, view) = start(
+                &runtime,
+                &sessions,
+                LogicalRect {
+                    x: 0.0,
+                    y: 0.0,
+                    width: 128.0,
+                    height: 100.0,
+                },
+            )
+            .await;
+            runtime
+                .finish_scrolling_capture(
+                    &view.id,
+                    crate::domain::capture::ScrollingCaptureOutputAction::Pin,
+                )
+                .await
+                .unwrap();
+            let output = image::load_from_memory(&pins.pngs.lock().unwrap()[0])
+                .unwrap()
+                .to_rgba8();
+            assert_eq!(output.dimensions(), (128, 120));
+            assert_eq!(output.get_pixel(5, 110), output.get_pixel(69, 110));
+        }
+    }
+
+    #[tokio::test]
+    async fn pin_shortcut_routes_to_the_active_capture_before_the_clipboard() {
+        let host = Arc::new(RecordingRuntimeHost::succeeds());
+        host.pin_visible
+            .store(true, std::sync::atomic::Ordering::SeqCst);
+        let (runtime, _, pins) = make_runtime(host.clone(), vec![make_snapshot()]);
+        let session = runtime.create_session_from_visible_desktop().await.unwrap();
+        runtime.pin_from_shortcut().await.unwrap();
+        assert_eq!(
+            host.pin_requests.lock().unwrap().as_slice(),
+            &[session.id.clone()]
+        );
+        assert_eq!(
+            pins.clipboard_pins
+                .load(std::sync::atomic::Ordering::SeqCst),
+            0
+        );
+        host.pin_visible
+            .store(false, std::sync::atomic::Ordering::SeqCst);
+        runtime.pin_from_shortcut().await.unwrap();
+        assert_eq!(
+            pins.clipboard_pins
+                .load(std::sync::atomic::Ordering::SeqCst),
+            1
+        );
+    }
+
+    #[tokio::test]
+    async fn a_launched_capture_does_not_repeat_native_window_preparation() {
+        let barrier = Arc::new(StartupBarrier::default());
+        let host = Arc::new(RecordingRuntimeHost {
+            open_barrier: Some(barrier.clone()),
+            ..RecordingRuntimeHost::succeeds()
+        });
+        let (runtime, _, _) = make_runtime(host.clone(), vec![make_snapshot()]);
+        let runtime = Arc::new(runtime);
+        let opening = {
+            let runtime = runtime.clone();
+            tokio::spawn(async move { runtime.open_capture_window_for_mode("screenshot").await })
+        };
+        barrier.entered.notified().await;
+        let session_id = host
+            .calls()
+            .into_iter()
+            .find_map(|call| match call {
+                HostCall::OpenCaptureWindow { session_id, .. } => {
+                    Some(CaptureSessionId(session_id))
+                }
+                _ => None,
+            })
+            .unwrap();
+        host.calls.lock().unwrap().clear();
+        // The session event can reach the WebView before native open returns.
+        let prepare = runtime.prepare_capture_window_for_reveal(Some(&session_id));
+        tokio::pin!(prepare);
+        tokio::select! {
+            biased;
+            result = &mut prepare => panic!("preparation raced native open: {result:?}"),
+            _ = tokio::task::yield_now() => {}
+        }
+        assert!(host.calls().is_empty());
+        barrier.release.notify_one();
+        opening.await.unwrap().unwrap();
+        prepare.await.unwrap();
+        runtime
+            .prepare_capture_window_for_reveal(Some(&session_id))
+            .await
+            .unwrap();
+        assert!(
+            host.calls().is_empty(),
+            "opening already prepared this session's window"
+        );
+
+        runtime.hide_capture_window().await.unwrap();
+        runtime
+            .prepare_capture_window_for_reveal(Some(&session_id))
+            .await
+            .unwrap();
+        assert!(matches!(
+            host.calls().as_slice(),
+            [
+                HostCall::HideCaptureWindow,
+                HostCall::PrepareCaptureWindowForReveal(_)
+            ]
+        ));
+    }
+
+    #[tokio::test]
+    async fn direct_sessions_prepare_once_and_cancelled_sessions_cannot_reuse_preparation() {
+        let host = Arc::new(RecordingRuntimeHost::succeeds());
+        let (runtime, sessions, _) = make_runtime(host.clone(), vec![make_snapshot()]);
+        let session = sessions.create_session().await.unwrap();
+        runtime
+            .prepare_capture_window_for_reveal(Some(&session.id))
+            .await
+            .unwrap();
+        runtime
+            .prepare_capture_window_for_reveal(Some(&session.id))
+            .await
+            .unwrap();
+        assert_eq!(host.calls().len(), 1);
+        sessions.cancel_session(&session.id).unwrap();
+        assert!(runtime
+            .prepare_capture_window_for_reveal(Some(&session.id))
+            .await
+            .is_err());
     }
 
     #[tokio::test]
@@ -1688,6 +2637,125 @@ mod tests {
         }
 
         #[tokio::test]
+        async fn result_window_opens_before_suspended_recognition_finishes() {
+            use crate::application::result_window::ResultWindowOcrStatus;
+            for target in [
+                CaptureOcrTarget::OcrWindow,
+                CaptureOcrTarget::TranslationWindow,
+            ] {
+                let f = prepared(target, Ok("recognized"), false).await;
+                f.runtime.complete_capture_ocr(&f.session_id).await.unwrap();
+                notified(&f.barrier.entered).await;
+                assert_eq!(
+                    f.host
+                        .result_effects
+                        .opens
+                        .load(std::sync::atomic::Ordering::SeqCst),
+                    1,
+                    "The result window must already be open while OCR is suspended"
+                );
+                assert!(!f.runtime.sessions.has_session(&f.session_id));
+                assert!(f.host.ocr_results.lock().unwrap().is_empty());
+                let id = f.host.result_window.current_request_id().unwrap().unwrap();
+                let loading = f.host.result_window.take_if_current(id).unwrap().unwrap();
+                assert_eq!(loading.ocr_status, Some(ResultWindowOcrStatus::Recognizing));
+                assert!(
+                    !loading.auto_translate,
+                    "Translation must wait for recognized text"
+                );
+                assert!(loading.text.is_empty());
+                assert_eq!(
+                    loading.image_base64.is_some(),
+                    target == CaptureOcrTarget::OcrWindow
+                );
+                f.barrier.release.notify_one();
+                notified(&f.host.ocr_completed).await;
+                let completed = f.host.result_window.take_if_current(id).unwrap().unwrap();
+                assert_eq!(completed.ocr_status, Some(ResultWindowOcrStatus::Complete));
+                assert_eq!(completed.text, "recognized");
+                assert_eq!(
+                    completed.auto_translate,
+                    target == CaptureOcrTarget::TranslationWindow
+                );
+                assert_eq!(completed.image_base64, loading.image_base64);
+                assert_eq!(
+                    f.host
+                        .result_effects
+                        .opens
+                        .load(std::sync::atomic::Ordering::SeqCst),
+                    1,
+                    "Completing OCR must not show or focus the result window again"
+                );
+            }
+        }
+
+        #[tokio::test]
+        async fn startup_failures_are_visible_even_without_a_result_window() {
+            for cleanup in [false, true] {
+                let f = prepared(CaptureOcrTarget::OcrWindow, Ok("unused"), false).await;
+                if cleanup {
+                    f.host
+                        .fail_cleanup
+                        .store(true, std::sync::atomic::Ordering::SeqCst);
+                } else {
+                    f.host
+                        .result_effects
+                        .fail_open
+                        .store(true, std::sync::atomic::Ordering::SeqCst);
+                }
+                let error = f
+                    .runtime
+                    .complete_capture_ocr(&f.session_id)
+                    .await
+                    .unwrap_err();
+                let expected = if cleanup {
+                    "Capture cleanup failed"
+                } else {
+                    "Result window failed to open"
+                };
+                assert_eq!(error.to_string(), expected);
+                assert!(f.request.lock().unwrap().is_none());
+                assert_eq!(
+                    *f.host.result_effects.errors.lock().unwrap(),
+                    vec![expected]
+                );
+            }
+        }
+
+        #[tokio::test]
+        async fn failed_initial_notification_leaves_a_terminal_payload_without_starting_ocr() {
+            let f = prepared(CaptureOcrTarget::OcrWindow, Ok("unused"), false).await;
+            f.host
+                .result_effects
+                .fail_notification
+                .store(true, std::sync::atomic::Ordering::SeqCst);
+            let error = f
+                .runtime
+                .complete_capture_ocr(&f.session_id)
+                .await
+                .unwrap_err();
+            assert_eq!(error.to_string(), "Result notification failed");
+            assert!(f.request.lock().unwrap().is_none());
+            let id = f.host.result_window.current_request_id().unwrap().unwrap();
+            let payload = f.host.result_window.take_if_current(id).unwrap().unwrap();
+            assert_eq!(
+                payload.ocr_status,
+                Some(crate::application::result_window::ResultWindowOcrStatus::Failed)
+            );
+            assert_eq!(
+                payload.ocr_error.as_deref(),
+                Some("Result notification failed")
+            );
+            assert_eq!(
+                f.host
+                    .result_effects
+                    .opens
+                    .load(std::sync::atomic::Ordering::SeqCst),
+                1
+            );
+        }
+
+        #[tokio::test]
         async fn ocr_job_survives_window_cleanup_and_uses_owned_pixels() {
             for target in [
                 CaptureOcrTarget::OcrWindow,
@@ -1705,6 +2773,16 @@ mod tests {
                 );
                 notified(&f.barrier.entered).await;
                 assert!(f.host.ocr_results.lock().unwrap().is_empty());
+                if target == CaptureOcrTarget::Clipboard {
+                    assert_eq!(
+                        f.host
+                            .result_effects
+                            .opens
+                            .load(std::sync::atomic::Ordering::SeqCst),
+                        0
+                    );
+                    assert!(f.host.result_window.current_request_id().unwrap().is_none());
+                }
                 let request = f.request.lock().unwrap().clone().unwrap();
                 assert_eq!(request.language.as_deref(), Some("ja"));
                 let image = image::load_from_memory(&request.image_data)
@@ -1756,6 +2834,7 @@ mod tests {
             let f = prepared(CaptureOcrTarget::TranslationWindow, Ok("stale"), false).await;
             f.runtime.complete_capture_ocr(&f.session_id).await.unwrap();
             notified(&f.barrier.entered).await;
+            let result_id = f.host.result_window.current_request_id().unwrap().unwrap();
             let new_session = f
                 .runtime
                 .create_session_from_visible_desktop()
@@ -1767,19 +2846,63 @@ mod tests {
             assert!(f.host.ocr_errors.lock().unwrap().is_empty());
             assert!(f.runtime.sessions.has_session(&new_session.id));
             assert_eq!(f.host.ocr_statuses.lock().unwrap().last(), Some(&None));
+            let cancelled = f
+                .host
+                .result_window
+                .take_if_current(result_id)
+                .unwrap()
+                .unwrap();
+            assert_eq!(
+                cancelled.ocr_status,
+                Some(crate::application::result_window::ResultWindowOcrStatus::Cancelled)
+            );
+            assert_eq!(
+                f.host
+                    .result_effects
+                    .opens
+                    .load(std::sync::atomic::Ordering::SeqCst),
+                1
+            );
         }
 
         #[tokio::test]
         async fn failures_and_empty_results_report_after_the_overlay_has_closed() {
-            for result in [Err("recognition failed"), Ok("  \n ")] {
-                let f = prepared(CaptureOcrTarget::Clipboard, result, false).await;
-                f.runtime.complete_capture_ocr(&f.session_id).await.unwrap();
-                notified(&f.barrier.entered).await;
-                f.barrier.release.notify_one();
-                notified(&f.host.ocr_completed).await;
-                assert!(!f.runtime.sessions.has_session(&f.session_id));
-                assert!(f.host.ocr_results.lock().unwrap().is_empty());
-                assert_eq!(f.host.ocr_errors.lock().unwrap().len(), 1);
+            for target in [
+                CaptureOcrTarget::Clipboard,
+                CaptureOcrTarget::OcrWindow,
+                CaptureOcrTarget::TranslationWindow,
+            ] {
+                for result in [Err("recognition failed"), Ok("  \n ")] {
+                    let f = prepared(target, result, false).await;
+                    f.runtime.complete_capture_ocr(&f.session_id).await.unwrap();
+                    notified(&f.barrier.entered).await;
+                    f.barrier.release.notify_one();
+                    notified(&f.host.ocr_completed).await;
+                    assert!(!f.runtime.sessions.has_session(&f.session_id));
+                    assert!(f.host.ocr_results.lock().unwrap().is_empty());
+                    assert_eq!(f.host.ocr_errors.lock().unwrap().len(), 1);
+                    if target != CaptureOcrTarget::Clipboard {
+                        assert!(
+                            f.host.result_effects.errors.lock().unwrap().is_empty(),
+                            "An opened result window must display errors inline"
+                        );
+                        let id = f.host.result_window.current_request_id().unwrap().unwrap();
+                        let failed = f.host.result_window.take_if_current(id).unwrap().unwrap();
+                        assert_eq!(
+                            failed.ocr_status,
+                            Some(crate::application::result_window::ResultWindowOcrStatus::Failed)
+                        );
+                        assert!(failed.ocr_error.is_some());
+                        assert!(!failed.auto_translate);
+                        assert_eq!(
+                            f.host
+                                .result_effects
+                                .opens
+                                .load(std::sync::atomic::Ordering::SeqCst),
+                            1
+                        );
+                    }
+                }
             }
         }
 

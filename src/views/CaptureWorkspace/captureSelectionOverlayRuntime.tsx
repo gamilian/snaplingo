@@ -21,6 +21,7 @@ type CaptureSelectionOverlayStatus =
   | 'loading'
   | 'selecting'
   | 'preview'
+  | 'scrolling'
   | 'error';
 
 interface CaptureSelectionOverlayPixelRatioSource {
@@ -45,9 +46,11 @@ interface UseCaptureSelectionOverlayOptions {
   selectionBorderWidth?: number;
   selectionBorderColor?: [number, number, number, number];
   selectionMaskColor?: [number, number, number, number];
+  uiScale?: number;
 }
 
 interface CaptureSelectionOverlayCanvasProps {
+  visible: boolean;
   canvasRef: Ref<HTMLCanvasElement>;
   cssSize: CaptureSelectionOverlaySize | null;
   pixelRatio: number;
@@ -72,6 +75,7 @@ export function getSelectionOverlayCanvasSize(
 }
 
 export const CaptureSelectionOverlayCanvas = memo(function CaptureSelectionOverlayCanvas({
+  visible,
   canvasRef,
   cssSize,
   pixelRatio,
@@ -81,6 +85,8 @@ export const CaptureSelectionOverlayCanvas = memo(function CaptureSelectionOverl
   return (
     <canvas
       ref={canvasRef}
+      data-capture-selection-overlay
+      data-visible={visible}
       width={Math.round(cssSize.width * pixelRatio)}
       height={Math.round(cssSize.height * pixelRatio)}
       className={getCaptureSelectionOverlayCanvasClassName()}
@@ -100,6 +106,7 @@ export function useCaptureSelectionOverlay({
   selectionBorderWidth,
   selectionBorderColor,
   selectionMaskColor,
+  uiScale = 1,
   selection,
   selectionBounds,
   monitors,
@@ -130,6 +137,7 @@ export function useCaptureSelectionOverlay({
           borderWidth: selectionBorderWidth,
           borderColor: selectionBorderColor,
           maskColor: selectionMaskColor,
+          uiScale,
         },
       );
     },
@@ -140,6 +148,7 @@ export function useCaptureSelectionOverlay({
       selectionBorderWidth,
       selectionBounds,
       selectionMaskColor,
+      uiScale,
       status,
     ],
   );

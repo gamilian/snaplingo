@@ -1,81 +1,61 @@
 import { describe, expect, it, vi } from 'vitest';
-import {
-  prepareCaptureSurfaceForReveal,
-  waitForCaptureSurfacePaint,
-} from './captureHostRuntime';
+import { prepareCaptureSurfaceForReveal } from './captureHostRuntime';
 
 describe('capture surface DOM preparation', () => {
-  it('waits for every image decode before painting and revealing the surface', async () => {
-    let finishDecode!: () => void;
-    const decode = new Promise<void>((resolve) => {
-      finishDecode = resolve;
-    });
-    const paint = vi.fn();
-    const waitForPaint = vi.fn(async () => undefined);
-    const prepare = prepareCaptureSurfaceForReveal({
-      images: [{ decode: async () => undefined }, { decode: () => decode }],
-      frame: null,
-      paintSelectionOverlayFrame: paint,
-      waitForPaint,
-    });
-    await Promise.resolve();
-    expect(paint).not.toHaveBeenCalled();
-    finishDecode();
-    await prepare;
-    expect(paint).toHaveBeenCalledExactlyOnceWith(null);
-    expect(waitForPaint).toHaveBeenCalledOnce();
-  });
-
-  it('rejects failed image decoding before preparing the reveal', async () => {
-    const paint = vi.fn();
-    await expect(
-      prepareCaptureSurfaceForReveal({
-        images: [{
-          decode: async () => {
-            throw new Error('decode failed');
-          },
-        }],
+  it('does not wait for a hidden WebView animation frame before revealing', async () => {
+    vi.useFakeTimers();
+    const originalFrame = globalThis.requestAnimationFrame;
+    globalThis.requestAnimationFrame = vi.fn(() => 1);
+    try {
+      let ready = false;
+      const prepare = prepareCaptureSurfaceForReveal({
+        windowPrepared: Promise.resolve(),
         frame: null,
-        paintSelectionOverlayFrame: paint,
-      }),
-    ).rejects.toThrow('decode failed');
-    expect(paint).not.toHaveBeenCalled();
+        paintSelectionOverlayFrame: vi.fn(),
+        flushStyles: vi.fn(),
+      }).then(() => { ready = true; });
+      await vi.advanceTimersByTimeAsync(0);
+      const readyWithoutTimer = ready;
+      await vi.runAllTimersAsync();
+      await prepare;
+      expect(readyWithoutTimer).toBe(true);
+      expect(globalThis.requestAnimationFrame).not.toHaveBeenCalled();
+    } finally {
+      globalThis.requestAnimationFrame = originalFrame;
+      vi.useRealTimers();
+    }
   });
 
-  it('decodes immediately but waits for native geometry before painting', async () => {
+  it('paints selection as soon as native geometry is prepared', async () => {
     let finishWindow!: () => void;
     const windowPrepared = new Promise<void>((resolve) => { finishWindow = resolve; });
-    const decode = vi.fn(async () => undefined);
     const paint = vi.fn();
+    const flushStyles = vi.fn();
     const prepare = prepareCaptureSurfaceForReveal({
-      images: [{ decode }],
       windowPrepared,
       frame: null,
       paintSelectionOverlayFrame: paint,
-      waitForPaint: async () => undefined,
+      flushStyles,
     });
-    expect(decode).toHaveBeenCalledOnce();
     await Promise.resolve();
     expect(paint).not.toHaveBeenCalled();
     finishWindow();
     await prepare;
-    expect(paint).toHaveBeenCalledOnce();
+    expect(paint).toHaveBeenCalledExactlyOnceWith(null);
+    expect(flushStyles).toHaveBeenCalledOnce();
+    expect(paint.mock.invocationCallOrder[0]).toBeLessThan(flushStyles.mock.invocationCallOrder[0]);
   });
 
-  it('waits for one animation frame before fading in the capture overlay', async () => {
-    const calls: string[] = [];
-    const pendingFrameCallbacks: FrameRequestCallback[] = [];
-    const requestAnimationFrame = (callback: FrameRequestCallback) => {
-      calls.push('requestAnimationFrame');
-      pendingFrameCallbacks.push(callback);
-      return pendingFrameCallbacks.length;
-    };
-
-    const wait = waitForCaptureSurfacePaint(requestAnimationFrame);
-    expect(calls).toEqual(['requestAnimationFrame']);
-
-    pendingFrameCallbacks.shift()?.(1);
-    await wait;
-    expect(calls).toEqual(['requestAnimationFrame']);
+  it('rejects failed geometry preparation before revealing the surface', async () => {
+    const paint = vi.fn();
+    const flushStyles = vi.fn();
+    await expect(prepareCaptureSurfaceForReveal({
+      windowPrepared: Promise.reject(new Error('window unavailable')),
+      frame: null,
+      paintSelectionOverlayFrame: paint,
+      flushStyles,
+    })).rejects.toThrow('window unavailable');
+    expect(paint).not.toHaveBeenCalled();
+    expect(flushStyles).not.toHaveBeenCalled();
   });
 });

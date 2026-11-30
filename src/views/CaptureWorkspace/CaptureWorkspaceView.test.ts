@@ -30,6 +30,79 @@ afterEach(() => {
 });
 
 describe("CaptureWorkspaceView runtime seam", () => {
+  it("groups redaction styles and keeps only the original highlighter", async () => {
+    const container = document.createElement("div");
+    document.body.append(container);
+    const root = createRoot(container);
+    mountedRoots.push({ container, root });
+    const actions = createActions();
+    await act(async () => root.render(createElement(CaptureWorkspaceView, {
+      renderState: createRenderState(), actions,
+    })));
+    expect(container.querySelector('[aria-label="Spotlight an area"]')).toBeNull();
+    expect(container.querySelector('[aria-label="Highlight an area"]')).toBeNull();
+    expect(container.querySelector('[aria-label="Draw highlight annotation"]')).not.toBeNull();
+    expect(container.querySelector('[aria-label="Paint blur annotation"]')).toBeNull();
+    const group = container.querySelector<HTMLButtonElement>('button[aria-label="Mosaic / Blur"]');
+    await act(async () => group!.click());
+    expect(actions.toggleAnnotationTool).toHaveBeenCalledWith("mosaic");
+    const blur = container.querySelector<HTMLButtonElement>('button[aria-label="Paint blur annotation"]');
+    await act(async () => blur!.click());
+    expect(actions.toggleAnnotationTool).toHaveBeenCalledWith("blur");
+    expect(container.querySelector('[role="menu"][aria-label="Mosaic / Blur"]')).toBeNull();
+  });
+
+  it("adjusts blur brush size separately from strength", async () => {
+    const container = document.createElement("div");
+    const root = createRoot(container);
+    mountedRoots.push({ container, root });
+    const actions = createActions();
+    const state = createRenderState();
+    await act(async () => root.render(createElement(CaptureWorkspaceView, {
+      renderState: { ...state, editor: {
+        ...state.editor, activeAnnotationTool: "blur",
+        annotationStyle: { ...DEFAULT_ANNOTATION_STYLE, blurRadius: 12 },
+      }, toolbar: { ...state.toolbar, isTextSizingActive: false } }, actions,
+    })));
+    const size = container.querySelector<HTMLInputElement>('[aria-label="Annotation stroke width"]')!;
+    expect(size).not.toBeNull();
+    await act(async () => {
+      size.value = '6';
+      size.dispatchEvent(new Event('input', { bubbles: true }));
+    });
+    expect(actions.applySelectedAnnotationStyle).toHaveBeenLastCalledWith(
+      expect.objectContaining({ strokeWidth: 6, blurRadius: 12 }), expect.any(Number),
+    );
+    await act(async () => container.querySelector<HTMLButtonElement>('button[aria-label="Annotation properties"]')!.click());
+    expect(container.querySelector('[aria-label="Annotation corner radius"]')).toBeNull();
+    const strength = container.querySelector<HTMLInputElement>('[aria-label="Annotation blur radius"]')!;
+    await act(async () => {
+      strength.value = '24';
+      strength.dispatchEvent(new Event('input', { bubbles: true }));
+    });
+    expect(actions.applySelectedAnnotationStyle).toHaveBeenLastCalledWith(
+      expect.objectContaining({ strokeWidth: 2, blurRadius: 24 }), expect.any(Number),
+    );
+  });
+
+  it("opens optional annotation properties only when requested", async () => {
+    const container = document.createElement("div");
+    document.body.append(container);
+    const root = createRoot(container);
+    mountedRoots.push({ container, root });
+    const state = createRenderState();
+    await act(async () => root.render(createElement(CaptureWorkspaceView, {
+      renderState: { ...state, toolbar: { ...state.toolbar, isTextSizingActive: true } },
+      actions: createActions(),
+    })));
+    expect(container.querySelector('[role="group"][aria-label="Annotation properties"]')).toBeNull();
+    const properties = container.querySelector<HTMLButtonElement>('button[aria-label="Annotation properties"]');
+    await act(async () => properties!.click());
+    expect(container.querySelector('[aria-label="Annotation font family"]')).not.toBeNull();
+    await act(async () => properties!.click());
+    expect(container.querySelector('[aria-label="Annotation font family"]')).toBeNull();
+  });
+
   it.each(["loading", "preview"] as const)("shows selection processing feedback during %s", async (status) => {
     const container = document.createElement("div");
     document.body.append(container);
@@ -59,6 +132,8 @@ describe("CaptureWorkspaceView runtime seam", () => {
 
   it("exposes only presentation state and user-triggered actions", () => {
     type ExpectedRenderStateKeys =
+      | "areCaptureImagesDecoded"
+      | "hasRevealed"
       | "status"
       | "candidateDetectionMode"
       | "error"
@@ -92,7 +167,9 @@ describe("CaptureWorkspaceView runtime seam", () => {
       | "commitAnnotationSizeDefault"
       | "undoAnnotation"
       | "redoAnnotation"
+      | "clearAnnotations"
       | "cancelSession"
+      | "beginScrollingCapture"
       | "completePreviewSelection";
 
     expectTypeOf<
@@ -111,6 +188,7 @@ describe("CaptureWorkspaceView runtime seam", () => {
       | "textDraft"
       | "annotationStyle"
       | "selectedAnnotationBounds"
+      | "selectedAnnotation"
       | "activeAnnotationTool"
     >();
     expectTypeOf<
@@ -124,6 +202,8 @@ describe("CaptureWorkspaceView runtime seam", () => {
       | "isFillModeActive"
       | "canUndo"
       | "canRedo"
+      | "fontFamilies"
+      | "uiScale"
     >();
     expectTypeOf<keyof CaptureWorkspaceViewRenderState["dom"]>().toEqualTypeOf<
       "desktopRef" | "toolbarRef" | "textDraftInputRef" | "selectionOverlay"
@@ -258,6 +338,7 @@ describe("CaptureWorkspaceView runtime seam", () => {
     });
     expect(actions.wheel).toHaveBeenCalledWith({
       deltaY: 80,
+      point: { x: 100, y: 200 },
       metaKey: false,
       ctrlKey: false,
       altKey: false,
@@ -801,6 +882,8 @@ function createRenderState(): CaptureWorkspaceViewRenderState {
   const canvasRef: RefObject<HTMLCanvasElement> = { current: null };
 
   return {
+    areCaptureImagesDecoded: true,
+    hasRevealed: true,
     status: "preview",
     candidateDetectionMode: "window",
     error: null,
@@ -872,7 +955,9 @@ function createActions() {
     commitAnnotationSizeDefault: vi.fn(),
     undoAnnotation: vi.fn(),
     redoAnnotation: vi.fn(),
+    clearAnnotations: vi.fn(),
     cancelSession: vi.fn(async () => undefined),
+    beginScrollingCapture: vi.fn(async () => undefined),
     completePreviewSelection: vi.fn(async () => undefined),
   } satisfies CaptureWorkspaceViewActions;
 }

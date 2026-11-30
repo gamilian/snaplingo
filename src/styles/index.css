@@ -83,6 +83,13 @@ body {
   color: rgb(var(--ink));
 }
 
+:root[data-scrolling-preview='true'],
+:root[data-scrolling-preview='true'] body,
+:root[data-pinned-image='true'],
+:root[data-pinned-image='true'] body {
+  background: transparent;
+}
+
 :root[data-platform='windows'] body {
   font-family: "Segoe UI Variable Text", "Segoe UI", "Microsoft YaHei UI", "Microsoft YaHei", Arial, sans-serif;
   -webkit-font-smoothing: auto;
@@ -134,6 +141,21 @@ body {
 .windows-hotkey-separator { color: rgb(var(--faint)); font-size: 10px; font-weight: 400; }
 .windows-hotkey-prompt { display: flex; align-items: center; gap: 8px; color: rgb(var(--accent-text)); font-size: 12px; white-space: nowrap; }
 .windows-hotkey-prompt > span { color: rgb(var(--muted)); font-size: 10px; }
+
+[data-capture-desktop],
+[data-capture-selection-overlay] {
+  opacity: 0;
+  transition: none;
+}
+[data-capture-desktop][data-visible='true'],
+[data-capture-selection-overlay][data-visible='true'] {
+  opacity: 1;
+  transition: opacity 100ms cubic-bezier(0.2, 0, 0, 1);
+}
+@media (prefers-reduced-motion: reduce) {
+  [data-capture-desktop][data-visible='true'],
+  [data-capture-selection-overlay][data-visible='true'] { transition: none; }
+}
 
 .capture-editor-toolbar { animation: capture-toolbar-enter 110ms ease-out; }
 .capture-output-progress { height: 2px; }

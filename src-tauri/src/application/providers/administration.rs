@@ -22,6 +22,7 @@ pub struct OcrProviderInfo {
     pub requires_api_key: bool,
     pub is_active: bool,
     pub is_local: bool,
+    pub acceleration: Option<crate::application::providers::ocr::OcrAccelerationStatus>,
 }
 
 pub struct ProviderModelListInput {
@@ -82,7 +83,7 @@ impl ProviderAdministration {
             .translation
             .get_active()
             .iter()
-            .map(|provider| provider.read().id().to_string())
+            .map(|provider| provider.id().to_string())
             .collect::<Vec<_>>();
         let inactive_ids = self.translation_configuration.inactive_provider_order();
         order_provider_infos_for_display(providers, &active_ids, &inactive_ids)
@@ -150,7 +151,7 @@ impl ProviderAdministration {
             .translation
             .get_active()
             .iter()
-            .any(|provider| provider.read().id() == provider_id);
+            .any(|provider| provider.id() == provider_id);
         Ok(provider_info_from_custom_view(view, is_active))
     }
 
@@ -223,13 +224,13 @@ impl ProviderAdministration {
         let active_id = self
             .ocr
             .get_active()
-            .map(|provider| provider.read().id().to_string());
+            .map(|provider| provider.id().to_string());
 
         self.ocr
             .list_all()
             .iter()
             .map(|provider| {
-                let provider = provider.read();
+                let provider = provider;
                 let id = provider.id().to_string();
                 OcrProviderInfo {
                     id: id.clone(),
@@ -238,6 +239,7 @@ impl ProviderAdministration {
                     requires_api_key: provider.requires_api_key(),
                     is_active: active_id.as_ref() == Some(&id),
                     is_local: provider.is_local(),
+                    acceleration: provider.acceleration_status(),
                 }
             })
             .collect()

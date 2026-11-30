@@ -148,6 +148,11 @@ describe('single-scroll settings pages', () => {
     expect(labels).toContain('隐藏识别状态提示');
     expect(labels).not.toContain('识别后自动复制');
   });
+
+  it('omits the GPU switch for the CPU-only local OCR model', () => {
+    const sections = scrollSections(OcrSettingsScrollPage());
+    expect(settingRowLabels(sections)).not.toContain('本地模型 GPU 加速');
+  });
 });
 
 interface ScrollSection {
@@ -206,6 +211,8 @@ function elementName(element: TestElement) {
 }
 
 type TestElement = ReactElement<{
+  checked?: boolean;
+  onChange?: (checked: boolean) => void;
   'aria-label'?: string;
   actions?: { key: string }[];
   children?: ReactNode;

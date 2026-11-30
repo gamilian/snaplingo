@@ -6,7 +6,7 @@ authors = ["SnapLingo Contributors"]
 license = "MIT"
 repository = "https://github.com/gamilian/snaplingo"
 edition = "2021"
-rust-version = "1.77.2"
+rust-version = "1.88"
 
 [lib]
 name = "snaplingo_lib"
@@ -27,6 +27,7 @@ tauri = { version = "2.0", features = ["macos-private-api", "tray-icon"] }
 tauri-plugin-log = "2"
 fern = "0.7"
 tauri-plugin-shell = "2"
+tauri-plugin-single-instance = "2"
 tauri-plugin-global-shortcut = "2"
 tauri-plugin-dialog = "2"
 tauri-plugin-autostart = "2"
@@ -44,6 +45,7 @@ async-trait = "0.1"
 image = "0.25"
 webp = "0.3"
 ab_glyph = "0.2"
+fontdb = "0.23"
 
 # Clipboard and keyboard
 arboard = "3.2"
@@ -63,6 +65,7 @@ lingua = "1.5"
 
 # OCR
 base64 = "0.21"
+ocr-rs = { git = "https://github.com/zibo-chen/ocr-rs", rev = "664a945953e46186b37203fa4902a20d60a32809", default-features = false }
 
 # Configuration
 dirs = "5.0"

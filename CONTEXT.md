@@ -52,7 +52,7 @@ The only place that chooses concrete adapters and injects them into a runtime.
 
 A frozen snapshot of the desktop used to produce screenshot output, OCR input, and capture-window effects. Capture policy is owned by `application/capture`; OS screenshot and window mechanics are Infrastructure adapters.
 
-The selection surface displays the same frozen monitor images used by preview, magnification, OCR, and output. It waits for every image to decode before reveal; selection completion never replaces the session pixels with another desktop capture. Windows uses one primary-display coordinate scale for the spanning WebView, monitor snapshots, and cursor/window geometry.
+The selection surface displays the same frozen monitor images used by preview, magnification, OCR, and output. Once native geometry and the selection overlay are ready, it accepts input while the frozen images decode in the background; image-based editing waits for those images. Selection completion never replaces the session pixels with another desktop capture. Windows uses one primary-display coordinate scale for the spanning WebView, monitor snapshots, and cursor/window geometry.
 
 On macOS, the session pins the selection window and frontend monitor view to the display under the pointer before capture begins. A spanning NSWindow is clipped to one display when displays have separate Spaces; the session retains all monitor layouts for native cursor coordinates and output.
 
@@ -60,17 +60,29 @@ On macOS, the session pins the selection window and frontend monitor view to the
 
 The workflow that reads one image file, uses those same bytes for both OCR input and its preview, and returns recognition metadata. File access is supplied by an adapter; Provider selection and execution remain with the OCR Coordinator.
 
+The local PaddleOCR provider uses the same small MNN CPU models and dictionary on
+macOS, Windows and Linux, in a worker that exits after each request. It starts
+before Tauri initialization, returns through temporary files, and retains no model
+session in the desktop process. Requests are serialized; no model warmup or idle
+inference is performed. OCR GPU selection and ORT/DirectML loading are removed.
+
 ### Selection Translation
 
 The workflow that reads the current selection-text mode, acquires selected text, and presents it in the Result Window with Selection origin and automatic translation. Hotkey and IPC entry points share the same sequencing; failed acquisition leaves the current result intact.
 
 ### Capture OCR Delivery
 
-The handoff of a Capture Session OCR result to the OCR window, translation window, or clipboard. Window handoffs reserve a Result Window request identity; a newer request supersedes older results and errors. Clipboard delivery does not replace a pending Result Window request.
+The handoff of a Capture Session OCR result to the OCR window, translation window, or clipboard. After releasing the capture overlay, window handoffs open a recognizing state before Provider initialization or inference. Loading, completion, failure and cancellation share a Result Window request identity; completion updates the existing window without showing or focusing it again. A newer request supersedes older results and errors, and closing or editing the result dismisses late updates from that request. Clipboard delivery does not open a result window or replace a pending Result Window request.
 
 ### Capture Editing
 
 The editing state within a Capture Session: selection geometry, annotation gestures, selected annotations, text drafts, styles, and undo/redo history. Pointer, keyboard, and toolbar intents share its state transitions. An edit commit publishes a consistent snapshot; Capture Session loading, cancellation, and output remain separate workflows.
+
+Each new capture starts editing with the rectangle tool. Tool changes persist within that edit, including after drawing, resizing the selection, and undo/redo. Mosaic and Blur use round brush strokes sampled from the frozen capture pixels; brush size and blur strength are separate properties.
+
+### Scrolling Capture
+
+A sequence of images from one selected viewport while the user scrolls its content. Matching overlapping content produces one long image spanning the initial viewport and the current viewport, retaining fixed headers and footers once. Scrolling back retracts the excess rows; crossing the initial position starts extending in the other direction. The latest retained appended segment can be undone without discarding earlier content. A Scrolling Capture is distinct from the frozen desktop image of an ordinary Capture Session. Complete copies and saves a PNG; reaching its configured height limit invokes the same output. A separate transparent Preview observes the task and passes mouse input through. A transparent viewport outline indicates the original capture region and also passes mouse input through.
 
 ### Result Window and Pinned Image
 

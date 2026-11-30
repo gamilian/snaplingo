@@ -1,5 +1,5 @@
 param(
-    [ValidateSet('nsis', 'msi')]
+    [ValidateSet('nsis', 'msi', 'portable')]
     [string]$InstallerType = 'nsis',
     [string]$Installer
 )
@@ -8,8 +8,8 @@ $ErrorActionPreference = 'Stop'
 if ($env:GITHUB_ACTIONS -ne 'true') { throw 'Run this installer smoke test on an ephemeral GitHub Actions runner.' }
 
 if (-not $Installer) {
-    $bundleDirectory = if ($InstallerType -eq 'msi') { 'target/release/bundle/msi' } else { 'target/release/bundle/nsis' }
-    $extension = if ($InstallerType -eq 'msi') { '*.msi' } else { '*.exe' }
+    $bundleDirectory = "target/release/bundle/$InstallerType"
+    $extension = if ($InstallerType -eq 'msi') { '*.msi' } elseif ($InstallerType -eq 'portable') { '*-portable.zip' } else { '*.exe' }
     $installers = @(Get-ChildItem $bundleDirectory -Filter $extension)
     if ($installers.Count -ne 1) { throw "Expected exactly one $InstallerType installer." }
     $Installer = $installers[0].FullName
@@ -24,6 +24,25 @@ $script:msiProduct = $null
 
 function Assert-AppStarts([string]$AppPath) {
     if (-not (Test-Path $AppPath)) { throw "Installed executable missing: $AppPath" }
+    $applicationDirectory = Split-Path $AppPath -Parent
+    foreach ($relative in @('vcruntime140.dll', 'vcruntime140_1.dll', 'msvcp140.dll', 'msvcp140_1.dll', 'ocr\small_det.mnn', 'ocr\small_rec.mnn', 'ocr\small_keys.txt')) {
+        if (-not (Test-Path (Join-Path $applicationDirectory $relative))) { throw "Installed OCR dependency missing: $relative" }
+    }
+    $resultPath = Join-Path $env:TEMP "snaplingo-small-ocr-$PID.json"
+    $fixture = Join-Path $PWD 'src-tauri/tests/fixtures/ocr-medium-small.png'
+    try {
+        $worker = Start-Process -FilePath $AppPath -ArgumentList @(
+            '--ocr-small-worker',
+            ('"' + (Join-Path $applicationDirectory 'ocr') + '"'),
+            ('"' + $fixture + '"'),
+            ('"' + $resultPath + '"')
+        ) -Wait -PassThru
+        if ($worker.ExitCode -ne 0) { throw "Installed small OCR worker exited with $($worker.ExitCode)" }
+        $result = Get-Content -Path $resultPath -Raw | ConvertFrom-Json
+        if (-not $result.Ok.text -or -not $result.Ok.lines.Count) { throw 'Installed small OCR worker returned no text' }
+    } finally {
+        Remove-Item -Path $resultPath -Force -ErrorAction SilentlyContinue
+    }
     $script:smokeProcess = Start-Process -FilePath $AppPath -PassThru
     try {
         Start-Sleep -Seconds 8
@@ -84,7 +103,13 @@ function Uninstall-Msi($Product) {
 }
 
 try {
-    if ($InstallerType -eq 'nsis') {
+    if ($InstallerType -eq 'portable') {
+        Expand-Archive -LiteralPath $Installer -DestinationPath $installDirectory -Force
+        $executables = @(Get-ChildItem $installDirectory -Recurse -Filter 'snaplingo.exe')
+        if ($executables.Count -ne 1) { throw 'Expected exactly one portable executable.' }
+        Assert-AppStarts $executables[0].FullName
+        Assert-AppStarts $executables[0].FullName
+    } elseif ($InstallerType -eq 'nsis') {
         foreach ($attempt in 1..2) {
             $install = Start-Process -FilePath $Installer -ArgumentList "/S /D=$installDirectory" -Wait -PassThru
             if ($install.ExitCode -ne 0) { throw "Installer exited with $($install.ExitCode)" }
@@ -122,4 +147,5 @@ try {
         try { Uninstall-Msi $script:msiProduct } catch { Write-Warning "MSI cleanup failed: $_" }
     }
     Remove-Item -Path $marker -Force -ErrorAction SilentlyContinue
+    if ($InstallerType -eq 'portable') { Remove-Item -Path $installDirectory -Recurse -Force -ErrorAction SilentlyContinue }
 }

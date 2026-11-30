@@ -158,6 +158,9 @@ function providerSubtitle(provider: Provider) {
   }
 
   switch (provider.id) {
+    case 'paddle-ocr': {
+      return `离线文字识别 · ${provider.acceleration?.fallbackReason ?? 'small · CPU · 识别后释放模型'}`;
+    }
     case 'google-translate':
       return 'https://translate.googleapis.com';
     case 'deeplx':

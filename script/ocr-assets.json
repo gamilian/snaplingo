@@ -1,0 +1,78 @@
+{
+  "models": [
+    {
+      "file": "small_det.mnn",
+      "url": "https://raw.githubusercontent.com/zibo-chen/ocr-rs/664a945953e46186b37203fa4902a20d60a32809/models/PP-OCRv6_small_det.mnn",
+      "sha256": "2c6277abbbddb4c77a790f4650cdd7f8ab33512db38fac372ed5471538070619",
+      "platforms": [
+        "darwin-arm64",
+        "darwin-x64",
+        "win32-x64",
+        "linux-x64"
+      ]
+    },
+    {
+      "file": "small_rec.mnn",
+      "url": "https://raw.githubusercontent.com/zibo-chen/ocr-rs/664a945953e46186b37203fa4902a20d60a32809/models/PP-OCRv6_small_rec.mnn",
+      "sha256": "ed59cc294fe2d564bd64f929b5356b70abd0977f99e7e60e3b08cfeef4ef72be",
+      "platforms": [
+        "darwin-arm64",
+        "darwin-x64",
+        "win32-x64",
+        "linux-x64"
+      ]
+    },
+    {
+      "file": "small_keys.txt",
+      "url": "https://raw.githubusercontent.com/zibo-chen/ocr-rs/664a945953e46186b37203fa4902a20d60a32809/models/ppocr_keys_v6_small.txt",
+      "sha256": "b5f2bfe2bdd9448429e3e82b51c789775d9b42f2403d082b00662eb77e401c5d",
+      "platforms": [
+        "darwin-arm64",
+        "darwin-x64",
+        "win32-x64",
+        "linux-x64"
+      ]
+    },
+    {
+      "file": "licenses/paddleocr.txt",
+      "url": "https://raw.githubusercontent.com/PaddlePaddle/PaddleOCR/v3.7.0/LICENSE",
+      "sha256": "3840c5c0c61c294264d2dd77b8777be6ddd90121ef4e0e64abcd22edea581d6e",
+      "platforms": [
+        "darwin-arm64",
+        "darwin-x64",
+        "win32-x64",
+        "linux-x64"
+      ]
+    },
+    {
+      "file": "licenses/ocr-rs.txt",
+      "url": "https://raw.githubusercontent.com/zibo-chen/ocr-rs/664a945953e46186b37203fa4902a20d60a32809/LICENSE",
+      "sha256": "c71d239df91726fc519c6eb72d318ec65820627232b2f796219e87dcf35d0ab4",
+      "platforms": [
+        "darwin-arm64",
+        "darwin-x64",
+        "win32-x64",
+        "linux-x64"
+      ]
+    }
+  ],
+  "archives": [
+    {
+      "platforms": [
+        "darwin-arm64",
+        "darwin-x64",
+        "win32-x64",
+        "linux-x64"
+      ],
+      "url": "https://github.com/zibo-chen/mnn-native-prebuilds/releases/download/mnn-3.6.1-d407447e-r1/mnn-3.6.1-d407447e-r1-macos-universal.tar.gz",
+      "sha256": "1bd39996fe07940efb36918b78f349f8e317899a41071f4dcaffb7ce0e124bf3",
+      "files": {
+        "mnn-3.6.1-d407447e-r1-macos-universal/LICENSE-MNN.txt": "licenses/mnn/LICENSE-MNN.txt",
+        "mnn-3.6.1-d407447e-r1-macos-universal/licenses/3rd_party/flatbuffers/LICENSE.txt": "licenses/mnn/licenses/3rd_party/flatbuffers/LICENSE.txt",
+        "mnn-3.6.1-d407447e-r1-macos-universal/licenses/3rd_party/half/LICENSE.txt": "licenses/mnn/licenses/3rd_party/half/LICENSE.txt",
+        "mnn-3.6.1-d407447e-r1-macos-universal/licenses/3rd_party/protobuf/LICENSE": "licenses/mnn/licenses/3rd_party/protobuf/LICENSE",
+        "mnn-3.6.1-d407447e-r1-macos-universal/licenses/3rd_party/rapidjson/license.txt": "licenses/mnn/licenses/3rd_party/rapidjson/license.txt"
+      }
+    }
+  ]
+}

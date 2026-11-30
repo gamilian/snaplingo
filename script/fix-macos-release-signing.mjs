@@ -7,6 +7,7 @@ import {
   mkdtempSync,
   readdirSync,
   readFileSync,
+  renameSync,
   rmSync,
   symlinkSync,
   writeFileSync,
@@ -405,8 +406,12 @@ function resolveCodesignIdentity() {
   return ensureLocalCodesignIdentity();
 }
 
-function prepareSigningEntitlements(signing) {
-  if (!existsSync(entitlementsPath) || bundledLibraries.length === 0 || allowAdhoc) {
+function prepareSigningEntitlements() {
+  // OCR is loaded with dlopen from Resources and is absent from the executable's
+  // linked dependencies. Self-signed and ad-hoc libraries have no Apple Team ID,
+  // so hardened applications need this entitlement even with matching signatures.
+  const hasBundledLibraries = bundledLibraries.length > 0 || existsSync(ocrRuntimePath);
+  if (!existsSync(entitlementsPath) || !hasBundledLibraries) {
     return { path: existsSync(entitlementsPath) ? entitlementsPath : null, cleanup: () => {} };
   }
 
@@ -513,6 +518,10 @@ function detachExistingDmgAttachments(dmgPath) {
 function recreateDmg(dmgPath) {
   const stagingDir = mkdtempSync(join(tmpdir(), "snaplingo-dmg-"));
   const stagedAppPath = join(stagingDir, `${productName}.app`);
+  const stagedDmgPath = join(
+    dirname(dmgPath),
+    `.snaplingo-${randomBytes(8).toString("hex")}.dmg`,
+  );
 
   try {
     cpSync(appPath, stagedAppPath, {
@@ -529,38 +538,41 @@ function recreateDmg(dmgPath) {
       productName,
       "-srcfolder",
       stagingDir,
-      "-ov",
       "-format",
-      "UDZO",
-      dmgPath,
+      "ULMO",
+      stagedDmgPath,
     ]);
 
-    const attachOutput = retryDiskImageAttach(
-      () => run("/usr/bin/hdiutil", ["attach", dmgPath, "-nobrowse", "-readonly"]),
-      (attempt) => {
-        console.warn(
-          `[macos-sign] Could not mount ${dmgPath} for verification (attempt ${attempt}/3); retrying.`,
-        );
-        detachExistingDmgAttachments(dmgPath);
-        run("/bin/sleep", [String(attempt)]);
-      },
-    );
-    const mountPoint = attachOutput
-      .split("\n")
-      .map((line) => line.split(/\t+/).at(-1)?.trim())
-      .find((part) => part?.startsWith("/Volumes/"));
-
-    if (!mountPoint) {
-      throw new Error(`[macos-sign] Failed to find mounted volume for ${dmgPath}.`);
-    }
-
     try {
+      const attachOutput = retryDiskImageAttach(
+        () => run("/usr/bin/hdiutil", ["attach", stagedDmgPath, "-nobrowse", "-readonly"]),
+        (attempt) => {
+          console.warn(
+            `[macos-sign] Could not mount ${stagedDmgPath} for verification (attempt ${attempt}/3); retrying.`,
+          );
+          detachExistingDmgAttachments(stagedDmgPath);
+          run("/bin/sleep", [String(attempt)]);
+        },
+      );
+      const mountPoint = attachOutput
+        .split("\n")
+        .map((line) => line.split(/\t+/).at(-1)?.trim())
+        .find((part) => part?.startsWith("/Volumes/"));
+
+      if (!mountPoint) {
+        throw new Error(`[macos-sign] Failed to find mounted volume for ${stagedDmgPath}.`);
+      }
+
       verifyAppSignature(join(mountPoint, `${productName}.app`));
     } finally {
-      run("/usr/bin/hdiutil", ["detach", mountPoint]);
+      detachExistingDmgAttachments(stagedDmgPath);
     }
+
+    detachExistingDmgAttachments(dmgPath);
+    renameSync(stagedDmgPath, dmgPath);
   } finally {
     rmSync(stagingDir, { recursive: true, force: true });
+    rmSync(stagedDmgPath, { force: true });
   }
 }
 
@@ -612,7 +624,13 @@ const executablePath = resolve(appPath, "Contents/MacOS", executableName);
 const bundledLibraries = bundleExternalMachODependencies(executablePath);
 
 const signing = resolveCodesignIdentity();
-const signingEntitlements = prepareSigningEntitlements(signing);
+const ocrRuntimePath = resolve(appPath, "Contents/Resources/ocr/runtime/libonnxruntime.dylib");
+if (existsSync(ocrRuntimePath)) {
+  const librarySignArgs = ["--force", "--sign", signing.identity, "--options", "runtime"];
+  if (signing.keychain) librarySignArgs.push("--keychain", signing.keychain);
+  run("/usr/bin/codesign", [...librarySignArgs, ocrRuntimePath]);
+}
+const signingEntitlements = prepareSigningEntitlements();
 const signArgs = [
   "--force",
   "--deep",

@@ -99,6 +99,12 @@ describe('Tauri settings command adapter', () => {
         magnifierZoom: 16,
         pinOpacity: 80,
         pinShadow: false,
+        pinBorder: false,
+        pinPosition: 'original',
+      pinBorderShortcut: 'b',
+      longshotMaxHeight: 30000,
+        captureUiScale: 'auto',
+        annotationToolShortcuts: {},
         annotationColors: [[255, 77, 79, 255]],
         selectionBorderWidth: 2,
         selectionBorderColor: [91, 127, 255, 242],
@@ -122,6 +128,7 @@ describe('Tauri settings command adapter', () => {
         selectionTextMode: 'smart',
       },
       ocr: {
+        gpuAcceleration: true,
         recognitionLanguage: 'auto',
         preserveFormatting: true,
         removeChineseSpaces: true,
@@ -155,18 +162,7 @@ describe('Tauri settings command adapter', () => {
       input: {
         language: 'en',
         theme: 'dark',
-        interface_theme: 'native',
         start_on_boot: true,
-        proxy_mode: 'system',
-        proxy_url: '',
-        request_timeout_ms: 10000,
-        retry_count: 1,
-        log_level: 'info',
-        log_retention_days: 7,
-        performance_monitoring: false,
-        experimental_gpu_acceleration: false,
-        system_tts_voice: '',
-        system_tts_rate: 180,
         last_result_window_x: 420,
         last_result_window_y: 240,
       },
@@ -235,6 +231,10 @@ describe('Tauri settings command adapter', () => {
       magnifierZoom: 14,
       pinOpacity: 75,
       pinShadow: false,
+      pinBorder: true,
+      pinPosition: 'center',
+      captureUiScale: '150',
+      annotationToolShortcuts: { arrow: 'x' },
       annotationColors: [[12, 34, 56, 255]],
       selectionBorderWidth: 4,
       selectionBorderColor: [255, 77, 79, 242],
@@ -257,6 +257,10 @@ describe('Tauri settings command adapter', () => {
         magnifier_zoom: 14,
         pin_opacity: 75,
         pin_shadow: false,
+        pin_border: true,
+        pin_position: 'center',
+        capture_ui_scale: '150',
+        annotation_tool_shortcuts: { arrow: 'x' },
         annotation_colors: [[12, 34, 56, 255]],
         selection_border_width: 4,
         selection_border_color: [255, 77, 79, 242],
@@ -328,6 +332,7 @@ describe('Tauri settings command adapter', () => {
     invoke.mockResolvedValueOnce(backendSnapshot);
 
     await updateOcrSettings({
+      gpuAcceleration: false,
       recognitionLanguage: 'ja',
       preserveFormatting: false,
       removeChineseSpaces: true,
@@ -338,6 +343,7 @@ describe('Tauri settings command adapter', () => {
 
     expect(invoke).toHaveBeenCalledWith('update_ocr_settings', {
       input: {
+        gpu_acceleration: false,
         recognition_language: 'ja',
         preserve_formatting: false,
         remove_chinese_spaces: true,

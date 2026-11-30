@@ -12,20 +12,34 @@ pub trait CaptureCursorMover: Send + Sync {
 
 #[async_trait]
 pub(crate) trait CapturePinOutput: Send + Sync {
-    async fn pin_png(&self, png_data: Vec<u8>) -> Result<()>;
+    async fn pin_clipboard_image(&self) -> Result<()> {
+        Err("Clipboard pin output is not configured".into())
+    }
+    async fn pin_png(
+        &self,
+        png_data: Vec<u8>,
+        position: Option<crate::domain::capture::DesktopPosition>,
+    ) -> Result<()>;
 }
 
 pub(crate) struct UnconfiguredCapturePinOutput;
 
 #[async_trait]
 impl CapturePinOutput for UnconfiguredCapturePinOutput {
-    async fn pin_png(&self, _png_data: Vec<u8>) -> Result<()> {
+    async fn pin_png(
+        &self,
+        _png_data: Vec<u8>,
+        _position: Option<crate::domain::capture::DesktopPosition>,
+    ) -> Result<()> {
         Err("Capture pin output is not configured".into())
     }
 }
 
 #[async_trait]
 pub(crate) trait CaptureSessionRuntimeHost: Send + Sync {
+    async fn request_capture_selection_pin(&self, _session_id: &CaptureSessionId) -> Result<bool> {
+        Ok(false)
+    }
     fn clipboard_revision(&self) -> u64 {
         0
     }
@@ -33,6 +47,15 @@ pub(crate) trait CaptureSessionRuntimeHost: Send + Sync {
         Ok(0)
     }
     fn set_capture_ocr_status(&self, _status: Option<CaptureOcrStatus>) {}
+    async fn begin_capture_ocr_result(
+        &self,
+        _target: CaptureOcrTarget,
+        _result_id: u64,
+        _preview: Option<String>,
+    ) -> Result<()> {
+        Ok(())
+    }
+    async fn cancel_capture_ocr_result(&self, _target: CaptureOcrTarget, _result_id: u64) {}
     async fn publish_capture_ocr(
         &self,
         _target: CaptureOcrTarget,
@@ -41,6 +64,15 @@ pub(crate) trait CaptureSessionRuntimeHost: Send + Sync {
         _preview: Option<String>,
     ) -> Result<()> {
         Err("Capture OCR output is not configured".into())
+    }
+    async fn report_capture_ocr_start_error(
+        &self,
+        target: CaptureOcrTarget,
+        result_id: u64,
+        error: &str,
+    ) {
+        self.report_capture_ocr_error(target, result_id, error)
+            .await;
     }
     async fn report_capture_ocr_error(
         &self,
@@ -69,6 +101,7 @@ pub(crate) trait CaptureSessionRuntimeHost: Send + Sync {
         Ok(())
     }
     async fn destroy_inactive_capture_window(&self) -> Result<()>;
+    /// Prepare hidden geometry and styles before notifying the WebView of its session.
     async fn open_capture_window_for_session(
         &self,
         mode: &str,

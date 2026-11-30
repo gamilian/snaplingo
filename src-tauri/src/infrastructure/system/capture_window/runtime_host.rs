@@ -1,5 +1,5 @@
 use async_trait::async_trait;
-use tauri::{AppHandle, Manager};
+use tauri::{AppHandle, Emitter, Manager};
 use tauri_plugin_dialog::{DialogExt, MessageDialogKind};
 
 use crate::application::capture::{CaptureOcrDelivery, CaptureOcrEffects};
@@ -56,6 +56,24 @@ impl CaptureOcrEffects for TauriCaptureOcrEffects {
 
 #[async_trait]
 impl CaptureSessionRuntimeHost for TauriCaptureSessionRuntimeHost {
+    async fn request_capture_selection_pin(&self, session_id: &CaptureSessionId) -> Result<bool> {
+        let session_id = session_id.0.clone();
+        run_on_main_thread(&self.app, "pin capture selection", move |app| {
+            if let Some(window) = app.get_webview_window(CAPTURE_WINDOW_LABEL) {
+                if window.is_visible().map_err(|error| error.to_string())? {
+                    window
+                        .emit(
+                            "capture-pin-requested",
+                            serde_json::json!({ "sessionId": session_id }),
+                        )
+                        .map_err(|error| error.to_string())?;
+                    return Ok(true);
+                }
+            }
+            Ok(false)
+        })
+        .await
+    }
     fn clipboard_revision(&self) -> u64 {
         #[cfg(target_os = "macos")]
         {
@@ -79,6 +97,19 @@ impl CaptureSessionRuntimeHost for TauriCaptureSessionRuntimeHost {
         crate::app_shell::set_capture_ocr_status(&self.app, status);
     }
 
+    async fn begin_capture_ocr_result(
+        &self,
+        target: CaptureOcrTarget,
+        result_id: u64,
+        preview: Option<String>,
+    ) -> Result<()> {
+        self.ocr_delivery.begin(target, result_id, preview).await
+    }
+
+    async fn cancel_capture_ocr_result(&self, target: CaptureOcrTarget, result_id: u64) {
+        self.ocr_delivery.cancel(target, result_id).await;
+    }
+
     async fn publish_capture_ocr(
         &self,
         target: CaptureOcrTarget,
@@ -91,13 +122,26 @@ impl CaptureSessionRuntimeHost for TauriCaptureSessionRuntimeHost {
             .await
     }
 
+    async fn report_capture_ocr_start_error(
+        &self,
+        target: CaptureOcrTarget,
+        result_id: u64,
+        error: &str,
+    ) {
+        self.ocr_delivery
+            .report_start_error(target, result_id, error)
+            .await;
+    }
+
     async fn report_capture_ocr_error(
         &self,
         target: CaptureOcrTarget,
         result_id: u64,
         error: &str,
     ) {
-        self.ocr_delivery.report_error(target, result_id, error);
+        self.ocr_delivery
+            .report_error(target, result_id, error)
+            .await;
     }
 
     async fn begin_capture_presentation(&self) -> Result<()> {
