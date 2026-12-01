@@ -398,16 +398,6 @@ export function DragHandleIcon(props: IconProps) {
   );
 }
 
-// A-47 · 容量管理
-export function CapacityIcon(props: IconProps) {
-  return (
-    <BaseIcon {...props}>
-      <ellipse cx="12" cy="5" rx="8" ry="3" />
-      <path d="M4 5v14c0 4 16 4 16 0V5M4 12c0 4 16 4 16 0" />
-    </BaseIcon>
-  );
-}
-
 // A-48 · 搜索
 export function SearchIcon(props: IconProps) {
   return (
@@ -443,6 +433,74 @@ export function ForwardIcon(props: IconProps) {
   return (
     <BaseIcon {...props}>
       <path d="M4 12h16m-6-6 6 6-6 6" />
+    </BaseIcon>
+  );
+}
+
+// A-54 · 已完成
+export function CheckIcon(props: IconProps) {
+  return (
+    <BaseIcon {...props}>
+      <path d="m5 12.5 4.5 4.5L19 7.5" />
+    </BaseIcon>
+  );
+}
+
+// A-55 · 本地处理
+export function ShieldIcon(props: IconProps) {
+  return (
+    <BaseIcon {...props}>
+      <path d="M12 3 5 6v5.5c0 4.3 2.9 7.7 7 9.5 4.1-1.8 7-5.2 7-9.5V6l-7-3Z" />
+      <path d="m9 12 2.2 2.2L15.5 10" />
+    </BaseIcon>
+  );
+}
+
+// A-56 · 云端服务
+export function CloudIcon(props: IconProps) {
+  return (
+    <BaseIcon {...props}>
+      <path d="M7 18.5h10.5a4 4 0 0 0 .6-7.95A6 6 0 0 0 6.6 9.1 4.75 4.75 0 0 0 7 18.5Z" />
+    </BaseIcon>
+  );
+}
+
+// A-57 · 前往详情
+export function ChevronRightIcon(props: IconProps) {
+  return (
+    <BaseIcon {...props}>
+      <path d="m9 6 6 6-6 6" />
+    </BaseIcon>
+  );
+}
+
+// A-58 · 更多操作
+export function EllipsisIcon(props: IconProps) {
+  return (
+    <BaseIcon {...props}>
+      <circle cx="6" cy="12" r="1.3" fill="currentColor" stroke="none" />
+      <circle cx="12" cy="12" r="1.3" fill="currentColor" stroke="none" />
+      <circle cx="18" cy="12" r="1.3" fill="currentColor" stroke="none" />
+    </BaseIcon>
+  );
+}
+
+// A-59 · 试听
+export function PlayIcon(props: IconProps) {
+  return (
+    <BaseIcon {...props}>
+      <path d="M8 5.5v13l10.5-6.5L8 5.5Z" />
+    </BaseIcon>
+  );
+}
+
+// A-60 · 图片预览
+export function ImageIcon(props: IconProps) {
+  return (
+    <BaseIcon {...props}>
+      <rect x="3.5" y="4.5" width="17" height="15" rx="2.5" />
+      <circle cx="9" cy="10" r="1.6" />
+      <path d="m4 17 5-4.5 3.5 3 3-2.5 4.5 4" />
     </BaseIcon>
   );
 }

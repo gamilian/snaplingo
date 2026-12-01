@@ -6,6 +6,8 @@ import "./styles/index.css";
 
 if (/win/i.test(navigator.platform)) {
   document.documentElement.dataset.platform = 'windows';
+} else if (/mac/i.test(navigator.platform)) {
+  document.documentElement.dataset.platform = 'macos';
 }
 if (['scrolling-preview', 'scrolling-outline'].includes(new URLSearchParams(window.location.search).get('window') ?? '')) {
   document.documentElement.dataset.scrollingPreview = 'true';

@@ -1,10 +1,10 @@
 import type { ReactElement, ReactNode } from 'react';
 import { describe, expect, it, vi } from 'vitest';
 
-import { ProviderCard } from './ProviderCard';
+import { ProviderCard, ProviderPrivacyTag, type ProviderMenuAction } from './ProviderCard';
 
 describe('ProviderCard', () => {
-  it('renders icon-only actions through the shared tooltip button component', () => {
+  it('collects edit, test and delete into the overflow menu', () => {
     const view = ProviderCard({
       provider: {
         id: 'custom-gpt',
@@ -19,17 +19,54 @@ describe('ProviderCard', () => {
       onRemove: vi.fn(),
     });
 
-    const tooltipButtons = findElements(
+    const [menu] = findElements(
       view,
-      (element) => getElementName(element) === 'IconActionButton',
+      (element) => getElementName(element) === 'ProviderActionsMenu',
     );
 
-    expect(tooltipButtons).toHaveLength(3);
-    expect(tooltipButtons.map((button) => button.props.title)).toEqual([
+    expect(menu.props.actions?.map((action) => action.label)).toEqual([
       '编辑',
       '测试联通',
       '删除',
     ]);
+  });
+
+  it('offers configuration instead of a switch for unconfigured providers', () => {
+    const onConfigure = vi.fn();
+    const view = ProviderCard({
+      provider: {
+        id: 'baidu-translate',
+        name: '百度翻译',
+        type: 'translation',
+        status: 'unconfigured',
+        isBuiltin: true,
+        requiresApiKey: true,
+      },
+      onActivate: vi.fn(),
+      onConfigure,
+    });
+
+    const [configure] = findElements(view, (element) => element.type === 'button' && textContent(element) === '去配置');
+    configure.props.onClick?.();
+    expect(onConfigure).toHaveBeenCalledOnce();
+    expect(findElements(view, (element) => element.props.role === 'switch')).toHaveLength(0);
+  });
+
+  it('selects single-choice providers with a radio', () => {
+    const onActivate = vi.fn();
+    const view = ProviderCard({
+      provider: {
+        id: 'paddle-ocr', name: 'PaddleOCR', type: 'ocr', status: 'inactive',
+        isBuiltin: true, requiresApiKey: false,
+      },
+      onActivate,
+      single: true,
+    });
+
+    const [radio] = findElements(view, (element) => element.props.role === 'radio');
+    expect(radio.props['aria-checked']).toBe(false);
+    radio.props.onClick?.();
+    expect(onActivate).toHaveBeenCalledOnce();
   });
 
   it('labels whether provider input stays local or is sent to a service', () => {
@@ -42,9 +79,14 @@ describe('ProviderCard', () => {
       requiresApiKey: false,
     };
 
-    expect(textContent(ProviderCard({ provider: { ...provider, isLocal: true } })))
-      .toContain('本地处理');
-    expect(textContent(ProviderCard({ provider }))).toContain('发送到服务');
+    const privacy = (view: ReactNode) => findElements(
+      view,
+      (element) => getElementName(element) === 'ProviderPrivacyTag',
+    )[0].props.isLocal;
+    expect(privacy(ProviderCard({ provider: { ...provider, isLocal: true } }))).toBe(true);
+    expect(privacy(ProviderCard({ provider }))).toBeFalsy();
+    expect(textContent(ProviderPrivacyTag({ isLocal: true }))).toContain('本地');
+    expect(textContent(ProviderPrivacyTag({}))).toContain('云端');
   });
 
   it('shows small CPU status before and after provider status is loaded', () => {
@@ -124,4 +166,9 @@ function getElementName(element: PageElement): string {
 type PageElement = ReactElement<{
   children?: ReactNode;
   title?: string;
+  role?: string;
+  isLocal?: boolean;
+  actions?: ProviderMenuAction[];
+  onClick?: () => void;
+  'aria-checked'?: boolean;
 }>;

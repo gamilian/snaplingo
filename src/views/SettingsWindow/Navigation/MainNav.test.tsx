@@ -51,30 +51,36 @@ describe('settings main navigation', () => {
     expect(onTabChange).toHaveBeenCalledWith('translation');
   });
 
-  it('groups settings separately from the library without a workspace group', async () => {
+  it('lists settings and the library without a capacity panel', async () => {
     const container = document.createElement('div');
     const root = createRoot(container);
     mountedRoots.push(root);
 
     await act(async () => {
-      root.render(<MainNav activeTab="history" onTabChange={vi.fn()} />);
+      root.render(<MainNav activeTab="favorites" onTabChange={vi.fn()} />);
     });
 
-    expect(container.textContent).toContain('设置');
-    expect(container.textContent).toContain('资料库');
     expect([...container.querySelectorAll('[aria-label="主导航"] button')].map((button) => button.textContent)).toEqual(['概览与快捷键', '截图', '翻译', 'OCR', '服务', '通用设置', '资料库']);
-    expect(container.textContent).not.toContain('工作区');
-    expect(container.textContent).not.toContain('高级');
-    expect(container.textContent).toContain('收藏已用');
+    expect(container.querySelector('[aria-current="page"]')?.textContent).toBe('资料库');
+    expect(container.textContent).not.toContain('收藏已用');
+    expect(container.textContent).toContain('更改已自动保存');
+  });
 
-    const settingsButton = [...container.querySelectorAll('button')].find(
-      (button) => button.textContent === '设置',
-    );
-    await act(async () => settingsButton?.click());
+  it('shows the history total beside the library entry', async () => {
+    const container = document.createElement('div');
+    const root = createRoot(container);
+    mountedRoots.push(root);
+    const library = {
+      queryHistory: vi.fn(async () => ({ items: [], favoriteKeys: new Set<string>(), total: 1280 })),
+    } as unknown as NonNullable<Parameters<typeof MainNav>[0]['library']>;
 
-    expect(container.textContent).toContain('自动清理历史记录');
-    expect(container.textContent).toContain('历史记录保留天数');
-    expect(container.textContent).toContain('最多保留记录数');
-    expect(container.textContent).toContain('收藏夹容量');
+    await act(async () => {
+      root.render(<MainNav activeTab="overview" onTabChange={vi.fn()} library={library} />);
+    });
+
+    const entries = container.querySelectorAll('[aria-label="主导航"] button');
+    const entry = entries[entries.length - 1];
+    expect(entry?.textContent).toContain('资料库');
+    expect(entry?.querySelector('.settings-nav-count')?.textContent).toBe((1280).toLocaleString());
   });
 });

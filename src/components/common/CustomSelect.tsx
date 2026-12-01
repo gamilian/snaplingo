@@ -70,7 +70,7 @@ export function CustomSelect({
         type="button"
         onClick={() => setIsOpen(!isOpen)}
         className={`
-          w-full py-2.5 bg-surface border rounded-lg text-sm
+          custom-select-trigger w-full py-2.5 bg-surface border rounded-lg text-sm
           flex items-center
           ${isCentered ? 'relative justify-center px-12 text-center' : 'justify-between px-4 text-left'}
           transition-all duration-200
@@ -95,7 +95,7 @@ export function CustomSelect({
       {/* 下拉选项 */}
       {isOpen && (
         <div
-          className={`absolute z-50 w-full mt-2 bg-surface border border-line rounded-lg shadow-lg overflow-hidden animate-[slideDown_0.15s_ease-out] ${menuClassName}`}
+          className={`custom-select-menu absolute z-50 w-full mt-2 bg-surface border border-line rounded-lg shadow-lg overflow-hidden animate-[slideDown_0.15s_ease-out] ${menuClassName}`}
           style={{
             maxHeight: '240px',
             overflowY: 'auto'

@@ -1,4 +1,6 @@
 import { useEffect, useState } from 'react';
+import { ChevronRightIcon, OcrIcon, ShieldIcon, TranslationIcon } from '../../components/common/InterfaceIcons';
+import { ProviderBrandIcon } from '../../components/common/ProviderBrandIcon';
 import { useProviderStore } from '../../stores/providerStore';
 import { useSettingsConfigStore } from '../../stores/settingsConfigStore';
 import { useSettingsStore } from '../../stores/settingsStore';
@@ -8,6 +10,7 @@ import { FeatureHotkeysSection } from './Hotkey/FeatureHotkeysSection';
 import { SCREENSHOT_HOTKEYS, TRANSLATION_HOTKEYS, OCR_HOTKEYS } from './Hotkey/actions';
 import { AnnotationShortcutSettings } from './Screenshot/AnnotationShortcutSettings';
 import { PinBorderShortcutSettings } from './Screenshot/PinBorderShortcutSettings';
+import { ProviderPrivacyTag } from './Services/ProviderCard';
 import { SettingsGroup } from './SettingsControls';
 import { SettingsScrollPage } from './SettingsScrollPage';
 import { useSettingsRuntime } from './runtimeContext';
@@ -35,6 +38,7 @@ export function OverviewPage() {
     return () => { disposed = true; };
   }, [loadTranslation, loadOcr]);
   const ocr = ocrProviders.find((provider) => provider.id === activeOcr);
+  const activeProviders = activeIds.flatMap((id) => providers.filter((provider) => provider.id === id));
   const ready = permissions.error === null && permissions.status?.screenRecording;
 
   const resetAll = async () => {
@@ -58,21 +62,24 @@ export function OverviewPage() {
       description="系统状态与全部快捷键管理，点击按键即可重新录制"
       requestedSectionId={requestedSection}
       onRequestedSectionHandled={consumeRequestedSection}
-      actions={<div className="flex gap-2"><button className="settings-action" onClick={detectConflicts}>检测冲突</button><button className="settings-action" onClick={() => void resetAll()}>全部恢复默认</button></div>}
+      actions={<><button type="button" className="settings-action" onClick={detectConflicts}>检测冲突</button><button type="button" className="settings-action" onClick={() => void resetAll()}>全部恢复默认</button></>}
       intro={<>
         {error && <p role="alert" className="mb-4 text-xs text-danger">{error}</p>}
-        <div className="settings-bento-grid">
-          <button className="settings-bento" onClick={() => navigate({ tab: 'general', section: 'permissions' })}>
-            <span className="flex justify-between gap-2 text-xs text-muted">系统权限<span className={ready ? 'text-good' : 'text-warn'}>{permissions.error ? '检测失败' : !permissions.status ? '检测中' : ready ? '已就绪' : '待授权'}</span></span>
-            <strong>屏幕录制与辅助功能</strong><span>查看授权状态与权限修复</span>
+        <div className="settings-card settings-status">
+          <button type="button" className="settings-status-item" onClick={() => navigate({ tab: 'general', section: 'permissions' })}>
+            <span className={`settings-status-icon${ready ? ' is-good' : ''}`}><ShieldIcon /></span>
+            <span className="settings-status-text"><small>系统权限</small><b>{permissions.error ? '检测失败' : !permissions.status ? '检测中' : ready ? '已就绪' : '待授权'}</b></span>
+            <ChevronRightIcon className="settings-status-chevron" />
           </button>
-          <button className="settings-bento" onClick={() => navigate({ tab: 'services', section: 'ocr' })}>
-            <span className="flex justify-between gap-2 text-xs text-muted">当前 OCR 引擎<span className="text-good">{ocr?.isLocal ? '本地' : '云端'}</span></span>
-            <strong>{ocr?.name ?? '尚未启用'}</strong><span>{ocr?.isLocal ? '离线识别 · 图像在设备端处理' : '管理识别引擎与配置'}</span>
+          <button type="button" className="settings-status-item" onClick={() => navigate({ tab: 'services', section: 'ocr' })}>
+            <span className="settings-status-icon"><OcrIcon /></span>
+            <span className="settings-status-text"><small>OCR 引擎</small><b><span className="truncate">{ocr?.name ?? '尚未启用'}</span>{ocr && <ProviderPrivacyTag isLocal={ocr.isLocal} />}</b></span>
+            <ChevronRightIcon className="settings-status-chevron" />
           </button>
-          <button className="settings-bento" onClick={() => navigate({ tab: 'services', section: 'translation' })}>
-            <span className="flex justify-between gap-2 text-xs text-muted">激活翻译引擎<span className="text-accent">{activeIds.length} 个</span></span>
-            <strong>{activeIds.map((id) => providers.find((p) => p.id === id)?.name ?? id).join(' + ') || '尚未启用'}</strong><span>支持并发对比、拖拽排序与自定义 AI</span>
+          <button type="button" className="settings-status-item" onClick={() => navigate({ tab: 'services', section: 'translation' })}>
+            <span className="settings-status-icon"><TranslationIcon /></span>
+            <span className="settings-status-text"><small>翻译服务</small><b>{activeProviders.length ? `${activeProviders.length} 个已启用` : '尚未启用'}<span className="settings-status-logos">{activeProviders.slice(0, 4).map((provider) => <ProviderBrandIcon key={provider.id} {...provider} small />)}</span></b></span>
+            <ChevronRightIcon className="settings-status-chevron" />
           </button>
         </div>
       </>}

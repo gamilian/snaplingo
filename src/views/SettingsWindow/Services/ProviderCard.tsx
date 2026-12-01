@@ -1,8 +1,14 @@
-import { EditIcon as EditGlyph, PulseIcon as PulseGlyph, TrashIcon as TrashGlyph } from '../../../components/common/InterfaceIcons';
-import type { ReactNode } from 'react';
+import {
+  CloudIcon,
+  EditIcon,
+  EllipsisIcon,
+  PulseIcon,
+  ShieldIcon,
+  TrashIcon,
+} from '../../../components/common/InterfaceIcons';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 
 import { Provider } from '../../../stores/providerStore';
-import IconActionButton from '../../../components/common/IconActionButton';
 import { ProviderBrandIcon } from '../../../components/common/ProviderBrandIcon';
 
 interface ProviderCardProps {
@@ -13,7 +19,15 @@ interface ProviderCardProps {
   onTest?: () => void;
   onRemove?: () => void;
   leadingSlot?: ReactNode;
-  highlighted?: boolean;
+  /** Single-choice services (OCR) are selected with a radio instead of a switch. */
+  single?: boolean;
+}
+
+export interface ProviderMenuAction {
+  label: string;
+  icon: ReactNode;
+  onSelect: () => void;
+  danger?: boolean;
 }
 
 export function ProviderCard({
@@ -24,11 +38,16 @@ export function ProviderCard({
   onTest,
   onRemove,
   leadingSlot,
-  highlighted = false,
+  single = false,
 }: ProviderCardProps) {
   const isActive = provider.status === 'active';
-  const canToggle = provider.status !== 'unconfigured' && Boolean(isActive ? onDeactivate : onActivate);
+  const unconfigured = provider.status === 'unconfigured';
+  const canToggle = !unconfigured && Boolean(isActive ? onDeactivate : onActivate);
   const subtitle = providerSubtitle(provider);
+  const actions: ProviderMenuAction[] = [];
+  if (onConfigure) actions.push({ label: '编辑', icon: <EditIcon />, onSelect: onConfigure });
+  if (onTest) actions.push({ label: '测试联通', icon: <PulseIcon />, onSelect: onTest });
+  if (!provider.isBuiltin && onRemove) actions.push({ label: '删除', icon: <TrashIcon />, onSelect: onRemove, danger: true });
 
   const handleToggle = () => {
     if (isActive) {
@@ -39,80 +58,99 @@ export function ProviderCard({
     onActivate?.();
   };
 
+  let control: ReactNode = null;
+  if (unconfigured && onConfigure) {
+    control = <button type="button" className="provider-configure-button" onClick={onConfigure}>去配置</button>;
+  } else if (single) {
+    control = <button type="button" role="radio" aria-label={`使用 ${provider.name}`} aria-checked={isActive} disabled={!isActive && !onActivate} onClick={() => { if (!isActive) onActivate?.(); }} className="provider-radio" />;
+  } else if (canToggle) {
+    control = (
+      <button type="button" role="switch" aria-label={`启用 ${provider.name}`} aria-checked={isActive} onClick={handleToggle} className={`relative h-[19px] w-8 shrink-0 rounded-full transition-colors ${isActive ? 'bg-accent' : 'bg-line-strong'}`}>
+        <span className={`absolute left-[2px] top-[2px] h-[15px] w-[15px] rounded-full bg-white shadow-sm transition-transform ${isActive ? 'translate-x-[13px]' : ''}`} />
+      </button>
+    );
+  } else if (isActive) {
+    control = <span className="provider-tag provider-tag-accent">已启用</span>;
+  }
+
   return (
-    <div
-      data-provider-active={highlighted}
-      className={`provider-card group/provider relative min-h-[72px] px-5 py-3.5 transition-colors duration-150 ${
-        highlighted
-          ? 'bg-accent-soft/60'
-          : 'hover:bg-sunken'
-      }`}
-    >
-      {leadingSlot && <div className="absolute inset-y-0 left-0 flex w-4 items-center justify-center text-faint">{leadingSlot}</div>}
-      <div className="flex h-full items-center gap-4">
-        <ProviderBrandIcon {...provider} />
-
-        <div className="min-w-0 flex-1">
-          <div className="flex items-center gap-2">
-            <h3 className="truncate text-base font-semibold text-ink">
-              {provider.name}
-            </h3>
-            {provider.status === 'unconfigured' ? (
-              <span className="rounded-full bg-amber-50 px-2 py-0.5 text-hint font-medium text-amber-700">
-                未配置
-              </span>
-            ) : null}
-            <span className="rounded-full bg-raised px-2 py-0.5 text-hint font-medium text-muted">
-              {provider.isLocal ? '本地处理' : '发送到服务'}
-            </span>
-          </div>
-          <p
-            className={`mt-1 truncate text-sm ${
-              provider.endpoint ? 'text-blue-500' : 'text-muted'
-            }`}
-          >
-            {subtitle}
-          </p>
+    <div className="provider-card" data-provider-unconfigured={unconfigured || undefined}>
+      {leadingSlot}
+      <ProviderBrandIcon {...provider} />
+      <div className="provider-card-text">
+        <div className="provider-card-title">
+          <h3 className="truncate">{provider.name}</h3>
+          {unconfigured ? <span className="provider-tag provider-tag-warn">未配置</span> : null}
         </div>
-
-        <div className="flex flex-shrink-0 items-center justify-end gap-1.5">
-          {canToggle ? (
-            <button type="button" role="switch" aria-label={`启用 ${provider.name}`} aria-checked={isActive} onClick={handleToggle} className={`relative h-[21px] w-9 shrink-0 rounded-full transition-colors ${isActive ? 'bg-accent' : 'bg-line-strong'}`}>
-              <span className={`absolute left-[2.5px] top-[2.5px] h-4 w-4 rounded-full bg-white shadow-sm transition-transform ${isActive ? 'translate-x-[15px]' : ''}`} />
-            </button>
-          ) : isActive ? <span className="rounded-full bg-accent-soft px-2 py-1 text-hint text-accent">已激活</span> : null}
-
-          {onConfigure ? (
-            <IconActionButton
-              title="编辑"
-              onClick={onConfigure}
-              className="inline-flex h-9 w-9 items-center justify-center rounded-lg text-muted transition-colors hover:bg-raised hover:text-ink"
-            >
-              <EditIcon />
-            </IconActionButton>
-          ) : null}
-
-          {onTest ? (
-            <IconActionButton
-              title="测试联通"
-              onClick={onTest}
-              className="inline-flex h-9 w-9 items-center justify-center rounded-lg text-muted transition-colors hover:bg-raised hover:text-ink"
-            >
-              <PulseIcon />
-            </IconActionButton>
-          ) : null}
-
-          {!provider.isBuiltin && onRemove ? (
-            <IconActionButton
-              title="删除"
-              onClick={onRemove}
-              className="inline-flex h-9 w-9 items-center justify-center rounded-lg text-muted transition-colors hover:bg-red-50 hover:text-red-600"
-            >
-              <TrashIcon />
-            </IconActionButton>
-          ) : null}
-        </div>
+        <p className={`truncate${provider.endpoint ? ' is-endpoint' : ''}`}>{subtitle}</p>
       </div>
+      <ProviderPrivacyTag isLocal={provider.isLocal} />
+      <span className="provider-card-control">{control}</span>
+      {actions.length > 0
+        ? <ProviderActionsMenu providerName={provider.name} actions={actions} />
+        : <span className="provider-menu-placeholder" aria-hidden="true" />}
+    </div>
+  );
+}
+
+export function ProviderPrivacyTag({ isLocal }: { isLocal?: boolean }) {
+  return isLocal
+    ? <span className="provider-tag provider-tag-good" title="在本机处理，不会上传"><ShieldIcon />本地</span>
+    : <span className="provider-tag" title="内容会发送到该服务"><CloudIcon />云端</span>;
+}
+
+function ProviderActionsMenu({ providerName, actions }: { providerName: string; actions: ProviderMenuAction[] }) {
+  const [open, setOpen] = useState(false);
+  const containerRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    if (!open) return;
+    const close = (event: MouseEvent) => {
+      if (!containerRef.current?.contains(event.target as Node)) setOpen(false);
+    };
+    const escape = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') setOpen(false);
+    };
+    document.addEventListener('mousedown', close);
+    document.addEventListener('keydown', escape);
+    return () => {
+      document.removeEventListener('mousedown', close);
+      document.removeEventListener('keydown', escape);
+    };
+  }, [open]);
+
+  return (
+    <div ref={containerRef} className="provider-menu" data-menu-open={open || undefined}>
+      <button
+        type="button"
+        aria-label={`${providerName} 更多操作`}
+        aria-haspopup="menu"
+        aria-expanded={open}
+        title="更多操作"
+        onClick={() => setOpen((value) => !value)}
+        className="provider-menu-button"
+      >
+        <EllipsisIcon />
+      </button>
+      {open && (
+        <div role="menu" className="provider-menu-list">
+          {actions.map((action) => (
+            <button
+              key={action.label}
+              type="button"
+              role="menuitem"
+              className={action.danger ? 'is-danger' : undefined}
+              onClick={() => {
+                setOpen(false);
+                action.onSelect();
+              }}
+            >
+              {action.icon}
+              {action.label}
+            </button>
+          ))}
+        </div>
+      )}
     </div>
   );
 }
@@ -162,16 +200,4 @@ function protocolLabel(protocol: string) {
     default:
       return protocol;
   }
-}
-
-function EditIcon() {
-  return <EditGlyph className="h-4 w-4" />;
-}
-
-function PulseIcon() {
-  return <PulseGlyph className="h-4 w-4" />;
-}
-
-function TrashIcon() {
-  return <TrashGlyph className="h-4 w-4" />;
 }

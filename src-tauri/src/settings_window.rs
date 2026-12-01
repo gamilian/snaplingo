@@ -74,6 +74,14 @@ pub(crate) fn show_settings_window_at(
             .min_inner_size(700.0, 500.0)
             .resizable(true)
             .visible(false);
+            #[cfg(target_os = "macos")]
+            {
+                // The sidebar reaches the top edge; the web view provides the drag regions.
+                builder = builder
+                    .title_bar_style(tauri::TitleBarStyle::Overlay)
+                    .hidden_title(true)
+                    .traffic_light_position(tauri::LogicalPosition::new(18.0, 24.0));
+            }
             if let Some(geometry) = saved_settings_window_geometry(app) {
                 builder = builder
                     .inner_size(geometry.width as f64, geometry.height as f64)

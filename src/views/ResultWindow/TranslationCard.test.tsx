@@ -16,10 +16,11 @@ describe('translation card presentation', () => {
       />,
     );
 
-    expect(markup).toContain('rounded-xl');
+    expect(markup).toContain('rounded-[10px]');
     expect(markup).toContain('px-3');
     expect(markup).not.toContain('px-2.5');
-    expect(markup).toContain('py-2');
+    // pt-1 + pb-3 keeps the 16px body padding assumed by the window layout.
+    expect(markup).toContain('pb-3 pt-1');
     expect(markup).not.toContain('py-3');
     expect(markup).toContain('leading-[1.38]');
     expect(markup).not.toContain('height:144px');
@@ -42,7 +43,7 @@ describe('translation card presentation', () => {
 
     expect(markup).toContain('style="height:62px;max-height:62px');
     expect(markup).toContain('aria-label="翻译中"');
-    expect(markup).toContain('py-2');
+    expect(markup).toContain('pb-3 pt-1');
     expect(markup).not.toContain('py-3');
   });
 

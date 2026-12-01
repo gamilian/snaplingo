@@ -5,17 +5,25 @@ import type {
 } from '../../../application/settings/library';
 import { useFavoritesStore } from '../../../stores/favoritesStore';
 import { useScreenshotFavoritesStore } from '../../../stores/screenshotFavoritesStore';
-import { formatRelativeTime } from '../../../utils/formatTime';
+import { useSettingsConfigStore } from '../../../stores/settingsConfigStore';
 import { FavoriteMetadataEditor } from '../FavoriteMetadataEditor';
 import { useSettingsRuntime } from '../runtimeContext';
 import {
-  DetailActionButton,
-  DetailCard,
+  DetailBody,
   DetailHeader,
+  DetailIconButton,
+  DetailResult,
+  DetailSection,
+  DetailText,
+  LibraryDayGroups,
   LibraryEmptyState,
   LibraryLayout,
   LibraryListItem,
   SmallActionButton,
+  languageName,
+  libraryTime,
+  lineCount,
+  useLibraryProviders,
   type LibraryFilter,
 } from './LibraryLayout';
 
@@ -42,6 +50,8 @@ export function FavoritesLibraryPage() {
   const [selectedKey, setSelectedKey] = useState<string | null>(null);
   const [refresh, setRefresh] = useState(0);
   const [loading, setLoading] = useState(true);
+  const capacity = useSettingsConfigStore((state) => state.history?.maximumFavorites);
+  const providers = useLibraryProviders();
 
   useEffect(() => {
     let cancelled = false;
@@ -80,10 +90,12 @@ export function FavoritesLibraryPage() {
 
   return (
     <LibraryLayout
-      title="收藏夹"
+      mode="favorites"
       total={total}
+      capacity={capacity}
       search={search}
-      searchPlaceholder="搜索收藏的内容、备注或标签"
+      searchPlaceholder="搜索收藏"
+      searchTitle="搜索收藏的内容、备注或标签"
       onSearchChange={(value) => {
         setSearch(value);
         setPage(0);
@@ -105,24 +117,25 @@ export function FavoritesLibraryPage() {
             {search ? '没有匹配的收藏' : '暂无收藏内容'}
           </LibraryEmptyState>
         ) : (
-          items.map((item) => (
-            <LibraryListItem
-              key={item.key}
-              active={item.key === selectedKey}
-              kind={favoriteKindLabel(item.kind)}
-              kindTone={favoriteKindTone(item.kind)}
-              time={formatRelativeTime(item.timestamp)}
-              title={favoriteTitle(item)}
-              preview={favoritePreview(item)}
-              onClick={() => setSelectedKey(item.key)}
-            />
-          ))
+          <LibraryDayGroups items={items}>
+            {(item) => (
+              <LibraryListItem
+                active={item.key === selectedKey}
+                kind={item.kind}
+                time={libraryTime(item.timestamp)}
+                title={favoriteTitle(item)}
+                preview={favoritePreview(item, providers)}
+                onClick={() => setSelectedKey(item.key)}
+              />
+            )}
+          </LibraryDayGroups>
         )
       }
       detail={
         selected ? (
           <FavoriteDetail
             item={selected}
+            ocrName={providers.ocrName}
             onDelete={() => void deleteSelected()}
             onCopy={(text) => void runtime.clipboard.copyText(text)}
             onRerunOcr={(id) =>
@@ -149,6 +162,7 @@ export function FavoritesLibraryPage() {
 
 function FavoriteDetail({
   item,
+  ocrName,
   onDelete,
   onCopy,
   onRerunOcr,
@@ -157,6 +171,7 @@ function FavoriteDetail({
   onUpdateMetadata,
 }: {
   item: FavoriteLibraryItem;
+  ocrName: (id: string) => string;
   onDelete: () => void;
   onCopy: (text: string) => void;
   onRerunOcr: (id: number) => void;
@@ -164,9 +179,14 @@ function FavoriteDetail({
   onRevealScreenshot: (id: number) => void;
   onUpdateMetadata: (note: string | null, tags: string[]) => Promise<void>;
 }) {
-  const createdAt = item.entry.createdAt;
+  const actions = (
+    <>
+      <DetailIconButton title="取消收藏" icon="favorite" tone="favorite" onClick={onDelete} />
+      <DetailIconButton title="删除" icon="trash" tone="danger" onClick={onDelete} />
+    </>
+  );
   const metadata = (
-    <DetailCard label="收藏信息" meta="自动保存">
+    <DetailSection label="收藏信息">
       <FavoriteMetadataEditor
         note={item.entry.note ?? undefined}
         tags={item.entry.tags}
@@ -175,185 +195,108 @@ function FavoriteDetail({
         }
         onSaveTags={(tags) => onUpdateMetadata(item.entry.note, tags)}
       />
-    </DetailCard>
+    </DetailSection>
   );
 
   if (item.kind === 'screenshot') {
     return (
-      <div className="mx-auto max-w-[820px]">
+      <>
         <DetailHeader
-          title={formatDetailDate(createdAt)}
-          subtitle={`截图 · ${item.entry.width} × ${item.entry.height}`}
-          actions={
-            <>
-              <DetailActionButton
-                title="取消收藏"
-                tone="favorite"
-                onClick={onDelete}
-              >
-                ★
-              </DetailActionButton>
-              <DetailActionButton
-                title="删除"
-                tone="danger"
-                onClick={onDelete}
-              >
-                ⌫
-              </DetailActionButton>
-            </>
-          }
+          kind="screenshot"
+          title={`${item.entry.width} × ${item.entry.height}`}
+          time={item.timestamp}
+          actions={actions}
         />
-        <DetailCard
-          label="截图预览"
-          meta={`${item.entry.width} × ${item.entry.height}`}
-          actions={
-            <>
-              <SmallActionButton
-                onClick={() => onCopyScreenshot(item.entry.id)}
-              >
-                复制图片
-              </SmallActionButton>
-              <SmallActionButton
-                onClick={() => onRevealScreenshot(item.entry.id)}
-              >
-                显示文件
-              </SmallActionButton>
-            </>
-          }
-        >
-          <img
-            src={item.entry.thumbnailDataUrl}
-            alt="收藏截图"
-            className="max-h-[360px] w-full rounded-lg bg-sunken object-contain"
-          />
-        </DetailCard>
-        {metadata}
-      </div>
+        <DetailBody>
+          <DetailSection
+            label="截图预览"
+            actions={
+              <>
+                <SmallActionButton onClick={() => onCopyScreenshot(item.entry.id)}>复制图片</SmallActionButton>
+                <SmallActionButton onClick={() => onRevealScreenshot(item.entry.id)}>显示文件</SmallActionButton>
+              </>
+            }
+          >
+            <img
+              src={item.entry.thumbnailDataUrl}
+              alt="收藏截图"
+              className="library-detail-image is-large"
+            />
+          </DetailSection>
+          {metadata}
+        </DetailBody>
+      </>
     );
   }
 
   if (item.entry.content.contentKind === 'translation') {
     const snapshot = item.entry.content.snapshot;
     return (
-      <div className="mx-auto max-w-[820px]">
+      <>
         <DetailHeader
-          title={formatDetailDate(createdAt)}
-          subtitle={`翻译 · ${snapshot.sourceLang} → ${snapshot.targetLang}`}
-          actions={
-            <>
-              <DetailActionButton
-                title="取消收藏"
-                tone="favorite"
-                onClick={onDelete}
-              >
-                ★
-              </DetailActionButton>
-              <DetailActionButton
-                title="删除"
-                tone="danger"
-                onClick={onDelete}
-              >
-                ⌫
-              </DetailActionButton>
-            </>
-          }
+          kind="translation"
+          title={`${languageName(snapshot.sourceLang)} → ${languageName(snapshot.targetLang)}`}
+          time={item.timestamp}
+          actions={actions}
         />
-        <DetailCard
-          label="原文"
-          actions={
-            <SmallActionButton onClick={() => onCopy(snapshot.sourceText)}>
-              复制
-            </SmallActionButton>
-          }
-        >
-          <p className="whitespace-pre-wrap text-sm leading-7 text-ink">
-            {snapshot.sourceText}
-          </p>
-        </DetailCard>
-        <DetailCard
-          label="译文"
-          meta={snapshot.result.provider_id}
-          actions={
-            <SmallActionButton
-              onClick={() => onCopy(snapshot.result.translated_text)}
+        <DetailBody>
+          <DetailSection
+            label="原文"
+            meta={`${snapshot.sourceText.length} 字符`}
+            actions={<DetailIconButton title="复制原文" icon="copy" onClick={() => onCopy(snapshot.sourceText)} />}
+          >
+            <DetailText>{snapshot.sourceText}</DetailText>
+          </DetailSection>
+          <DetailSection label="译文">
+            <DetailResult
+              providerId={snapshot.result.provider_id}
+              actions={<DetailIconButton title="复制" icon="copy" onClick={() => onCopy(snapshot.result.translated_text)} />}
             >
-              复制
-            </SmallActionButton>
-          }
-        >
-          <p className="whitespace-pre-wrap text-sm leading-7 text-ink">
-            {snapshot.result.translated_text}
-          </p>
-        </DetailCard>
-        {metadata}
-      </div>
+              <DetailText>{snapshot.result.translated_text}</DetailText>
+            </DetailResult>
+          </DetailSection>
+          {metadata}
+        </DetailBody>
+      </>
     );
   }
 
   const snapshot = item.entry.content.snapshot;
   return (
-    <div className="mx-auto max-w-[820px]">
+    <>
       <DetailHeader
-        title={formatDetailDate(createdAt)}
-        subtitle={`OCR · ${snapshot.language ?? '自动识别'} · ${snapshot.providerUsed}`}
-        actions={
-          <>
-            <DetailActionButton
-              title="取消收藏"
-              tone="favorite"
-              onClick={onDelete}
-            >
-              ★
-            </DetailActionButton>
-            <DetailActionButton title="删除" tone="danger" onClick={onDelete}>
-              ⌫
-            </DetailActionButton>
-          </>
-        }
+        kind="ocr"
+        title={`${ocrName(snapshot.providerUsed)} · ${languageName(snapshot.language)}`}
+        time={item.timestamp}
+        actions={actions}
       />
-      {item.entry.thumbnailDataUrl && (
-        <DetailCard label="原图">
-          <img
-            src={item.entry.thumbnailDataUrl}
-            alt="OCR 收藏原图"
-            className="max-h-64 w-full rounded-lg bg-sunken object-contain"
-          />
-        </DetailCard>
-      )}
-      <DetailCard
-        label="识别文本"
-        actions={
-          <>
-            <SmallActionButton onClick={() => onCopy(snapshot.recognizedText)}>
-              复制
-            </SmallActionButton>
-            {snapshot.sourceAssetPath && (
-              <SmallActionButton onClick={() => onRerunOcr(item.entry.id)}>
-                重新识别并复制
-              </SmallActionButton>
-            )}
-          </>
-        }
-      >
-        <p className="whitespace-pre-wrap text-sm leading-7 text-ink">
-          {snapshot.recognizedText}
-        </p>
-      </DetailCard>
-      {metadata}
-    </div>
+      <DetailBody>
+        {item.entry.thumbnailDataUrl && (
+          <DetailSection label="原图">
+            <img
+              src={item.entry.thumbnailDataUrl}
+              alt="OCR 收藏原图"
+              className="library-detail-image"
+            />
+          </DetailSection>
+        )}
+        <DetailSection
+          label="识别文本"
+          actions={
+            <>
+              {snapshot.sourceAssetPath && (
+                <SmallActionButton onClick={() => onRerunOcr(item.entry.id)}>重新识别并复制</SmallActionButton>
+              )}
+              <DetailIconButton title="复制" icon="copy" onClick={() => onCopy(snapshot.recognizedText)} />
+            </>
+          }
+        >
+          <DetailText mono>{snapshot.recognizedText}</DetailText>
+        </DetailSection>
+        {metadata}
+      </DetailBody>
+    </>
   );
-}
-
-function favoriteKindLabel(kind: FavoriteLibraryItem['kind']) {
-  if (kind === 'translation') return '翻译';
-  if (kind === 'ocr') return 'OCR';
-  return '截图';
-}
-
-function favoriteKindTone(kind: FavoriteLibraryItem['kind']) {
-  if (kind === 'translation') return 'blue' as const;
-  if (kind === 'ocr') return 'purple' as const;
-  return 'green' as const;
 }
 
 function favoriteTitle(item: FavoriteLibraryItem) {
@@ -366,7 +309,10 @@ function favoriteTitle(item: FavoriteLibraryItem) {
   return firstMeaningfulLine(item.entry.content.snapshot.recognizedText);
 }
 
-function favoritePreview(item: FavoriteLibraryItem) {
+function favoritePreview(
+  item: FavoriteLibraryItem,
+  providers: { translationName: (id: string) => string; ocrName: (id: string) => string },
+) {
   if (item.kind === 'screenshot') {
     return item.entry.tags.length > 0
       ? item.entry.tags.join(' · ')
@@ -374,10 +320,12 @@ function favoritePreview(item: FavoriteLibraryItem) {
   }
   if (item.entry.content.contentKind === 'translation') {
     const snapshot = item.entry.content.snapshot;
-    return `${snapshot.result.provider_id} · ${snapshot.sourceLang} → ${snapshot.targetLang}`;
+    return snapshot.result.translated_text.trim()
+      ? firstMeaningfulLine(snapshot.result.translated_text)
+      : `${providers.translationName(snapshot.result.provider_id)} · ${languageName(snapshot.sourceLang)} → ${languageName(snapshot.targetLang)}`;
   }
   const snapshot = item.entry.content.snapshot;
-  return `${snapshot.providerUsed} · ${snapshot.language ?? '自动识别'}`;
+  return `${providers.ocrName(snapshot.providerUsed)} · ${languageName(snapshot.language)} · ${lineCount(snapshot.recognizedText)} 行`;
 }
 
 function firstMeaningfulLine(value: string) {
@@ -387,15 +335,4 @@ function firstMeaningfulLine(value: string) {
       .find((line) => line.trim())
       ?.trim() || '空白收藏'
   );
-}
-
-function formatDetailDate(value: string) {
-  return new Date(value).toLocaleString('zh-CN', {
-    year: 'numeric',
-    month: '2-digit',
-    day: '2-digit',
-    hour: '2-digit',
-    minute: '2-digit',
-    hour12: false,
-  });
 }

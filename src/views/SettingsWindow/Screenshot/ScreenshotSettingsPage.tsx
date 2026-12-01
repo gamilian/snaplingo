@@ -373,7 +373,7 @@ function RangeValue({ children, value }: { children: ReactNode; value: string })
   return (
     <div className="flex w-[250px] items-center gap-3">
       <div className="min-w-0 flex-1">{children}</div>
-      <span className="min-w-[38px] text-right text-hint font-semibold text-accent-text">
+      <span className="min-w-[38px] text-right text-xs font-medium tabular-nums text-ink">
         {value}
       </span>
     </div>

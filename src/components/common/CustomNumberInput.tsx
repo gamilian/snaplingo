@@ -53,7 +53,7 @@ export function CustomNumberInput({
   const canDecrement = min === undefined || value > min;
 
   return (
-    <div className={`relative ${className}`}>
+    <div className={`custom-number-input relative ${className}`}>
       <input
         type="number"
         value={value}

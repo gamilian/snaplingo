@@ -209,6 +209,6 @@ function positions(session: SortSession) {
 
 export function ProviderDragHandle(props: ButtonHTMLAttributes<HTMLButtonElement>) {
   return <button type="button" aria-label="拖动排序" title="拖动排序，也可用上下方向键调整" className="provider-drag-handle" {...props}>
-    <DragHandleIcon className="h-5 w-5 shrink-0" />
+    <DragHandleIcon />
   </button>;
 }

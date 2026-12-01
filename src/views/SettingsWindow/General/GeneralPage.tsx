@@ -33,8 +33,6 @@ export function GeneralPage() {
     <SettingsScrollPage
       title="通用设置"
       description="语言、启动项、权限、网络代理、数据容量与软件更新"
-     
-      autoSaveLabel={t('autoSave')}
       requestedSectionId={requestedSection}
       onRequestedSectionHandled={consumeRequestedSection}
       sections={[

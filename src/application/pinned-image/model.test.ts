@@ -17,7 +17,6 @@ import {
   getPinnedOpacityFromWheel,
   getPinnedOpacityPreset,
   getPinnedTransformStyle,
-  getPinnedWheelAction,
   getPinnedZoomFromWheel,
   isPinnedMagnifierShortcut,
   isClosePinnedImageDoubleClick,
@@ -367,30 +366,6 @@ describe('pinned image controls', () => {
     expect(getPinnedOpacityFromWheel(0.8, 1)).toBeCloseTo(180 / 255);
     expect(getPinnedOpacityFromWheel(0.98, -1)).toBe(1);
     expect(getPinnedOpacityFromWheel(0.05, 1)).toBe(12 / 255);
-  });
-
-  it('uses Snipaste wheel modifiers for pinned zoom and opacity', () => {
-    expect(
-      getPinnedWheelAction({
-        metaKey: false,
-        ctrlKey: false,
-        altKey: false,
-      }),
-    ).toBe('zoom');
-    expect(
-      getPinnedWheelAction({
-        metaKey: true,
-        ctrlKey: false,
-        altKey: false,
-      }),
-    ).toBe('opacity');
-    expect(
-      getPinnedWheelAction({
-        metaKey: false,
-        ctrlKey: true,
-        altKey: false,
-      }),
-    ).toBe('opacity');
   });
 
   it('uses an unmodified middle-button press for resetting pinned size and opacity', () => {

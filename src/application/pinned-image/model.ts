@@ -66,12 +66,6 @@ interface PinnedKeyboardEvent {
   shiftKey?: boolean;
 }
 
-interface PinnedWheelEvent {
-  metaKey: boolean;
-  ctrlKey: boolean;
-  altKey?: boolean;
-}
-
 interface PinnedPointerEvent {
   detail?: number;
   button: number;
@@ -84,7 +78,6 @@ interface PinnedPointerEvent {
 export type PinnedKeyboardZoomAction = 'zoom-in' | 'zoom-out' | 'reset';
 export type PinnedKeyboardOpacityAction = 'decrease' | 'increase';
 export type PinnedKeyboardToolbarAction = 'toggle' | 'hide';
-export type PinnedWheelAction = 'zoom' | 'opacity';
 export type PinnedKeyboardTransformAction =
   | 'rotate-clockwise'
   | 'rotate-counterclockwise'
@@ -259,15 +252,6 @@ export function getPinnedOpacityFromWheel(
 
 export function getPinnedOpacityPreset(opacity: number) {
   return clamp(opacity, MIN_OPACITY, MAX_OPACITY);
-}
-
-export function getPinnedWheelAction(
-  event: PinnedWheelEvent,
-): PinnedWheelAction | null {
-  if (event.altKey) return null;
-  if (event.metaKey || event.ctrlKey) return 'opacity';
-
-  return 'zoom';
 }
 
 export function isResetPinnedImagePointer(event: PinnedPointerEvent) {

@@ -56,48 +56,35 @@ export default function TranslationCard({
   }, [providerId, text]);
 
   return (
-    <div className="translation-result-card overflow-hidden rounded-xl border border-line bg-surface">
-      <div className="flex min-h-9 items-center justify-between gap-3 border-b border-line bg-sunken/80 px-3 py-2">
+    <div className="translation-result-card group/card overflow-hidden rounded-[10px] border border-line bg-surface transition-[border-color,box-shadow] duration-150 hover:border-line-strong hover:shadow-[0_2px_8px_-2px_rgb(var(--shadow-color)/0.10)]">
+      <div className="flex min-h-9 items-center justify-between gap-2 py-1.5 pl-3 pr-1.5">
         <button
           type="button"
           onClick={() => setIsExpanded(!isExpanded)}
-          className="flex min-w-0 flex-1 items-center gap-3 text-left"
+          className="flex min-w-0 flex-1 items-center gap-2 text-left"
         >
           <ProviderBrandIcon id={providerId} name={providerName} protocol={providerProtocol} endpoint={providerEndpoint} small />
-          <span className="truncate text-card font-semibold text-ink">
+          <span className="truncate text-[12.5px] font-semibold text-ink">
             {providerName || providerId}
           </span>
           {isPending && (
-            <span className="shrink-0 rounded-md bg-blue-50 px-2 py-0.5 text-hint font-semibold text-blue-700">
+            <span className="inline-flex h-5 shrink-0 items-center gap-1 rounded-[5px] bg-accent-soft px-1.5 text-[11px] font-medium text-accent-text">
+              <span aria-hidden="true" className="h-2.5 w-2.5 animate-spin rounded-full border-[1.5px] border-current border-t-transparent" />
               翻译中
             </span>
           )}
           {isError && (
-            <span className="shrink-0 rounded-md bg-red-50 px-2 py-0.5 text-hint font-semibold text-red-700">
+            <span className="inline-flex h-5 shrink-0 items-center rounded-[5px] bg-danger-soft px-1.5 text-[11px] font-medium text-danger">
               失败
             </span>
           )}
         </button>
 
-        <div className="flex shrink-0 items-center gap-2">
-          {onRetry && !isPending && (
-            <IconActionButton
-              title="重试"
-              className="grid h-6 w-6 place-items-center rounded-md border border-line bg-surface text-muted transition-colors duration-150 hover:border-line-strong hover:bg-sunken hover:text-ink"
-              tooltipPlacement="bottom"
-              onClick={(event) => {
-                event.stopPropagation();
-                onRetry();
-              }}
-            >
-              <RetryIcon className="h-[15px] w-[15px]" />
-            </IconActionButton>
-          )}
-
+        <div className="flex shrink-0 items-center gap-0.5">
           {!isError && (
             <IconActionButton
               title="朗读"
-              className="grid h-6 w-6 place-items-center rounded-md border border-line bg-surface text-muted transition-colors duration-150 hover:border-line-strong hover:bg-sunken hover:text-ink"
+              className="grid h-6 w-6 place-items-center rounded-md text-faint transition-colors duration-150 group-hover/card:text-muted hover:!text-ink hover:bg-raised"
               tooltipPlacement="bottom"
               onClick={(event) => {
                 event.stopPropagation();
@@ -108,15 +95,29 @@ export default function TranslationCard({
             </IconActionButton>
           )}
 
+          {!isError && (
+            <IconActionButton
+              title="复制"
+              className="grid h-6 w-6 place-items-center rounded-md text-faint transition-colors duration-150 group-hover/card:text-muted hover:!text-ink hover:bg-raised"
+              tooltipPlacement="bottom"
+              onClick={(event) => {
+                event.stopPropagation();
+                void copyText(displayText);
+              }}
+            >
+              <CopyIcon className="h-[15px] w-[15px]" />
+            </IconActionButton>
+          )}
+
           {onFavorite && !isPending && !isError && (
             <IconActionButton
               title={isFavorite ? '已收藏' : '收藏'}
               aria-pressed={isFavorite}
               disabled={isFavorite || isFavoritePending || !displayText}
-              className={`grid h-6 w-6 place-items-center rounded-md border transition-colors duration-150 disabled:cursor-not-allowed ${
+              className={`grid h-6 w-6 place-items-center rounded-md transition-colors duration-150 disabled:cursor-not-allowed ${
                 isFavorite
-                  ? 'border-amber-200 bg-amber-50 text-amber-600'
-                  : 'border-line bg-surface text-muted hover:border-amber-200 hover:bg-amber-50 hover:text-amber-600'
+                  ? 'text-amber-500'
+                  : 'text-faint group-hover/card:text-muted hover:!text-amber-600 hover:bg-amber-50'
               }`}
               tooltipPlacement="bottom"
               onClick={(event) => {
@@ -136,23 +137,23 @@ export default function TranslationCard({
             </IconActionButton>
           )}
 
-          {!isError && (
+          {onRetry && !isPending && (
             <IconActionButton
-              title="复制"
-              className="grid h-6 w-6 place-items-center rounded-md border border-line bg-surface text-muted transition-colors duration-150 hover:border-line-strong hover:bg-sunken hover:text-ink"
+              title="重试"
+              className="grid h-6 w-6 place-items-center rounded-md text-faint transition-colors duration-150 group-hover/card:text-muted hover:!text-ink hover:bg-raised"
               tooltipPlacement="bottom"
               onClick={(event) => {
                 event.stopPropagation();
-                void copyText(displayText);
+                onRetry();
               }}
             >
-              <CopyIcon className="h-[15px] w-[15px]" />
+              <RetryIcon className="h-[15px] w-[15px]" />
             </IconActionButton>
           )}
 
           <IconActionButton
             title={isExpanded ? '收起' : '展开'}
-            className="grid h-6 w-6 place-items-center rounded-md border border-line bg-surface text-muted transition-colors duration-150 hover:border-line-strong hover:bg-sunken hover:text-ink"
+            className="grid h-6 w-6 place-items-center rounded-md text-faint transition-colors duration-150 group-hover/card:text-muted hover:!text-ink hover:bg-raised"
             tooltipPlacement="bottom"
             onClick={(event) => {
               event.stopPropagation();
@@ -172,7 +173,7 @@ export default function TranslationCard({
         <div className="bg-surface">
           {isPending ? (
             <div
-              className="space-y-2 overflow-hidden px-3 py-2"
+              className="space-y-2 overflow-hidden px-3 pb-3 pt-1"
               style={{
                 height: `${bodyHeightPx}px`,
                 maxHeight: `${bodyHeightPx}px`,
@@ -185,8 +186,8 @@ export default function TranslationCard({
             </div>
           ) : (
             <p
-              className={`translation-result-copy whitespace-pre-wrap break-words px-3 py-2 text-card leading-[1.38] ${
-                isError ? 'text-red-700' : 'text-ink'
+              className={`translation-result-copy whitespace-pre-wrap break-words px-3 pb-3 pt-1 text-card leading-[1.38] ${
+                isError ? 'text-danger' : 'text-ink'
               }`}
               style={resultWindowAdaptiveTextStyle(displayText, 'result')}
             >

@@ -10,7 +10,6 @@ export function OcrProvidersPage() {
   const runtime = useSettingsRuntime();
   const gpuAcceleration = useSettingsConfigStore((state) => state.ocr?.gpuAcceleration);
   const providers = useProviderStore((state) => state.ocrProviders);
-  const activeProvider = useProviderStore((state) => state.activeOcrProvider);
   const loadProviders = useProviderStore((state) => state.loadOcrProviders);
   const activateProvider = useProviderStore((state) => state.activateOcrProvider);
   const configureProvider = useProviderStore((state) => state.configureOcrProvider);
@@ -69,8 +68,8 @@ export function OcrProvidersPage() {
               <ProviderCard
                 provider={provider}
                 onActivate={() => handleActivate(provider.id)}
-                onConfigure={() => handleConfigure(provider.id)}
-                highlighted={provider.id === activeProvider}
+                onConfigure={provider.requiresApiKey ? () => handleConfigure(provider.id) : undefined}
+                single
                 leadingSlot={<ProviderDragHandle {...sort.handleProps(provider.id)} />}
               />
             </div>

@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { PlayIcon } from '../../../components/common/InterfaceIcons';
 import { CustomRange } from '../../../components/common/CustomRange';
 import { CustomSelect } from '../../../components/common/CustomSelect';
 import { useSettingsConfigStore } from '../../../stores/settingsConfigStore';
@@ -41,11 +42,20 @@ export function TtsProvidersPage() {
     void updateGeneralSettings(input);
   };
 
+  const preview = () => {
+    setTestStatus('正在朗读');
+    void runtime.tts.speak('SnapLingo 系统语音测试', 'zh-CN').then(
+      () => setTestStatus('已开始朗读'),
+      (error) =>
+        setTestStatus(error instanceof Error ? error.message : String(error)),
+    );
+  };
+
   return (
-    <div className="max-w-3xl space-y-4">
-      <SettingsGroup>
-        <SettingRow label="语音" description="使用当前系统已安装的声音">
-          <div className="w-[260px]">
+    <SettingsGroup>
+      <SettingRow label="语音" description={testStatus ?? undefined}>
+        <div className="flex items-center gap-1.5">
+          <div className="w-[220px]">
             <CustomSelect
               value={voice}
               options={[
@@ -58,41 +68,25 @@ export function TtsProvidersPage() {
               onChange={(systemTtsVoice) => updateTts({ systemTtsVoice })}
             />
           </div>
-        </SettingRow>
-        <SettingRow label="语速" description="每分钟朗读字数">
-          <div className="flex w-[260px] items-center gap-3">
-            <CustomRange
-              value={rate}
-              min={80}
-              max={400}
-              step={10}
-              onChange={(systemTtsRate) => updateTts({ systemTtsRate })}
-            />
-            <span className="w-12 text-right text-xs font-medium text-muted">
-              {rate}
-            </span>
-          </div>
-        </SettingRow>
-        <SettingRow label="试听">
-          <div className="flex items-center gap-3">
-            <button
-              type="button"
-              className="h-9 rounded-lg bg-accent px-4 text-sm font-medium text-accent-on hover:bg-accent-hover"
-              onClick={() => {
-                setTestStatus('正在朗读');
-                void runtime.tts.speak('SnapLingo 系统语音测试', 'zh-CN').then(
-                  () => setTestStatus('已开始朗读'),
-                  (error) =>
-                    setTestStatus(error instanceof Error ? error.message : String(error)),
-                );
-              }}
-            >
-              测试朗读
-            </button>
-            {testStatus && <span className="text-xs text-muted">{testStatus}</span>}
-          </div>
-        </SettingRow>
-      </SettingsGroup>
-    </div>
+          <button type="button" className="settings-action" onClick={preview}>
+            <PlayIcon />试听
+          </button>
+        </div>
+      </SettingRow>
+      <SettingRow label="语速" description="每分钟朗读字数">
+        <div className="flex w-[260px] items-center gap-3">
+          <CustomRange
+            value={rate}
+            min={80}
+            max={400}
+            step={10}
+            onChange={(systemTtsRate) => updateTts({ systemTtsRate })}
+          />
+          <span className="w-12 text-right text-xs font-medium tabular-nums text-ink">
+            {rate}
+          </span>
+        </div>
+      </SettingRow>
+    </SettingsGroup>
   );
 }

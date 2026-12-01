@@ -71,3 +71,38 @@ export function SettingsToggle({
     </button>
   );
 }
+
+export function SettingsSegmented({
+  label,
+  value,
+  options,
+  onChange,
+}: {
+  label: string;
+  value: string;
+  options: { value: string; label: string }[];
+  onChange: (value: string) => void;
+}) {
+  return (
+    <div role="radiogroup" aria-label={label} className="settings-segmented">
+      {options.map((option) => (
+        <button
+          key={option.value}
+          type="button"
+          role="radio"
+          aria-checked={option.value === value}
+          onClick={() => {
+            if (option.value !== value) onChange(option.value);
+          }}
+        >
+          {option.label}
+        </button>
+      ))}
+    </div>
+  );
+}
+
+/** Two-column grid of switch rows; collapses to one column in narrow windows. */
+export function SettingsToggleGrid({ children }: { children: ReactNode }) {
+  return <div className="settings-toggle-grid">{children}</div>;
+}

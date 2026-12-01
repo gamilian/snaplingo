@@ -1,5 +1,5 @@
 use tauri::{
-    menu::{Menu, MenuItem},
+    menu::{Menu, MenuItem, PredefinedMenuItem},
     tray::TrayIconBuilder,
     Manager,
 };
@@ -72,28 +72,33 @@ pub(crate) fn menu_action_for_id(id: &str) -> Option<AppAction> {
 }
 
 pub(crate) fn setup_menu_bar(app: &tauri::App) -> Result<(), String> {
-    let screenshot = menu_item(app, SCREENSHOT_ID, "Screenshot")?;
-    let translate_selection = menu_item(app, TRANSLATE_SELECTION_ID, "Translate Selection")?;
-    let screenshot_translate = menu_item(app, SCREENSHOT_TRANSLATE_ID, "Screenshot Translate")?;
-    let screenshot_ocr = menu_item(app, SCREENSHOT_OCR_ID, "Screenshot OCR")?;
-    let file_ocr = menu_item(app, FILE_OCR_ID, "Upload Image OCR")?;
-    let show_translation = menu_item(app, SHOW_TRANSLATION_ID, "Show Translation Window")?;
-    let history = menu_item(app, HISTORY_ID, "History")?;
-    let settings = menu_item(app, SETTINGS_ID, "Settings")?;
-    let about = menu_item(app, ABOUT_ID, "About SnapLingo")?;
-    let quit = menu_item(app, QUIT_ID, "Quit SnapLingo")?;
+    let screenshot = menu_item(app, SCREENSHOT_ID, "截图")?;
+    let screenshot_ocr = menu_item(app, SCREENSHOT_OCR_ID, "截图 OCR")?;
+    let file_ocr = menu_item(app, FILE_OCR_ID, "上传图片 OCR")?;
+    let translate_selection = menu_item(app, TRANSLATE_SELECTION_ID, "划词翻译")?;
+    let screenshot_translate = menu_item(app, SCREENSHOT_TRANSLATE_ID, "截图翻译")?;
+    let show_translation = menu_item(app, SHOW_TRANSLATION_ID, "显示翻译窗口")?;
+    let history = menu_item(app, HISTORY_ID, "资料库…")?;
+    let settings = menu_item(app, SETTINGS_ID, "设置…")?;
+    let about = menu_item(app, ABOUT_ID, "关于 SnapLingo")?;
+    let quit = menu_item(app, QUIT_ID, "退出 SnapLingo")?;
+    let separator = || PredefinedMenuItem::separator(app).map_err(|e| e.to_string());
+    let (capture_end, translation_end, windows_end) = (separator()?, separator()?, separator()?);
 
     let menu = Menu::with_items(
         app,
         &[
             &screenshot,
-            &translate_selection,
-            &screenshot_translate,
             &screenshot_ocr,
             &file_ocr,
+            &capture_end,
+            &translate_selection,
+            &screenshot_translate,
             &show_translation,
+            &translation_end,
             &history,
             &settings,
+            &windows_end,
             &about,
             &quit,
         ],

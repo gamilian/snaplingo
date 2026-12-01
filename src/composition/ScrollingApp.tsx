@@ -25,10 +25,11 @@ const runtime = captureId
 
 export default function ScrollingApp() {
   const general = useSettingsConfigStore((state) => state.general);
+  const maxHeight = useSettingsConfigStore((state) => state.screenshot?.longshotMaxHeight);
   useEffect(() => settings.synchronize(persistentStateEvents), []);
   useApplicationTheme(general, 'application');
   if (!runtime) return null;
   return preview
     ? <ScrollingCapturePreviewWindow runtime={runtime} />
-    : <ScrollingCaptureWindow runtime={runtime} />;
+    : <ScrollingCaptureWindow runtime={runtime} maxHeight={maxHeight} />;
 }

@@ -111,7 +111,7 @@ describe('single-scroll settings pages', () => {
 
     expect(sections.map((section) => section.label)).toEqual([
       '语言与取词',
-      '窗口与输入框',
+      '结果窗口',
       '翻译行为',
     ]);
     const labels = settingRowLabels(sections);
@@ -119,14 +119,14 @@ describe('single-scroll settings pages', () => {
     expect(labels).toContain('最高屏幕占比');
     expect(labels).toContain('窗口宽度');
 
-    const targetLanguageRow = findElements(
+    const languagePairRow = findElements(
       sections[0].content,
-      (element) => element.props.label === '目标语言',
+      (element) => element.props.label === '默认语言',
     )[0];
-    const targetLanguageSelect = findElements(
-      targetLanguageRow.props.children,
+    const [, targetLanguageSelect] = findElements(
+      languagePairRow.props.children,
       (element) => elementName(element) === 'SelectField',
-    )[0];
+    );
     expect(targetLanguageSelect.props.options?.[0]).toEqual({
       value: 'auto',
       label: '自动',

@@ -14,20 +14,21 @@ export function SettingsScrollPage({
   sections,
   requestedSectionId,
   onRequestedSectionHandled,
-  autoSaveLabel = '自动保存',
   intro,
   actions,
   contentOnly = false,
+  compact = false,
 }: {
   title: string;
   description?: string;
   sections: SettingsScrollSection[];
   requestedSectionId?: string | null;
   onRequestedSectionHandled?: () => void;
-  autoSaveLabel?: string;
   intro?: ReactNode;
   actions?: ReactNode;
   contentOnly?: boolean;
+  /** Tighter spacing between sections, for pages made of dense lists. */
+  compact?: boolean;
 }) {
   const scrollRef = useRef<HTMLDivElement>(null);
   const sectionRefs = useRef<Record<string, HTMLElement | null>>({});
@@ -52,7 +53,7 @@ export function SettingsScrollPage({
           <header className="settings-card-heading">
             <div className="min-w-0">
               <h2>{section.label}</h2>
-              {section.description && <p className="mt-1 text-hint text-muted">{section.description}</p>}
+              {section.description && <p>{section.description}</p>}
             </div>
             {section.action}
           </header>
@@ -65,16 +66,13 @@ export function SettingsScrollPage({
   if (contentOnly) return <>{sections.map((section) => <Fragment key={section.id}>{section.content}</Fragment>)}</>;
 
   return (
-    <div className="settings-scroll-layout">
-      <header className="settings-page-header">
+    <div className="settings-scroll-layout" data-compact={compact || undefined}>
+      <header className="settings-page-header" data-tauri-drag-region="deep">
         <div className="min-w-0">
-          <div className="flex flex-wrap items-center gap-2.5">
-            <h1>{title}</h1>
-            <span className="settings-save-status">● {autoSaveLabel}</span>
-          </div>
-          {description && <p className="mt-1 text-xs text-muted">{description}</p>}
+          <h1>{title}</h1>
+          {description && <p>{description}</p>}
         </div>
-        {actions}
+        {actions && <div className="settings-page-actions">{actions}</div>}
       </header>
       <div ref={scrollRef} className="settings-scroll-area">
         <main className="settings-page">

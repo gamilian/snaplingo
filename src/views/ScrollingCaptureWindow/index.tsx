@@ -1,10 +1,21 @@
 import { useEffect, useSyncExternalStore } from 'react';
 import type { ScrollingCaptureRuntime } from '../../application/scrolling-capture/runtime';
+import {
+  CopyIcon,
+  DragHandleIcon,
+  ImageIcon,
+  PinIcon,
+  SaveIcon,
+  UndoIcon,
+} from '../../components/common/InterfaceIcons';
 
 export function ScrollingCaptureWindow({
   runtime,
+  maxHeight,
 }: {
   runtime: ScrollingCaptureRuntime;
+  /** Configured long-capture height limit, shown beside the current size. */
+  maxHeight?: number;
 }) {
   const { view, working, error, previewExpanded } = useSyncExternalStore(
     runtime.subscribe,
@@ -15,25 +26,37 @@ export function ScrollingCaptureWindow({
     void runtime.mount();
     return () => runtime.dispose();
   }, [runtime]);
-  const actionClass =
-    'h-8 rounded border border-line bg-surface px-2 text-xs font-medium text-ink hover:bg-raised disabled:opacity-40';
+  const progress = view && maxHeight ? Math.min(1, view.height / maxHeight) : null;
   return (
-    <div className="flex flex-col overflow-hidden rounded-xl border border-line bg-surface p-3 text-ink shadow-lg" style={{ width: `${100 / (view?.ui_scale ?? 1)}vw`, height: `${100 / (view?.ui_scale ?? 1)}vh`, transform: `scale(${view?.ui_scale ?? 1})`, transformOrigin: 'top left' }}>
+    <div className="scrolling-panel" style={{ width: `${100 / (view?.ui_scale ?? 1)}vw`, height: `${100 / (view?.ui_scale ?? 1)}vh`, transform: `scale(${view?.ui_scale ?? 1})`, transformOrigin: 'top left' }}>
       <div
-        className="mb-2 flex cursor-move items-center justify-between text-sm font-semibold"
+        className="scrolling-panel-header"
         onPointerDown={() => {
           void runtime.startDragging();
         }}
       >
-        <span>长截图</span>
-        <span className="text-xs font-normal text-muted">
-          {view ? `${view.width} × ${view.height}` : '正在准备…'}
-        </span>
+        <DragHandleIcon className="scrolling-panel-grip" />
+        <div className="scrolling-panel-title">
+          <b>长截图</b>
+          {view ? (
+            <>
+              <span className="scrolling-panel-size">{view.width.toLocaleString()} × {view.height.toLocaleString()}</span>
+              {maxHeight ? <span className="scrolling-panel-limit">/ {maxHeight.toLocaleString()} px</span> : null}
+            </>
+          ) : (
+            <span className="scrolling-panel-limit">正在准备…</span>
+          )}
+        </div>
+        <span />
       </div>
-      <div className="flex flex-wrap gap-1.5">
+      {progress !== null && (
+        <div className="scrolling-panel-progress" aria-hidden="true">
+          <i style={{ width: `${progress * 100}%` }} />
+        </div>
+      )}
+      <div className="scrolling-panel-actions">
         <button
           type="button"
-          className={actionClass}
           disabled={!view?.can_undo || working}
           onClick={() => {
             void runtime.undo();
@@ -42,56 +65,60 @@ export function ScrollingCaptureWindow({
             view?.shortcut_actions.includes('undo') ? 'Ctrl/Cmd+Z' : undefined
           }
         >
-          撤销
+          <UndoIcon />撤销
         </button>
         <button
           type="button"
-          className={actionClass}
+          aria-pressed={previewExpanded}
           disabled={!view || working || view.preview_available === false}
           onClick={() => {
             void runtime.togglePreview();
           }}
-          title={view?.preview_available === false ? '当前屏幕没有足够的预览空间' : '显示或隐藏鼠标穿透预览'}
+          title={view?.preview_available === false ? '当前屏幕没有足够的预览空间' : previewExpanded ? '隐藏鼠标穿透预览' : '显示鼠标穿透预览'}
         >
-          {previewExpanded ? '隐藏预览' : '预览'}
+          <ImageIcon />预览
         </button>
+        <span className="scrolling-panel-separator" aria-hidden="true" />
         <button
           type="button"
-          className={actionClass}
+          className="is-icon"
           disabled={!view || working}
           onClick={() => {
             void runtime.finish({ type: 'copy' });
           }}
+          title="复制"
+          aria-label="复制"
         >
-          复制
+          <CopyIcon />
         </button>
         <button
           type="button"
-          className={actionClass}
+          className="is-icon"
           disabled={!view || working}
           onClick={() => {
             void runtime.save();
           }}
           title="另存为 PNG、JPEG 或 WebP"
+          aria-label="另存为"
         >
-          另存为
+          <SaveIcon />
         </button>
         <button
           type="button"
-          className={actionClass}
+          className="is-icon"
           disabled={!view || working}
           onClick={() => {
             void runtime.finish({ type: 'pin' });
           }}
+          title="贴图"
+          aria-label="贴图"
         >
-          贴图
+          <PinIcon />
         </button>
-        <button type="button" className="h-8 rounded border border-accent bg-accent px-3 text-xs font-semibold text-accent-on hover:bg-accent-hover disabled:opacity-40" disabled={!view || working} onClick={() => void runtime.finish({ type: 'complete' })} title={view?.shortcut_actions.includes('complete') ? 'Enter · 复制并保存 PNG 到默认目录' : '复制并保存 PNG 到默认目录'}>
-          完成
-        </button>
+        <span className="flex-1" />
         <button
           type="button"
-          className={actionClass}
+          className="is-ghost"
           disabled={working}
           onClick={() => {
             void runtime.cancel();
@@ -100,9 +127,13 @@ export function ScrollingCaptureWindow({
         >
           取消
         </button>
+        <button type="button" className="is-primary" disabled={!view || working} onClick={() => void runtime.finish({ type: 'complete' })} title={view?.shortcut_actions.includes('complete') ? 'Enter · 复制并保存 PNG 到默认目录' : '复制并保存 PNG 到默认目录'}>
+          完成
+          {view?.shortcut_actions.includes('complete') && <kbd aria-hidden="true">↵</kbd>}
+        </button>
       </div>
       <p
-        className={`mt-2 min-h-0 overflow-y-auto text-xs ${error ? 'text-bad' : 'text-muted'}`}
+        className={`scrolling-panel-hint ${error ? 'is-error' : ''}`}
         role={error ? 'alert' : 'status'}
       >
         {working

@@ -8,7 +8,6 @@ import { ProviderDragHandle, useProviderSort } from './providerSorting';
 
 export function TranslationProvidersPage({ addRequest = 0, showAddAction = true }: { addRequest?: number; showAddAction?: boolean } = {}) {
   const providers = useProviderStore((state) => state.translationProviders);
-  const activeProviders = useProviderStore((state) => state.activeTranslationProviders);
   const loadProviders = useProviderStore((state) => state.loadTranslationProviders);
   const activateProvider = useProviderStore((state) => state.activateTranslationProvider);
   const deactivateProvider = useProviderStore((state) => state.deactivateTranslationProvider);
@@ -98,7 +97,6 @@ export function TranslationProvidersPage({ addRequest = 0, showAddAction = true 
       <div ref={sort.listRef} className="provider-sort-list" aria-label="翻译服务排序">
         {sort.orderedIds.map((id) => {
           const provider = providers.find((provider) => provider.id === id)!;
-          const isActive = activeProviders.includes(provider.id);
 
           return (
             <div
@@ -114,7 +112,6 @@ export function TranslationProvidersPage({ addRequest = 0, showAddAction = true 
                 onConfigure={() => handleConfigure(provider.id)}
                 onTest={!provider.isBuiltin ? () => handleTest(provider.id) : undefined}
                 onRemove={() => handleRemove(provider.id)}
-                highlighted={isActive}
                 leadingSlot={<ProviderDragHandle {...sort.handleProps(provider.id)} />}
               />
             </div>

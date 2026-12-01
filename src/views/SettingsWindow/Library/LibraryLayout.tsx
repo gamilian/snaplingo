@@ -1,5 +1,18 @@
-import { SearchIcon, FavoriteIcon } from '../../../components/common/InterfaceIcons';
-import type { ReactNode } from 'react';
+import {
+  CopyIcon,
+  FavoriteIcon,
+  OcrIcon,
+  ScreenshotIcon,
+  SearchIcon,
+  TranslationIcon,
+  TrashIcon,
+  BackIcon,
+  ChevronRightIcon,
+} from '../../../components/common/InterfaceIcons';
+import { ProviderBrandIcon } from '../../../components/common/ProviderBrandIcon';
+import { Fragment, useEffect, type ReactNode } from 'react';
+import { TRANSLATION_LANGUAGES } from '../../../application/translation/languages';
+import { useProviderStore } from '../../../stores/providerStore';
 import { useSettingsStore } from '../../../stores/settingsStore';
 
 export type LibraryFilter<Key extends string> = {
@@ -7,11 +20,15 @@ export type LibraryFilter<Key extends string> = {
   label: string;
 };
 
+export type LibraryKind = 'translation' | 'ocr' | 'screenshot';
+
 export function LibraryLayout<Key extends string>({
-  title,
+  mode,
   total,
+  capacity,
   search,
   searchPlaceholder,
+  searchTitle,
   onSearchChange,
   filters,
   activeFilter,
@@ -23,10 +40,13 @@ export function LibraryLayout<Key extends string>({
   onPageChange,
   footerAction,
 }: {
-  title: string;
+  mode: 'history' | 'favorites';
   total: number;
+  /** Shown as "total / capacity" while the list is unfiltered. */
+  capacity?: number;
   search: string;
   searchPlaceholder: string;
+  searchTitle?: string;
   onSearchChange: (value: string) => void;
   filters: LibraryFilter<Key>[];
   activeFilter: Key;
@@ -39,44 +59,41 @@ export function LibraryLayout<Key extends string>({
   footerAction?: ReactNode;
 }) {
   const setActiveMainTab = useSettingsStore((state) => state.setActiveMainTab);
-  const isFavorites = title === '收藏夹';
   const start = total === 0 ? 0 : page * pageSize + 1;
   const end = Math.min(total, (page + 1) * pageSize);
   const hasPrevious = page > 0;
   const hasNext = end < total;
+  const unfiltered = filters[0]?.key === activeFilter && !search;
+  const showCapacity = unfiltered && capacity !== undefined && capacity > 0;
 
   return (
-    <div className="library-layout grid h-full min-h-0 min-w-0 flex-1 grid-cols-[410px_minmax(0,1fr)] bg-surface">
-      <header className="library-page-header">
-        <div><h1>资料库</h1><p className="mt-1 text-xs text-muted">历史记录与个人收藏统一检索</p></div>
-        <div className="library-mode" aria-label="资料库范围"><button type="button" aria-pressed={!isFavorites} onClick={() => setActiveMainTab('history')}>历史记录</button><button type="button" aria-pressed={isFavorites} onClick={() => setActiveMainTab('favorites')}><FavoriteIcon className="mr-1 inline-block h-3.5 w-3.5 align-[-2px]" />收藏夹</button></div>
-      </header>
-      <div className="library-columns">
-      <section className="flex min-h-0 min-w-0 flex-col border-r border-line bg-sunken/60">
-        <header className="library-heading space-y-3 border-b border-line bg-surface px-4 pb-3 pt-5">
-          <label className="relative block">
-            <span className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-sm text-faint">
-              <SearchIcon className="h-3.5 w-3.5" />
-            </span>
-            <input
-              type="search"
-              value={search}
-              onChange={(event) => onSearchChange(event.target.value)}
-              placeholder={searchPlaceholder}
-              className="h-9 w-full rounded-lg border border-line bg-sunken pl-8 pr-3 text-xs text-ink outline-none transition focus:border-accent focus:bg-surface focus:ring-2 focus:ring-accent-line"
-            />
-          </label>
-          <div className="flex gap-1.5 overflow-x-auto">
+    <div className="library-layout flex h-full min-h-0 min-w-0 flex-1">
+      <section className="library-list">
+        <header className="library-list-top" data-tauri-drag-region>
+          <div className="library-bar">
+            <div className="settings-segmented" role="radiogroup" aria-label="资料库范围">
+              <button type="button" role="radio" aria-checked={mode === 'history'} onClick={() => setActiveMainTab('history')}>历史记录</button>
+              <button type="button" role="radio" aria-checked={mode === 'favorites'} onClick={() => setActiveMainTab('favorites')}>收藏夹</button>
+            </div>
+            <label className="library-search">
+              <SearchIcon aria-hidden="true" />
+              <input
+                type="search"
+                value={search}
+                onChange={(event) => onSearchChange(event.target.value)}
+                placeholder={searchPlaceholder}
+                title={searchTitle}
+                aria-label={searchTitle ?? searchPlaceholder}
+              />
+            </label>
+          </div>
+          <div className="library-chips" data-tauri-drag-region>
             {filters.map((filter) => (
               <button
                 key={filter.key}
                 type="button"
+                aria-pressed={filter.key === activeFilter}
                 onClick={() => onFilterChange(filter.key)}
-                className={`h-7 shrink-0 rounded-md border px-2.5 text-hint font-medium transition-colors ${
-                  filter.key === activeFilter
-                    ? 'border-accent-line bg-accent-soft text-accent-text'
-                    : 'border-line bg-surface text-muted hover:border-line-strong hover:text-ink'
-                }`}
               >
                 {filter.label}
               </button>
@@ -84,173 +101,205 @@ export function LibraryLayout<Key extends string>({
           </div>
         </header>
 
-        <div className="min-h-0 flex-1 overflow-y-auto">{list}</div>
+        <div className="library-items">{list}</div>
 
-        <footer className="flex h-11 shrink-0 items-center justify-between gap-3 border-t border-line bg-surface px-4 text-hint text-muted">
-          <span className="tabular-nums">
-            {start}–{end} / {total.toLocaleString()}
+        <footer className="library-footer">
+          <span className="library-capacity">
+            <span className="tabular-nums">
+              {total.toLocaleString()}{showCapacity ? ` / ${capacity.toLocaleString()}` : ''} 条
+            </span>
+            {showCapacity && (
+              <i aria-hidden="true"><span style={{ width: `${Math.min(100, (total / capacity) * 100)}%` }} /></i>
+            )}
           </span>
-          <div className="flex items-center gap-3">
-            {footerAction}
-            <div className="flex overflow-hidden rounded-md border border-line">
-              <button
-                type="button"
-                disabled={!hasPrevious}
-                onClick={() => onPageChange(page - 1)}
-                className="grid h-7 w-8 place-items-center border-r border-line bg-surface text-muted hover:bg-sunken disabled:cursor-default disabled:text-gray-200"
-                aria-label="上一页"
-              >
-                ‹
-              </button>
-              <button
-                type="button"
-                disabled={!hasNext}
-                onClick={() => onPageChange(page + 1)}
-                className="grid h-7 w-8 place-items-center bg-surface text-muted hover:bg-sunken disabled:cursor-default disabled:text-gray-200"
-                aria-label="下一页"
-              >
-                ›
-              </button>
-            </div>
+          <span className="flex-1" />
+          {footerAction}
+          <span className="tabular-nums">{start}–{end}</span>
+          <div className="library-pager">
+            <button type="button" disabled={!hasPrevious} onClick={() => onPageChange(page - 1)} aria-label="上一页">
+              <BackIcon />
+            </button>
+            <button type="button" disabled={!hasNext} onClick={() => onPageChange(page + 1)} aria-label="下一页">
+              <ChevronRightIcon />
+            </button>
           </div>
         </footer>
       </section>
 
-      <section className="library-detail min-h-0 min-w-0 overflow-y-auto bg-canvas px-7 py-7">
-        {detail}
-      </section>
-      </div>
+      <section className="library-detail">{detail}</section>
     </div>
+  );
+}
+
+/** Inserts 今天 / 昨天 / date headings between items from different days. */
+export function LibraryDayGroups<Item extends { key: string; timestamp: number }>({
+  items,
+  children,
+}: {
+  items: Item[];
+  children: (item: Item) => ReactNode;
+}) {
+  return (
+    <>
+      {items.map((item, index) => {
+        const day = libraryDayLabel(item.timestamp);
+        const previous = index > 0 ? libraryDayLabel(items[index - 1].timestamp) : null;
+        return (
+          <Fragment key={item.key}>
+            {day !== previous && <div className="library-day">{day}</div>}
+            {children(item)}
+          </Fragment>
+        );
+      })}
+    </>
   );
 }
 
 export function LibraryListItem({
   active,
   kind,
-  kindTone,
   time,
   title,
   preview,
+  favorite = false,
   onClick,
 }: {
   active: boolean;
-  kind: string;
-  kindTone: 'blue' | 'purple' | 'green';
+  kind: LibraryKind;
   time: string;
   title: string;
   preview: string;
+  favorite?: boolean;
   onClick: () => void;
 }) {
-  const dotClassName = {
-    blue: 'bg-blue-500',
-    purple: 'bg-violet-500',
-    green: 'bg-emerald-500',
-  }[kindTone];
-
   return (
     <button
       type="button"
       onClick={onClick}
-      className={`library-list-item relative block min-h-[72px] w-full border-b border-line px-4 py-2.5 text-left transition-colors ${
-        active ? 'bg-accent-soft' : 'bg-transparent hover:bg-raised/80'
-      }`}
+      aria-current={active ? 'true' : undefined}
+      className="library-list-item"
     >
-      {active && (
-        <span className="absolute inset-y-2 left-0 w-[3px] rounded-r bg-accent" />
-      )}
-      <span className="mb-1 flex items-center justify-between gap-3">
-        <span className="flex items-center gap-1.5 text-hint font-bold text-muted">
-          <span className={`h-1.5 w-1.5 rounded-full ${dotClassName}`} />
-          {kind}
-        </span>
-        <span className="text-cap text-faint">{time}</span>
+      <LibraryKindIcon kind={kind} />
+      <span className="library-list-item-text">
+        <b>{title}</b>
+        <small>{preview}</small>
       </span>
-      <span className="block truncate text-xs font-semibold text-ink">
-        {title}
-      </span>
-      <span className="mt-1 block truncate text-hint text-muted">
-        {preview}
+      <span className="library-list-item-meta">
+        <time>{time}</time>
+        {favorite && <FavoriteIcon className="library-favorite-mark" aria-label="已收藏" />}
       </span>
     </button>
   );
 }
 
+function LibraryKindIcon({ kind }: { kind: LibraryKind }) {
+  const Icon = kind === 'translation' ? TranslationIcon : kind === 'ocr' ? OcrIcon : ScreenshotIcon;
+  return <span className={`library-kind-icon is-${kind}`}><Icon /></span>;
+}
+
 export function LibraryEmptyState({ children }: { children: ReactNode }) {
   return (
-    <div className="grid min-h-[360px] place-items-center px-8 text-center text-xs text-faint">
+    <div className="grid min-h-[320px] place-items-center px-8 text-center text-xs text-faint">
       {children}
     </div>
   );
 }
 
+const KIND_LABEL: Record<LibraryKind, string> = { translation: '翻译', ocr: 'OCR', screenshot: '截图' };
+
 export function DetailHeader({
+  kind,
   title,
-  subtitle,
+  time,
   actions,
 }: {
+  kind: LibraryKind;
   title: string;
-  subtitle: string;
+  time: number;
   actions: ReactNode;
 }) {
+  const Icon = kind === 'translation' ? TranslationIcon : kind === 'ocr' ? OcrIcon : ScreenshotIcon;
   return (
-    <header className="library-detail-heading mb-5 flex items-start justify-between gap-5">
-      <div className="min-w-0">
-        <h2 className="truncate text-lg font-bold tracking-[-0.02em] text-ink">
-          {title}
-        </h2>
-        <p className="mt-1 text-hint text-muted">{subtitle}</p>
+    <header className="library-detail-header" data-tauri-drag-region>
+      <div className="library-detail-meta">
+        <span className={`library-kind-tag is-${kind}`}><Icon />{KIND_LABEL[kind]}</span>
+        <b className="truncate">{title}</b>
+        <span>{libraryDayLabel(time)} {libraryTime(time)}</span>
       </div>
-      <div className="flex shrink-0 items-center gap-1">{actions}</div>
+      <div className="flex shrink-0 items-center gap-0.5">{actions}</div>
     </header>
   );
 }
 
-export function DetailCard({
+export function DetailBody({ children }: { children: ReactNode }) {
+  return <div className="library-detail-body">{children}</div>;
+}
+
+export function DetailSection({
   label,
   meta,
-  children,
   actions,
+  children,
 }: {
   label: string;
   meta?: string;
-  children: ReactNode;
   actions?: ReactNode;
+  children: ReactNode;
 }) {
   return (
-    <section className="library-detail-card mb-3 rounded-lg border border-line bg-surface p-4 shadow-sm shadow-gray-200/30">
-      <div className="mb-3 flex items-center justify-between gap-3 text-hint font-bold tracking-[0.04em] text-faint">
+    <section className="library-detail-section">
+      <div className="library-detail-label">
         <span>{label}</span>
-        {meta && <span className="font-medium tracking-normal">{meta}</span>}
+        {meta && <span className="library-detail-label-meta">{meta}</span>}
+        <span className="flex-1" />
+        {actions}
       </div>
       {children}
-      {actions && (
-        <div className="mt-4 flex items-center gap-1.5 border-t border-line pt-3">
-          {actions}
-        </div>
-      )}
     </section>
   );
 }
 
-export function DetailActionButton({
+/** One provider's translation; the text aligns with the provider logo. */
+export function DetailResult({
+  providerId,
+  actions,
   children,
-  onClick,
-  tone = 'default',
+}: {
+  providerId: string;
+  actions: ReactNode;
+  children: ReactNode;
+}) {
+  const provider = useProviderStore((state) => state.translationProviders.find((item) => item.id === providerId));
+  return (
+    <div className="library-detail-result">
+      <div className="library-detail-result-header">
+        <ProviderBrandIcon id={providerId} name={provider?.name} protocol={provider?.protocol} endpoint={provider?.endpoint} small />
+        <b>{provider?.name ?? providerId}</b>
+        {actions}
+      </div>
+      {children}
+    </div>
+  );
+}
+
+export function DetailText({ children, mono = false }: { children: ReactNode; mono?: boolean }) {
+  return <p className={`library-detail-text${mono ? ' is-mono' : ''}`}>{children}</p>;
+}
+
+export function DetailIconButton({
   title,
+  onClick,
+  icon,
+  tone = 'default',
   disabled = false,
 }: {
-  children: ReactNode;
-  onClick: () => void;
-  tone?: 'default' | 'danger' | 'favorite';
   title: string;
+  onClick: () => void;
+  icon: 'copy' | 'favorite' | 'trash';
+  tone?: 'default' | 'danger' | 'favorite';
   disabled?: boolean;
 }) {
-  const toneClassName = {
-    default: 'text-muted hover:border-line-strong hover:text-ink',
-    danger: 'text-faint hover:border-red-200 hover:bg-red-50 hover:text-red-600',
-    favorite: 'text-amber-500 hover:border-amber-200 hover:bg-amber-50',
-  }[tone];
-
+  const Icon = icon === 'copy' ? CopyIcon : icon === 'favorite' ? FavoriteIcon : TrashIcon;
   return (
     <button
       type="button"
@@ -258,9 +307,9 @@ export function DetailActionButton({
       aria-label={title}
       disabled={disabled}
       onClick={onClick}
-      className={`grid h-8 min-w-8 place-items-center rounded-lg border border-transparent px-2 text-xs transition-colors disabled:cursor-default disabled:opacity-60 ${toneClassName}`}
+      className={`library-icon-button is-${tone}`}
     >
-      {children}
+      <Icon />
     </button>
   );
 }
@@ -273,12 +322,48 @@ export function SmallActionButton({
   onClick: () => void;
 }) {
   return (
-    <button
-      type="button"
-      onClick={onClick}
-      className="h-7 rounded-md border border-line bg-surface px-2.5 text-hint font-medium text-muted hover:border-line-strong hover:text-ink"
-    >
+    <button type="button" onClick={onClick} className="library-small-button">
       {children}
     </button>
   );
+}
+
+/** Loads provider names and branding used by list previews and detail rows. */
+export function useLibraryProviders() {
+  const loadTranslation = useProviderStore((state) => state.loadTranslationProviders);
+  const loadOcr = useProviderStore((state) => state.loadOcrProviders);
+  const translationProviders = useProviderStore((state) => state.translationProviders);
+  const ocrProviders = useProviderStore((state) => state.ocrProviders);
+  useEffect(() => {
+    void loadTranslation().catch(() => {});
+    void loadOcr().catch(() => {});
+  }, [loadOcr, loadTranslation]);
+  return {
+    translationName: (id: string) => translationProviders.find((provider) => provider.id === id)?.name ?? id,
+    ocrName: (id: string) => ocrProviders.find((provider) => provider.id === id)?.name ?? id,
+  };
+}
+
+export function languageName(code: string | null | undefined) {
+  if (!code) return '自动识别';
+  return TRANSLATION_LANGUAGES.find((language) => language.code === code)?.chineseName ?? code;
+}
+
+export function lineCount(text: string) {
+  return text.split(/\r?\n/).filter((line) => line.trim()).length;
+}
+
+export function libraryTime(timestamp: number) {
+  const date = new Date(timestamp);
+  return `${String(date.getHours()).padStart(2, '0')}:${String(date.getMinutes()).padStart(2, '0')}`;
+}
+
+function libraryDayLabel(timestamp: number, now = new Date()) {
+  const date = new Date(timestamp);
+  const startOfDay = (value: Date) => new Date(value.getFullYear(), value.getMonth(), value.getDate()).getTime();
+  const days = Math.round((startOfDay(now) - startOfDay(date)) / 86_400_000);
+  if (days === 0) return '今天';
+  if (days === 1) return '昨天';
+  const monthDay = `${date.getMonth() + 1}月${date.getDate()}日`;
+  return date.getFullYear() === now.getFullYear() ? monthDay : `${date.getFullYear()}年${monthDay}`;
 }

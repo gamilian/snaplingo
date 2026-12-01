@@ -25,7 +25,6 @@ import {
   getPinnedThumbnailDisplaySize,
   getPinnedTransformStyle,
   getPinnedVisualFilterStyle,
-  getPinnedWheelAction,
   getPinnedZoomFromWheel,
   isClosePinnedImageDoubleClick,
   isPinnedMagnifierShortcut,
@@ -618,26 +617,6 @@ function PinnedImageWindowContent() {
     zoom,
   ]);
 
-  const handleWheel = (event: React.WheelEvent<HTMLDivElement>) => {
-    if (!image) return;
-
-    event.preventDefault();
-    setContextMenuPosition(null);
-    const wheelDirection = Math.sign(event.deltaY) || 1;
-    const wheelAction = getPinnedWheelAction(event);
-
-    if (wheelAction === 'opacity') {
-      setOpacity((currentOpacity) =>
-        getPinnedOpacityFromWheel(currentOpacity, wheelDirection),
-      );
-      return;
-    }
-
-    if (wheelAction === 'zoom') {
-      adjustPinnedZoom(wheelDirection);
-    }
-  };
-
   const handleContextMenu = (event: React.MouseEvent<HTMLDivElement>) => {
     event.preventDefault();
     setContextMenuPosition(
@@ -715,7 +694,6 @@ function PinnedImageWindowContent() {
   return (
     <div
       className="group relative h-screen w-screen overflow-hidden bg-transparent"
-      onWheel={handleWheel}
       onContextMenu={handleContextMenu}
       onPointerDown={() => setContextMenuPosition(null)}
     >
@@ -895,7 +873,7 @@ function PinnedImageWindowContent() {
           </button>
         </div>
       )}
-      <div className="pin-dock-area" style={{ height: PINNED_DOCK_HEIGHT }} onWheel={(event) => event.stopPropagation()} onPointerDown={(event) => event.stopPropagation()}>
+      <div className="pin-dock-area" style={{ height: PINNED_DOCK_HEIGHT }} onPointerDown={(event) => event.stopPropagation()}>
         <div className="pin-toolbar" role="toolbar" aria-label="贴图工具栏" style={{ visibility: isHoverToolbarForcedVisible ? 'visible' : 'hidden' }}>
           <button type="button" aria-label="切换贴图边框" aria-pressed={pinBorder} title="切换边框" onClick={togglePinBorder}><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8"><rect x="4" y="4" width="16" height="16" rx="2.5" /></svg></button>
           <button type="button" aria-label="灰度显示" aria-pressed={visualFilter.grayscale} title="灰度显示 (5)" onClick={() => setVisualFilter((current) => nextPinnedVisualFilter(current, 'toggle-grayscale'))}><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8"><circle cx="12" cy="12" r="8" /><path d="M12 4v16M12 8h6.9M12 12h8M12 16h6.9" /></svg></button>
