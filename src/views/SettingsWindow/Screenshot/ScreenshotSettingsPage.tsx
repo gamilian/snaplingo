@@ -352,7 +352,6 @@ export function ScreenshotSettingsPage() {
   return (
     <SettingsScrollPage
       title={tr("截图")}
-      description={tr("保存输出、长截图上限、选区外观与桌面贴图行为")}
      
       sections={[
         {

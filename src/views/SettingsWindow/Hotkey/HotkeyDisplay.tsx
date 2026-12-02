@@ -52,7 +52,7 @@ export function HotkeyDisplay({ value, onClick, isRecording = false }: HotkeyDis
       title={isRecording ? tr("按 Esc 取消录制") : tr("点击修改快捷键")}
     >
       {modifiers.map(({ label, active }) => (
-        <kbd key={label} aria-hidden="true" className={`hotkey-modifier${!isUnset && !isRecording && active ? ' hotkey-modifier-active' : ''}`}>
+        <kbd key={label} aria-hidden="true" className={`hotkey-modifier text-base${!isUnset && !isRecording && active ? ' hotkey-modifier-active' : ''}`}>
           {label}
         </kbd>
       ))}

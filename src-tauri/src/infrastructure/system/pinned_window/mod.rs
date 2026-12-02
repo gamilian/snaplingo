@@ -1,4 +1,5 @@
 mod backend;
+pub mod resize;
 mod runtime_host;
 mod tauri;
 

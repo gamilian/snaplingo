@@ -34,7 +34,6 @@ export function GeneralPage() {
   return (
     <SettingsScrollPage
       title={tr("通用设置")}
-      description={tr("语言、启动项、权限、网络代理、数据容量与软件更新")}
       requestedSectionId={requestedSection}
       onRequestedSectionHandled={consumeRequestedSection}
       sections={[

@@ -22,6 +22,15 @@ const runtime = {
 
 let root: Root;
 let container: HTMLDivElement;
+let frameCallbacks: Map<number, FrameRequestCallback>;
+
+async function flushZoomFrame() {
+  await act(async () => {
+    const callbacks = [...frameCallbacks.values()];
+    frameCallbacks.clear();
+    callbacks.forEach(callback => callback(16));
+  });
+}
 
 async function pressKey(key: string, modifiers: KeyboardEventInit = {}) {
   await act(async () => {
@@ -32,6 +41,10 @@ async function pressKey(key: string, modifiers: KeyboardEventInit = {}) {
 describe('pinned image input', () => {
   beforeEach(async () => {
     vi.clearAllMocks();
+    frameCallbacks = new Map();
+    let frameId = 0;
+    vi.stubGlobal('requestAnimationFrame', (callback: FrameRequestCallback) => { frameCallbacks.set(++frameId, callback); return frameId; });
+    vi.stubGlobal('cancelAnimationFrame', (id: number) => frameCallbacks.delete(id));
     useSettingsConfigStore.setState({ screenshot: null });
     container = document.createElement('div');
     document.body.append(container);
@@ -42,6 +55,19 @@ describe('pinned image input', () => {
   afterEach(async () => {
     await act(async () => root.unmount());
     container.remove();
+    vi.unstubAllGlobals();
+  });
+
+  it('combines high-frequency wheel samples into one paint and native resize per frame', async () => {
+    vi.mocked(runtime.resize).mockClear();
+    const image = container.querySelector('img')!;
+    for (let sample = 0; sample < 4; sample++) {
+      await act(async () => { image.dispatchEvent(new WheelEvent('wheel', { bubbles: true, deltaY: -20 })); });
+    }
+    expect(runtime.resize).not.toHaveBeenCalled();
+    await flushZoomFrame();
+    expect(runtime.resize).toHaveBeenCalledTimes(1);
+    expect(runtime.resize).toHaveBeenLastCalledWith(expect.objectContaining({ zoom: 1.083 }));
   });
 
   it('zooms smoothly with wheel input without changing opacity, even with modifiers', async () => {
@@ -63,6 +89,7 @@ describe('pinned image input', () => {
           ...modifiers,
         }));
       });
+      await flushZoomFrame();
       const width = getWidth();
       expect(width).toBeGreaterThan(initialWidth);
       expect(image.style.opacity).toBe(initialOpacity);
@@ -84,6 +111,7 @@ describe('pinned image input', () => {
     const move = new MouseEvent('pointermove', { bubbles: true, button: 0, screenX: 2100, screenY: 2100 });
     Object.defineProperty(move, 'pointerId', { value: 1 });
     await act(async () => { corner.dispatchEvent(down); corner.dispatchEvent(move); });
+    await flushZoomFrame();
     expect(container.querySelector<HTMLInputElement>('[aria-label="贴图缩放"]')?.value).toBe('200');
     expect(runtime.resize).toHaveBeenLastCalledWith(expect.objectContaining({ zoom: 2 }));
   });
@@ -93,6 +121,7 @@ describe('pinned image input', () => {
     const zoom = container.querySelector<HTMLInputElement>('[aria-label="贴图缩放"]')!;
     expect(zoom.max).toBe('200');
     await pressKey('+');
+    await flushZoomFrame();
     expect(zoom.value).toBe('110');
     expect(runtime.resize).toHaveBeenLastCalledWith(expect.objectContaining({ zoom: 1.1 }));
     await pressKey('-', { metaKey: true });
@@ -105,6 +134,7 @@ describe('pinned image input', () => {
       zoom.dispatchEvent(new Event('input', { bubbles: true }));
       zoom.dispatchEvent(new Event('change', { bubbles: true }));
     });
+    await flushZoomFrame();
     expect(zoom.value).toBe('200');
     expect(runtime.resize).toHaveBeenLastCalledWith(expect.objectContaining({ zoom: 2 }));
     await act(async () => {

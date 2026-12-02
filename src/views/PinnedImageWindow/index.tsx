@@ -58,6 +58,7 @@ import {
   isSavePinnedImageShortcut,
 } from '../../application/pinned-image/input';
 import { useLocalizedText } from '../useLocalizedText';
+import { usePinnedZoom } from './usePinnedZoom';
 
 const PIN_CONTEXT_MENU_SIZE = { width: 184, height: 428 };
 const PIN_MAGNIFIER_SIZE = { width: 160, height: 112 };
@@ -100,11 +101,14 @@ function PinnedImageWindowContent() {
   const pinBorderShortcut = useSettingsConfigStore((state) => state.screenshot?.pinBorderShortcut ?? 'b');
   const updateScreenshotSettings = useSettingsConfigStore((state) => state.updateScreenshotSettings);
   const [image, setImage] = useState<PinnedImageView | null>(null);
-  const [zoom, setZoom] = useState(1);
   const [opacity, setOpacity] = useState(defaultPinOpacity);
   const hasAppliedConfiguredOpacityRef = useRef(configuredPinOpacity !== undefined);
   const [isThumbnailMode, setIsThumbnailMode] = useState(false);
   const [transform, setTransform] = useState(createDefaultPinnedTransform);
+  const { zoom, setZoom, scheduleZoom } = usePinnedZoom(nextZoom => {
+    setIsThumbnailMode(false);
+    void runtime.resize({ zoom: nextZoom, transform, thumbnailMode: false });
+  });
   const [visualFilter, setVisualFilter] = useState(createDefaultPinnedVisualFilter);
   const [contextMenuPosition, setContextMenuPosition] = useState<{
     x: number;
@@ -408,30 +412,18 @@ function PinnedImageWindowContent() {
 
   const adjustPinnedZoom = useCallback(
     (wheelDirection: number) => {
-      setIsThumbnailMode(false);
       setContextMenuPosition(null);
-      setZoom((currentZoom) => {
-        const nextZoom = getPinnedZoomFromWheel(currentZoom, wheelDirection);
-        void resizePinnedWindow(nextZoom, transform, false);
-        return nextZoom;
-      });
+      scheduleZoom(currentZoom => getPinnedZoomFromWheel(currentZoom, wheelDirection));
     },
-    [resizePinnedWindow, transform],
+    [scheduleZoom],
   );
 
   const handleWheel = useCallback((event: React.WheelEvent<HTMLDivElement>) => {
     if (!image || contextMenuPosition || event.target instanceof Element && event.target.closest('.pin-dock-area')) return;
     event.preventDefault();
-    setIsThumbnailMode(false);
     const delta = event.deltaY * (event.deltaMode === 1 ? 16 : event.deltaMode === 2 ? window.innerHeight : 1);
-    setZoom((currentZoom) => {
-      const nextZoom = getPinnedZoomFromWheelDelta(currentZoom, delta);
-      if (nextZoom !== currentZoom) {
-        void resizePinnedWindow(nextZoom, transform, false);
-      }
-      return nextZoom;
-    });
-  }, [contextMenuPosition, image, resizePinnedWindow, transform]);
+    scheduleZoom(currentZoom => getPinnedZoomFromWheelDelta(currentZoom, delta));
+  }, [contextMenuPosition, image, scheduleZoom]);
 
   const togglePinnedThumbnailMode = useCallback(() => {
     setContextMenuPosition(null);
@@ -776,8 +768,7 @@ function PinnedImageWindowContent() {
                 if (!start || !event.currentTarget.hasPointerCapture(event.pointerId)) return;
                 const distance = (event.screenX - start.x) * start.dx + (event.screenY - start.y) * start.dy;
                 const nextZoom = Math.min(2, Math.max(0.1, start.zoom * (1 + distance / (start.dx ** 2 + start.dy ** 2))));
-                setZoom(nextZoom);
-                void resizePinnedWindow(nextZoom, transform, false);
+                scheduleZoom(nextZoom);
               }}
               onPointerUp={() => { cornerDrag.current = null; }}
               onLostPointerCapture={() => { cornerDrag.current = null; }} />
@@ -919,7 +910,7 @@ function PinnedImageWindowContent() {
           <button type="button" aria-label={tr("切换贴图边框")} aria-pressed={pinBorder} title={tr("切换边框")} onClick={togglePinBorder}><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8"><rect x="4" y="4" width="16" height="16" rx="2.5" /></svg></button>
           <button type="button" aria-label={tr("灰度显示")} aria-pressed={visualFilter.grayscale} title={tr("灰度显示 (5)")} onClick={() => setVisualFilter((current) => nextPinnedVisualFilter(current, 'toggle-grayscale'))}><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8"><circle cx="12" cy="12" r="8" /><path d="M12 4v16M12 8h6.9M12 12h8M12 16h6.9" /></svg></button>
           <button type="button" aria-label={tr("反色显示")} aria-pressed={visualFilter.inverted} title={tr("反色显示 (6)")} onClick={() => setVisualFilter((current) => nextPinnedVisualFilter(current, 'toggle-invert'))}><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8"><circle cx="12" cy="12" r="8" /><path d="M12 4a8 8 0 0 1 0 16Z" fill="currentColor" /></svg></button>
-          <label>{tr("缩放")}<input type="range" aria-label={tr("贴图缩放")} min="10" max="200" step="1" value={Math.round(zoom * 100)} onChange={(event) => { const nextZoom = Number(event.currentTarget.value) / 100; setZoom(nextZoom); setIsThumbnailMode(false); void resizePinnedWindow(nextZoom, transform, false); }} /><output>{Math.round(zoom * 100)}%</output></label>
+          <label>{tr("缩放")}<input type="range" aria-label={tr("贴图缩放")} min="10" max="200" step="1" value={Math.round(zoom * 100)} onChange={(event) => scheduleZoom(Number(event.currentTarget.value) / 100)} /><output>{Math.round(zoom * 100)}%</output></label>
           <label>{tr("透明度")}<input type="range" aria-label={tr("贴图透明度")} min="5" max="100" value={Math.round(opacity * 100)} onChange={(event) => setOpacity(Number(event.currentTarget.value) / 100)} /><output>{Math.round(opacity * 100)}%</output></label>
           <button type="button" aria-label={tr("重置大小与透明度")} title={tr("重置大小与透明度")} onClick={resetPinnedSizeAndOpacity}><RetryIcon /></button>
           <button type="button" aria-label={tr("复制贴图")} title={tr("复制")} onClick={() => void copyCurrentPinnedImage()}><CopyIcon /></button>

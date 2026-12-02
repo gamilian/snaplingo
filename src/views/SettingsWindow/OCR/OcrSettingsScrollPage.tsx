@@ -26,7 +26,6 @@ export function OcrSettingsScrollPage() {
   return (
     <SettingsScrollPage
       title="OCR"
-      description={tr("识别语言、文字处理与结果窗口设置")}
       requestedSectionId={requestedSection}
       onRequestedSectionHandled={consumeRequestedSection}
       sections={[

@@ -55,7 +55,6 @@ export function TranslationSettingsScrollPage() {
       title={tr("翻译")}
       requestedSectionId={requestedSection}
       onRequestedSectionHandled={consumeRequestedSection}
-      description={tr("默认语言、取词方式与结果窗口行为")}
       sections={[
         {
           id: 'language',

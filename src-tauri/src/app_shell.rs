@@ -81,6 +81,11 @@ pub(crate) fn set_capture_ocr_status(
     }
 }
 
+#[tauri::command]
+pub fn quit_application(app: tauri::AppHandle) {
+    dispatch_app_action(app, AppAction::Quit);
+}
+
 pub(crate) fn menu_action_for_id(id: &str) -> Option<AppAction> {
     match id {
         SCREENSHOT_ID => Some(AppAction::OpenCapture(CaptureLaunchMode::Screenshot)),
@@ -191,6 +196,9 @@ fn update_menu_shortcuts(
 }
 
 fn menu_shortcut(id: &str, hotkeys: &HotkeySettingsSnapshot) -> Result<Option<String>, String> {
+    if id == QUIT_ID {
+        return Ok(Some("CmdOrCtrl+KeyQ".into()));
+    }
     let Some(action) = menu_action_for_id(id) else {
         return Ok(None);
     };
@@ -304,7 +312,7 @@ mod tests {
             (HISTORY_ID, None),
             (SETTINGS_ID, None),
             (ABOUT_ID, None),
-            (QUIT_ID, None),
+            (QUIT_ID, Some("CmdOrCtrl+KeyQ")),
         ] {
             assert_eq!(
                 menu_shortcut(id, &hotkeys).unwrap().as_deref(),

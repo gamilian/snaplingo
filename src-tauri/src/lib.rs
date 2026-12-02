@@ -172,6 +172,7 @@ pub fn run() {
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
+            app_shell::quit_application,
             commands::open_result_window,
             commands::open_ocr_result_window,
             commands::open_translation_result_window,
@@ -271,6 +272,7 @@ pub fn run() {
             commands::quick_capture_save_path,
             commands::output_capture,
             commands::pin_clipboard_image,
+            infrastructure::system::pinned_window::resize::resize_pinned_window,
             commands::get_pinned_image,
             commands::copy_pinned_image,
             commands::replace_pinned_image_from_clipboard,

@@ -15,7 +15,7 @@ export function ServicesPage() {
   const requestedSection = useSettingsStore((state) => state.requestedSection);
   const consumeRequestedSection = useSettingsStore((state) => state.consumeRequestedSection);
   const activeCount = useProviderStore((state) => state.activeTranslationProviders.length);
-  return <SettingsScrollPage compact title={tr("服务")} description={tr("翻译、OCR 与语音朗读服务的启用、顺序和配置")}
+  return <SettingsScrollPage compact title={tr("服务")}
     actions={<button type="button" className="settings-action settings-action-primary" onClick={() => { setAddRequest((request) => request + 1); navigate({ tab: 'services', section: 'translation' }); }}><PlusIcon />{tr("添加 AI 翻译服务")}</button>}
     requestedSectionId={requestedSection} onRequestedSectionHandled={consumeRequestedSection}
     sections={[

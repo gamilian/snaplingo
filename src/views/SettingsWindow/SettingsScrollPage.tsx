@@ -10,7 +10,6 @@ export interface SettingsScrollSection {
 
 export function SettingsScrollPage({
   title,
-  description,
   sections,
   requestedSectionId,
   onRequestedSectionHandled,
@@ -20,7 +19,6 @@ export function SettingsScrollPage({
   compact = false,
 }: {
   title: string;
-  description?: string;
   sections: SettingsScrollSection[];
   requestedSectionId?: string | null;
   onRequestedSectionHandled?: () => void;
@@ -67,10 +65,9 @@ export function SettingsScrollPage({
 
   return (
     <div className="settings-scroll-layout" data-compact={compact || undefined}>
-      <header className="settings-page-header" data-tauri-drag-region="deep">
-        <div className="min-w-0">
+      <header className="settings-page-header" data-tauri-drag-region>
+        <div className="settings-header-text min-w-0" data-tauri-drag-region="false">
           <h1>{title}</h1>
-          {description && <p>{description}</p>}
         </div>
         {actions && <div className="settings-page-actions">{actions}</div>}
       </header>

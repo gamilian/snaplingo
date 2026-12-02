@@ -27,7 +27,6 @@ describe('SettingsScrollPage navigation requests', () => {
       root.render(
         <SettingsScrollPage
           title="通用"
-          description="设置"
           requestedSectionId="about"
           onRequestedSectionHandled={onHandled}
           sections={[

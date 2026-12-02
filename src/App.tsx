@@ -1,4 +1,5 @@
-import { lazy } from 'react';
+import { lazy, useEffect } from 'react';
+import { installQuitShortcut } from './platform/tauri/appShortcuts';
 import { applicationWindow } from './appWindowRouting';
 import { getCurrentWindowLabel } from './platform/tauri/resultWindow';
 
@@ -13,5 +14,6 @@ const windowApps = {
 const WindowApp = kind ? windowApps[kind] : null;
 
 export default function App() {
+  useEffect(installQuitShortcut, []);
   return WindowApp ? <WindowApp /> : null;
 }

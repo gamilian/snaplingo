@@ -1,133 +1,93 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-const {
-  close,
-  getCurrentWebviewWindow,
-  getCurrentWindow,
-  outerPosition,
-  outerSize,
-  scaleFactor,
-  setPosition,
-  setSize,
-  startDragging,
-} = vi.hoisted(() => {
-  const close = vi.fn();
-  const outerPosition = vi.fn();
-  const outerSize = vi.fn();
-  const scaleFactor = vi.fn();
-  const setPosition = vi.fn();
-  const setSize = vi.fn();
-  const startDragging = vi.fn();
-
-  return {
-    close,
-    getCurrentWebviewWindow: vi.fn(() => ({ close })),
-    getCurrentWindow: vi.fn(() => ({
-      outerPosition,
-      outerSize,
-      scaleFactor,
-      setPosition,
-      setSize,
-      startDragging,
-    })),
-    outerPosition,
-    outerSize,
-    scaleFactor,
-    setPosition,
-    setSize,
-    startDragging,
-  };
-});
-
+const { invoke, close, outerPosition, scaleFactor, setPosition, startDragging } = vi.hoisted(() => ({
+  invoke: vi.fn(), close: vi.fn(), outerPosition: vi.fn(), scaleFactor: vi.fn(), setPosition: vi.fn(), startDragging: vi.fn(),
+}));
+vi.mock('@tauri-apps/api/core', () => ({ invoke }));
 vi.mock('@tauri-apps/api/window', () => ({
-  getCurrentWindow,
-  LogicalSize: class LogicalSize {
-    constructor(
-      public width: number,
-      public height: number,
-    ) {}
-  },
-  PhysicalPosition: class PhysicalPosition {
-    constructor(
-      public x: number,
-      public y: number,
-    ) {}
-  },
+  getCurrentWindow: () => ({ outerPosition, scaleFactor, setPosition, startDragging }),
+  PhysicalPosition: class { constructor(public x: number, public y: number) {} },
 }));
-
-vi.mock('@tauri-apps/api/webviewWindow', () => ({
-  getCurrentWebviewWindow,
-}));
+vi.mock('@tauri-apps/api/webviewWindow', () => ({ getCurrentWebviewWindow: () => ({ close }) }));
 
 import { pinnedWindow } from './pinnedWindow';
 
 describe('Tauri pinned window adapter', () => {
-  beforeEach(() => {
+  beforeEach(async () => {
+    invoke.mockReset().mockResolvedValue([0, 0]);
+    await pinnedWindow.resize(300, 200);
+    invoke.mockClear();
     close.mockReset().mockResolvedValue(undefined);
     outerPosition.mockReset().mockResolvedValue({ x: 100, y: 200 });
-    outerSize.mockReset().mockResolvedValue({ width: 300, height: 200 });
     scaleFactor.mockReset().mockResolvedValue(1);
     setPosition.mockReset().mockResolvedValue(undefined);
-    setSize.mockReset().mockResolvedValue(undefined);
     startDragging.mockReset().mockResolvedValue(undefined);
   });
 
-  it('resizes the current pinned window from portable dimensions', async () => {
-    await pinnedWindow.resize(320, 180);
-
-    expect(setSize).toHaveBeenCalledWith({ width: 320, height: 180 });
-    expect(setPosition).toHaveBeenCalledWith({ x: 90, y: 210 });
-  });
-
-  it('moves the current pinned window by a portable delta', async () => {
-    await pinnedWindow.moveBy(12, -24);
-
-    expect(setPosition).toHaveBeenCalledWith({ x: 112, y: 176 });
-  });
-
-  it('preserves the physical center on a high-DPI display', async () => {
-    scaleFactor.mockResolvedValue(2);
-    outerSize.mockResolvedValue({ width: 600, height: 400 });
-    await pinnedWindow.resize(400, 300);
-    expect(setPosition).toHaveBeenCalledWith({ x: 0, y: 100 });
-  });
-
-  it('coalesces rapid zoom updates while preserving the latest window size', async () => {
-    let finish!: () => void;
-    setSize.mockImplementationOnce(() => new Promise<void>((resolve) => { finish = resolve; }));
-    outerSize.mockResolvedValueOnce({ width: 300, height: 200 }).mockResolvedValue({ width: 320, height: 180 });
-    outerPosition.mockResolvedValueOnce({ x: 100, y: 200 }).mockResolvedValue({ x: 90, y: 210 });
-    const first = pinnedWindow.resize(320, 180);
-    await vi.waitFor(() => expect(setSize).toHaveBeenCalledOnce());
-    const intermediate = pinnedWindow.resize(480, 270);
-    const second = pinnedWindow.resize(640, 360);
-    finish();
-    await Promise.all([first, intermediate, second]);
-    expect(setSize.mock.calls).toEqual([[{ width: 320, height: 180 }], [{ width: 640, height: 360 }]]);
-    expect(setPosition.mock.calls).toEqual([[{ x: 90, y: 210 }], [{ x: -70, y: 120 }]]);
-  });
-
-  it('keeps the image center fixed when adding a dock and zooming on a high-DPI display', async () => {
-    scaleFactor.mockResolvedValue(2);
-    outerSize.mockResolvedValueOnce({ width: 600, height: 400 }).mockResolvedValue({ width: 720, height: 604 });
-    outerPosition.mockResolvedValueOnce({ x: 100, y: 200 }).mockResolvedValue({ x: 40, y: 200 });
+  it('updates size and position in a single native operation, preserving dock geometry', async () => {
     await pinnedWindow.resize(360, 302, 102);
-    expect(setSize).toHaveBeenLastCalledWith({ width: 360, height: 302 });
-    expect(setPosition).toHaveBeenLastCalledWith({ x: 40, y: 200 });
+    expect(invoke).toHaveBeenLastCalledWith('resize_pinned_window', {
+      width: 360, height: 302, bottomInset: 102, previousBottomInset: 0, positionRemainder: [0, 0],
+    });
     await pinnedWindow.resize(600, 502, 102);
-    expect(setPosition).toHaveBeenLastCalledWith({ x: -200, y: 0 });
-    await pinnedWindow.resize(600, 400);
+    expect(invoke).toHaveBeenLastCalledWith('resize_pinned_window', {
+      width: 600, height: 502, bottomInset: 102, previousBottomInset: 102, positionRemainder: [0, 0],
+    });
+    expect(outerPosition).not.toHaveBeenCalled();
+    expect(setPosition).not.toHaveBeenCalled();
   });
 
-  it('starts dragging the current pinned window', async () => {
+  it('coalesces pending zoom samples and applies the latest after an in-flight resize', async () => {
+    let finish!: (remainder: [number, number]) => void;
+    invoke.mockImplementationOnce(() => new Promise<[number, number]>(resolve => { finish = resolve; }));
+    const first = pinnedWindow.resize(360, 302, 102);
+    await vi.waitFor(() => expect(invoke).toHaveBeenCalledOnce());
+    const intermediate = pinnedWindow.resize(480, 372, 102);
+    const last = pinnedWindow.resize(640, 462, 102);
+    finish([0.5, -0.5]);
+    await Promise.all([first, intermediate, last]);
+    expect(invoke).toHaveBeenCalledTimes(2);
+    expect(invoke).toHaveBeenLastCalledWith('resize_pinned_window', {
+      width: 640, height: 462, bottomInset: 102, previousBottomInset: 102, positionRemainder: [0.5, -0.5],
+    });
+  });
+
+  it('recovers after failure without committing the failed dock geometry', async () => {
+    invoke.mockRejectedValueOnce(new Error('window busy'));
+    await expect(pinnedWindow.resize(360, 302, 102)).rejects.toThrow('window busy');
+    await pinnedWindow.resize(400, 300);
+    expect(invoke).toHaveBeenLastCalledWith('resize_pinned_window', {
+      width: 400, height: 300, bottomInset: 0, previousBottomInset: 0, positionRemainder: [0, 0],
+    });
+  });
+
+  it('keeps up with 60 Hz zoom input over an 8 ms native bridge', async () => {
+    vi.useFakeTimers();
+    invoke.mockImplementation(() => new Promise<[number, number]>(resolve => setTimeout(() => resolve([0, 0]), 8)));
+    let completed = 0;
+    try {
+      for (let sample = 0; sample < 60; sample++) {
+        void pinnedWindow.resize(360 + sample, 302 + sample, 102).then(() => { completed++; });
+        await vi.advanceTimersByTimeAsync(1000 / 60);
+      }
+      expect(invoke.mock.calls.length, 'native updates for 60 zoom samples').toBeGreaterThanOrEqual(55);
+      expect(completed).toBe(60);
+    } finally {
+      await vi.runAllTimersAsync();
+      vi.useRealTimers();
+    }
+  });
+
+  it('moves by logical pixels on a high-DPI display', async () => {
+    scaleFactor.mockResolvedValue(2);
+    await pinnedWindow.moveBy(12, -24);
+    expect(setPosition).toHaveBeenCalledWith({ x: 124, y: 152 });
+  });
+
+  it('retains native dragging and closing', async () => {
     await pinnedWindow.startDragging();
-
-    expect(startDragging).toHaveBeenCalledOnce();
-  });
-
-  it('closes the current pinned webview window', async () => {
     await pinnedWindow.close();
-
+    expect(startDragging).toHaveBeenCalledOnce();
     expect(close).toHaveBeenCalledOnce();
   });
 });

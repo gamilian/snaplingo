@@ -1,4 +1,5 @@
 import { useEffect } from 'react';
+import { installQuitShortcut } from './platform/tauri/appShortcuts';
 import { useApplicationTheme } from './views/useApplicationTheme';
 import { createDurableSettingsConfiguration } from './application/settings/configuration';
 import type { CaptureWorkspacePorts } from './application/capture-workspace/ports';
@@ -31,6 +32,7 @@ const ports: CaptureWorkspacePorts = {
 };
 
 export default function CaptureApp() {
+  useEffect(installQuitShortcut, []);
   const general = useSettingsConfigStore((state) => state.general);
 
   useEffect(() => {

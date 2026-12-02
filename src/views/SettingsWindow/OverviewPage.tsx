@@ -61,7 +61,6 @@ export function OverviewPage() {
   return (
     <SettingsScrollPage
       title={tr("概览与快捷键")}
-      description={tr("系统状态与全部快捷键管理，点击按键即可重新录制")}
       requestedSectionId={requestedSection}
       onRequestedSectionHandled={consumeRequestedSection}
       actions={<><button type="button" className="settings-action" onClick={detectConflicts}>{tr("检测冲突")}</button><button type="button" className="settings-action" onClick={() => void resetAll()}>{tr("全部恢复默认")}</button></>}
