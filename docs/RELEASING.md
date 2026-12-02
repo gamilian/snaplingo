@@ -106,8 +106,8 @@ npm run tauri:build
 3. 在发布提交上推送匹配版本的 tag：
 
    ```sh
-   git tag vX.Y.Z
-   git push origin vX.Y.Z
+   git tag v0.0.1
+   git push origin v0.0.1
    ```
 
 4. 工作流在构建矩阵开始前统一校验版本与 tag，完成全平台构建、安装冒烟测试与校验值汇总后，创建 GitHub Release **草稿**；完成人工实机验收后点击 Publish release。

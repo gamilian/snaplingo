@@ -12,9 +12,10 @@ A cross-platform desktop productivity application combining **screenshot capture
 - **Scrolling Capture**: Real-time viewport stitching with fixed header/footer deduplication, reverse-scroll retraction, segment undo, and transparent live preview; exports and copies PNG upon completion.
 - **Multi-Engine OCR**: Supports screenshot OCR, silent screenshot OCR (copies text directly to clipboard), and image file OCR via System OCR (macOS Apple Vision / Windows OCR), bundled offline `PaddleOCR small` (`PP-OCRv6`, MNN CPU), Baidu OCR, and Tesseract (Linux default / macOS optional feature).
 - **Multi-Provider & AI Translation**: Supports selection translation, screenshot translation, and standalone translation windows with concurrent multi-provider comparison and drag-and-drop ordering. Includes Google Translate, DeepL / DeepLX, Baidu Translation, and custom AI translation providers (OpenAI, Anthropic Claude, and Gemini APIs with model introspection and prompt strategies).
-- **Pinned Images**: Pin capture selections or clipboard images as always-on-top floating windows with scroll zoom, opacity control, grayscale/invert toggles, border toggle, grouping, thumbnail mode, and export actions.
+- **Pinned Images**: Pin capture selections or clipboard images as always-on-top floating windows with zoom, opacity control, grayscale/invert toggles, border toggle, grouping, thumbnail mode, and export actions.
 - **System Speech & Unified Library**: Native system Text-to-Speech (macOS and Windows) for source and translated text; menu-bar/tray resident app shell with a unified Settings Window managing hotkeys, providers, network proxy, in-app updates, and a cross-source Library for history and favorites.
 
+> See [Features & UI Specification](docs/FEATURES.md) for complete behavior specifications and [v0.0.1 Release Notes](docs/releases/v0.0.1.md) for the initial release overview.
 
 ---
 
@@ -24,9 +25,9 @@ Installers are built natively on GitHub Actions and published on [GitHub Release
 
 | Platform | Default Artifact | Installation |
 | --- | --- | --- |
-| macOS 12+ · Apple Silicon | `snaplingo-vX.Y.Z-macos-aarch64.dmg` | Quit any running instance and drag `SnapLingo.app` into **Applications** |
-| macOS 12+ · Intel | `snaplingo-vX.Y.Z-macos-x86_64.dmg` | Quit any running instance and drag `SnapLingo.app` into **Applications** |
-| Windows 10 / 11 · x64 | `snaplingo-vX.Y.Z-windows-x86_64-setup.exe` | Run the installer (`.msi` and `-portable.zip` are also provided) |
+| macOS 12+ · Apple Silicon | `snaplingo-v0.0.1-macos-aarch64.dmg` | Quit any running instance and drag `SnapLingo.app` into **Applications** |
+| macOS 12+ · Intel | `snaplingo-v0.0.1-macos-x86_64.dmg` | Quit any running instance and drag `SnapLingo.app` into **Applications** |
+| Windows 10 / 11 · x64 | `snaplingo-v0.0.1-windows-x86_64-setup.exe` | Run the installer (`.msi` and `-portable.zip` are also provided) |
 
 ### Platform Notes & Permissions
 
@@ -157,6 +158,7 @@ docs/               Product specifications, release guides, and platform setup d
 | [Releasing Guide](docs/RELEASING.md) | Build scripts, GitHub Actions release flow, macOS signing, and acceptance checklist |
 | [Windows Portable Guide](docs/WINDOWS_PORTABLE.md) | Portable ZIP layout, WebView2 requirement, and upgrade instructions |
 | [Tesseract Setup](docs/TESSERACT_SETUP.md) | Tesseract OCR setup for Linux and optional macOS builds |
+| [v0.0.1 Release Notes](docs/releases/v0.0.1.md) | Summary of v0.0.1 features, downloads, and verification |
 
 ---
 

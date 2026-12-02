@@ -12,9 +12,10 @@
 - **滚动长截图**：实时捕获滚动视口并拼接长图，自动保留固定页眉页脚、支持反向滚动收回及撤销最近片段，完成后一键复制与保存 PNG。
 - **OCR 文字识别**：支持截图 OCR、静默截图 OCR（直接复制到剪贴板）与上传图片 OCR；内置系统原生 OCR（macOS Apple Vision / Windows OCR）、离线 `PaddleOCR small`（PP-OCRv6, MNN CPU），并支持配置百度 OCR 及 Linux / 可选构建的 Tesseract。
 - **多引擎与 AI 翻译**：支持划词翻译、截图翻译与独立翻译浮窗，可同时激活多个翻译引擎并排对比、拖拽排序；内置 Google 翻译、DeepL / DeepLX、百度翻译，并支持 OpenAI、Anthropic (Claude)、Gemini 协议的自定义 AI 翻译、模型探测与 Prompt 策略。
-- **桌面贴图**：支持选区或剪贴板图片置顶贴图，提供滚轮缩放、透明度调节、灰度/反色、边框切换、分组管理、缩略图模式及多种导出操作。
+- **桌面贴图**：支持选区或剪贴板图片置顶贴图，提供缩放、透明度调节、灰度/反色、边框切换、分组管理、缩略图模式及多种导出操作。
 - **系统语音与统一资料库**：集成原生系统语音合成（macOS 与 Windows）朗读原文与译文；采用菜单栏/托盘常驻形态，通过设置窗口统一管理快捷键、服务、网络代理、应用内更新与跨来源资料库（历史记录与收藏夹）。
 
+> 完整交互规范与设计细节见[功能与界面规范](docs/FEATURES.md)，首版发布说明见 [v0.0.1 Release Notes](docs/releases/v0.0.1.md)。
 
 ---
 
@@ -24,9 +25,9 @@
 
 | 平台 | 默认产物 | 安装方式 |
 | --- | --- | --- |
-| macOS 12+ · Apple Silicon | `snaplingo-vX.Y.Z-macos-aarch64.dmg` | 退出旧进程后，将 `SnapLingo.app` 拖入“应用程序”启动 |
-| macOS 12+ · Intel | `snaplingo-vX.Y.Z-macos-x86_64.dmg` | 退出旧进程后，将 `SnapLingo.app` 拖入“应用程序”启动 |
-| Windows 10 / 11 · x64 | `snaplingo-vX.Y.Z-windows-x86_64-setup.exe` | 运行安装器（另提供 `.msi` 安装器与 `-portable.zip` 便携包） |
+| macOS 12+ · Apple Silicon | `snaplingo-v0.0.1-macos-aarch64.dmg` | 退出旧进程后，将 `SnapLingo.app` 拖入“应用程序”启动 |
+| macOS 12+ · Intel | `snaplingo-v0.0.1-macos-x86_64.dmg` | 退出旧进程后，将 `SnapLingo.app` 拖入“应用程序”启动 |
+| Windows 10 / 11 · x64 | `snaplingo-v0.0.1-windows-x86_64-setup.exe` | 运行安装器（另提供 `.msi` 安装器与 `-portable.zip` 便携包） |
 
 ### 平台说明与系统权限
 
@@ -157,6 +158,7 @@ docs/               产品与界面规范、发布指南及平台配置文档
 | [发布指南](docs/RELEASING.md) | 构建脚本、GitHub Actions 发布流程、macOS 自签名与排障验收 |
 | [Windows 便携版说明](docs/WINDOWS_PORTABLE.md) | 便携 ZIP 目录结构、WebView2 要求与升级方式 |
 | [Tesseract 安装指南](docs/TESSERACT_SETUP.md) | Linux 与可选 macOS 构建下的 Tesseract OCR 安装与排障 |
+| [v0.0.1 发布说明](docs/releases/v0.0.1.md) | 首版功能概览、下载方式与校验说明 |
 
 ---
 
