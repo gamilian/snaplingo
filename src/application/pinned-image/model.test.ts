@@ -18,6 +18,7 @@ import {
   getPinnedOpacityPreset,
   getPinnedTransformStyle,
   getPinnedZoomFromWheel,
+  getPinnedZoomFromWheelDelta,
   isPinnedMagnifierShortcut,
   isClosePinnedImageDoubleClick,
   isResetPinnedImagePointer,
@@ -42,8 +43,16 @@ describe('pinned image controls', () => {
   it('zooms pinned images with wheel direction and clamps the range', () => {
     expect(getPinnedZoomFromWheel(1, -1)).toBe(1.1);
     expect(getPinnedZoomFromWheel(1, 1)).toBe(0.9);
-    expect(getPinnedZoomFromWheel(7.95, -1)).toBe(8);
+    expect(getPinnedZoomFromWheel(1.95, -1)).toBe(2);
     expect(getPinnedZoomFromWheel(0.1, 1)).toBe(0.1);
+  });
+
+  it('scales pinned wheel zoom proportionally for smooth trackpad input and caps at 200 percent', () => {
+    expect(getPinnedZoomFromWheelDelta(1, -20)).toBe(1.02);
+    expect(getPinnedZoomFromWheelDelta(1.02, 20)).toBe(1);
+    expect(getPinnedZoomFromWheelDelta(1.99, -20)).toBe(2);
+    expect(getPinnedZoomFromWheelDelta(0.1, 20)).toBe(0.1);
+    expect(getPinnedZoomFromWheelDelta(1, 0)).toBe(1);
   });
 
   it('maps keyboard shortcuts to pinned zoom actions', () => {
@@ -510,7 +519,7 @@ describe('pinned image controls', () => {
       width: 1800,
       height: 900,
     });
-    expect(getPinnedDisplaySize({ width: 900, height: 450 }, 8)).toEqual({ width: 4096, height: 2048 });
+    expect(getPinnedDisplaySize({ width: 900, height: 450 }, 2)).toEqual({ width: 1800, height: 900 });
     expect(getPinnedDisplaySize({ width: 300, height: 200 }, 0.1)).toEqual({ width: 30, height: 20 });
   });
 

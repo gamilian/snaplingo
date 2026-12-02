@@ -45,6 +45,7 @@ import {
   getCaptureEditorToolbarClassName,
 } from "./capturePresentation";
 import type { Point } from "./types";
+import { useLocalizedText } from '../useLocalizedText';
 
 interface CaptureEditorToolbarProps {
   toolbarRef?: RefObject<HTMLDivElement>;
@@ -97,46 +98,46 @@ interface AnnotationToolButton {
 const ANNOTATION_TOOL_BUTTONS: AnnotationToolButton[] = [
   {
     tool: "pen",
-    title: "Pencil",
-    ariaLabel: "Draw freehand annotation",
+    title: "画笔",
+    ariaLabel: "绘制自由线条",
     icon: <PenIcon />,
   },
   {
     tool: "text",
-    title: "Text",
-    ariaLabel: "Add text annotation",
+    title: "文字",
+    ariaLabel: "添加文字标注",
     icon: <TextIcon />,
   },
   {
     tool: "eraser",
-    title: "Eraser",
-    ariaLabel: "Erase annotation",
+    title: "橡皮擦",
+    ariaLabel: "擦除标注",
     icon: <EraserIcon />,
   },
-  { tool: "highlight", title: "Highlighter", ariaLabel: "Draw highlight annotation", icon: <EffectIcon kind="highlight" /> },
+  { tool: "highlight", title: "荧光笔", ariaLabel: "绘制荧光标注", icon: <EffectIcon kind="highlight" /> },
 ];
 
 const REDACTION_TOOLS: AnnotationToolButton[] = [
   {
     tool: "mosaic",
-    title: "Mosaic",
-    ariaLabel: "Draw mosaic annotation",
+    title: "马赛克",
+    ariaLabel: "绘制马赛克",
     icon: <MosaicIcon />,
   },
-  { tool: "blur", title: "Blur", ariaLabel: "Paint blur annotation", icon: <EffectIcon kind="blur" /> },
+  { tool: "blur", title: "模糊", ariaLabel: "涂抹模糊效果", icon: <EffectIcon kind="blur" /> },
 ];
 
 const SHAPE_TOOLS: AnnotationToolButton[] = [
   {
     tool: "rectangle",
-    title: "Rectangle",
-    ariaLabel: "Draw rectangle annotation",
+    title: "矩形",
+    ariaLabel: "绘制矩形标注",
     icon: <RectangleIcon />,
   },
   {
     tool: "ellipse",
-    title: "Ellipse / circle",
-    ariaLabel: "Draw ellipse or circle annotation",
+    title: "椭圆或圆形",
+    ariaLabel: "绘制椭圆或圆形标注",
     icon: <EllipseIcon />,
   },
 ];
@@ -144,14 +145,14 @@ const SHAPE_TOOLS: AnnotationToolButton[] = [
 const ARROW_TOOLS: AnnotationToolButton[] = [
   {
     tool: "arrow",
-    title: "Arrow",
-    ariaLabel: "Draw arrow annotation",
+    title: "箭头",
+    ariaLabel: "绘制箭头标注",
     icon: <ArrowIcon />,
   },
   {
     tool: "line",
-    title: "Line",
-    ariaLabel: "Draw line annotation",
+    title: "直线",
+    ariaLabel: "绘制直线标注",
     icon: <LineIcon />,
   },
 ];
@@ -191,6 +192,7 @@ export function CaptureEditorToolbar({
   onPin,
   onFavorite,
 }: CaptureEditorToolbarProps) {
+  const tr = useLocalizedText();
   const primaryModifier = /Mac|iPhone|iPad|iPod/i.test(navigator.platform)
     ? 'Cmd'
     : 'Ctrl';
@@ -216,7 +218,7 @@ export function CaptureEditorToolbar({
   const hasCornerControl = roundableTypes.includes(activeAnnotationTool ?? '') || roundableTypes.includes(selectedAnnotationType ?? '');
   const hasBlurControl = activeAnnotationTool === 'blur' || selectedAnnotationType === 'blur';
   const sizeValue = isTextSizingActive ? textFontSize : annotationStyle.strokeWidth;
-  const sizeLabel = isTextSizingActive ? 'Text font size' : 'Annotation stroke width';
+  const sizeLabel = isTextSizingActive ? tr('文字字号') : tr('标注线宽');
   const [red, green, blue] = annotationStyle.color.slice(0, 3).map((channel) => {
     const value = channel / 255;
     return value <= 0.04045 ? value / 12.92 : ((value + 0.055) / 1.055) ** 2.4;
@@ -304,7 +306,7 @@ export function CaptureEditorToolbar({
       if (mutationId !== colorPresetMutationIdRef.current) return;
       setVisibleColorPresets(previousColors);
       setSelectedColorPresetIndex(previousSelectedIndex);
-      setColorPresetError("颜色预设保存失败，请重试。");
+      setColorPresetError(tr("颜色预设保存失败，请重试。"));
     }
   };
   const addColorPreset = () => {
@@ -335,7 +337,7 @@ export function CaptureEditorToolbar({
   };
 
   const quickPropertiesAbove = position.y + 92 * uiScale > window.innerHeight;
-  const toolLabel = activeAnnotationTool ? ({ rectangle: '矩形', ellipse: '椭圆', arrow: '箭头', line: '直线', pen: '画笔', highlight: '荧光笔', 'region-highlight': '区域高亮', blur: '模糊', spotlight: '聚光灯', mosaic: '马赛克', text: '文字', eraser: '橡皮擦' })[activeAnnotationTool] : '标注';
+  const toolLabel = activeAnnotationTool ? ({ rectangle: tr("矩形"), ellipse: tr("椭圆"), arrow: tr("箭头"), line: tr("直线"), pen: tr("画笔"), highlight: tr("荧光笔"), 'region-highlight': tr("区域高亮"), blur: tr("模糊"), spotlight: tr("聚光灯"), mosaic: tr("马赛克"), text: tr("文字"), eraser: tr("橡皮擦") })[activeAnnotationTool] : tr("标注");
 
   return (
     <div
@@ -361,9 +363,9 @@ export function CaptureEditorToolbar({
       <IconActionButton
         className={getCaptureEditorIconButtonClassName(!activeAnnotationTool)}
         disabled={isRenderingOutput}
-        title="Select and move"
+        title={tr('选择并移动')}
         tooltipPlacement="bottom"
-        aria-label="Select and move"
+        aria-label={tr('选择并移动')}
         onClick={() => {
           setOpenPicker(null);
           onSelectMove();
@@ -372,7 +374,7 @@ export function CaptureEditorToolbar({
         <PointerIcon />
       </IconActionButton>
       <ToolGroupButton
-        label="Shapes"
+        label={tr('形状')}
         groupIcon={<ShapeGroupIcon />}
         primaryTool={primaryShapeTool}
         tools={SHAPE_TOOLS}
@@ -383,7 +385,7 @@ export function CaptureEditorToolbar({
         onToggle={() => togglePicker("shape")}
       />
       <ToolGroupButton
-        label="Arrows and lines"
+        label={tr('箭头与线条')}
         groupIcon={<ArrowIcon />}
         primaryTool={primaryArrowTool}
         tools={ARROW_TOOLS}
@@ -394,7 +396,7 @@ export function CaptureEditorToolbar({
         onToggle={() => togglePicker("arrow")}
       />
       <ToolGroupButton
-        label="Mosaic / Blur"
+        label={tr('马赛克与模糊')}
         groupIcon={primaryRedactionTool.icon}
         primaryTool={primaryRedactionTool}
         tools={REDACTION_TOOLS}
@@ -411,9 +413,9 @@ export function CaptureEditorToolbar({
             activeAnnotationTool === button.tool,
           )}
           disabled={isRenderingOutput}
-          title={button.title}
+          title={tr(button.title)}
           tooltipPlacement="bottom"
-          aria-label={button.ariaLabel}
+          aria-label={tr(button.ariaLabel)}
           onClick={() => {
             setOpenPicker(null);
             onToggleAnnotationTool(button.tool);
@@ -426,9 +428,9 @@ export function CaptureEditorToolbar({
       <IconActionButton
         className={getCaptureEditorIconButtonClassName(false)}
         disabled={isRenderingOutput || !canUndo}
-        title={`Undo (${primaryModifier}+Z)`}
+        title={tr('撤销 ({0}+Z)', primaryModifier)}
         tooltipPlacement="bottom"
-        aria-label="Undo annotation"
+        aria-label={tr('撤销标注')}
         onClick={onUndo}
       >
         <UndoIcon />
@@ -436,9 +438,9 @@ export function CaptureEditorToolbar({
       <IconActionButton
         className={getCaptureEditorIconButtonClassName(false)}
         disabled={isRenderingOutput || !canRedo}
-        title={`Redo (${primaryModifier}+Y)`}
+        title={tr('重做 ({0}+Y)', primaryModifier)}
         tooltipPlacement="bottom"
-        aria-label="Redo annotation"
+        aria-label={tr('重做标注')}
         onClick={onRedo}
       >
         <RedoIcon />
@@ -448,8 +450,8 @@ export function CaptureEditorToolbar({
         type="button"
         className={getCaptureEditorCommandButtonClassName()}
         disabled={isRenderingOutput}
-        title="Cancel (Esc)"
-        aria-label="Cancel capture"
+        title={tr('取消 (Esc)')}
+        aria-label={tr('取消截图')}
         onClick={() => {
           void onCancel();
         }}
@@ -460,8 +462,8 @@ export function CaptureEditorToolbar({
         <IconActionButton
           className={getCaptureEditorIconButtonClassName(openPicker === "properties")}
           disabled={isRenderingOutput}
-          title="Annotation properties"
-          aria-label="Annotation properties"
+          title={tr('标注属性')}
+          aria-label={tr('标注属性')}
           aria-expanded={openPicker === "properties"}
           onClick={() => togglePicker("properties")}
         >
@@ -473,32 +475,32 @@ export function CaptureEditorToolbar({
           className="absolute left-0 flex w-full flex-wrap items-center gap-2 rounded-md border border-line bg-surface px-3 py-2 text-xs text-ink shadow-lg"
           style={quickPropertiesAbove ? { bottom: 'calc(100% + 56px)' } : { top: 'calc(100% + 56px)' }}
           role="group"
-          aria-label="Annotation properties"
+          aria-label={tr('标注属性')}
         >
           {isTextSizingActive && <>
             <select
               className="h-7 max-w-[220px] rounded border border-line bg-surface px-2 text-xs"
-              aria-label="Annotation font family"
+              aria-label={tr('标注字体')}
               value={annotationStyle.fontFamily ?? ''}
               onChange={(event) => onApplyAnnotationStyle({ ...annotationStyle, fontFamily: event.currentTarget.value }, textFontSize)}
             >
-              <option value="">默认字体</option>
+              <option value="">{tr("默认字体")}</option>
               {fontFamilies.map((family) => <option key={family} value={family}>{family}</option>)}
             </select>
-            <button type="button" className={`h-7 w-7 rounded border border-line font-bold hover:bg-raised ${annotationStyle.bold ? 'bg-accent-soft text-accent-text' : ''}`} aria-label="Bold annotation text" aria-pressed={annotationStyle.bold ?? false} onClick={() => onApplyAnnotationStyle({ ...annotationStyle, bold: !annotationStyle.bold }, textFontSize)}><BoldIcon className="mx-auto h-4 w-4" /></button>
-            <button type="button" className={`h-7 w-7 rounded border border-line italic hover:bg-raised ${annotationStyle.italic ? 'bg-accent-soft text-accent-text' : ''}`} aria-label="Italic annotation text" aria-pressed={annotationStyle.italic ?? false} onClick={() => onApplyAnnotationStyle({ ...annotationStyle, italic: !annotationStyle.italic }, textFontSize)}>I</button>
+            <button type="button" className={`h-7 w-7 rounded border border-line font-bold hover:bg-raised ${annotationStyle.bold ? 'bg-accent-soft text-accent-text' : ''}`} aria-label={tr('加粗标注文字')} aria-pressed={annotationStyle.bold ?? false} onClick={() => onApplyAnnotationStyle({ ...annotationStyle, bold: !annotationStyle.bold }, textFontSize)}><BoldIcon className="mx-auto h-4 w-4" /></button>
+            <button type="button" className={`h-7 w-7 rounded border border-line italic hover:bg-raised ${annotationStyle.italic ? 'bg-accent-soft text-accent-text' : ''}`} aria-label={tr('倾斜标注文字')} aria-pressed={annotationStyle.italic ?? false} onClick={() => onApplyAnnotationStyle({ ...annotationStyle, italic: !annotationStyle.italic }, textFontSize)}>I</button>
             <div className="flex items-center gap-1">
-              <button type="button" className="h-7 w-7 rounded border border-line hover:bg-raised" aria-label="Decrease text font size" onClick={() => { const size = nextTextFontSize(textFontSize, 'decrease', 2); onApplyAnnotationStyle(annotationStyle, size); if (textDraftActive) onTextDraftFontSizeChange(size); }}><MinusIcon className="mx-auto h-4 w-4" /></button>
+              <button type="button" className="h-7 w-7 rounded border border-line hover:bg-raised" aria-label={tr('减小字号')} onClick={() => { const size = nextTextFontSize(textFontSize, 'decrease', 2); onApplyAnnotationStyle(annotationStyle, size); if (textDraftActive) onTextDraftFontSizeChange(size); }}><MinusIcon className="mx-auto h-4 w-4" /></button>
               <span className="min-w-7 text-center tabular-nums">{textFontSize}</span>
-              <button type="button" className="h-7 w-7 rounded border border-line hover:bg-raised" aria-label="Increase text font size" onClick={() => { const size = nextTextFontSize(textFontSize, 'increase', 2); onApplyAnnotationStyle(annotationStyle, size); if (textDraftActive) onTextDraftFontSizeChange(size); }}><PlusIcon className="mx-auto h-4 w-4" /></button>
+              <button type="button" className="h-7 w-7 rounded border border-line hover:bg-raised" aria-label={tr('增大字号')} onClick={() => { const size = nextTextFontSize(textFontSize, 'increase', 2); onApplyAnnotationStyle(annotationStyle, size); if (textDraftActive) onTextDraftFontSizeChange(size); }}><PlusIcon className="mx-auto h-4 w-4" /></button>
             </div>
           </>}
-          {hasBlurControl && <label className="flex items-center gap-2">模糊强度
-            <input type="range" min={MIN_BLUR_RADIUS} max={MAX_BLUR_RADIUS} step={1} value={annotationStyle.blurRadius ?? DEFAULT_BLUR_RADIUS} aria-label="Annotation blur radius" onInput={(event) => onApplyAnnotationStyle({ ...annotationStyle, blurRadius: Number(event.currentTarget.value) }, textFontSize)} />
+          {hasBlurControl && <label className="flex items-center gap-2">{tr("模糊强度")}
+            <input type="range" min={MIN_BLUR_RADIUS} max={MAX_BLUR_RADIUS} step={1} value={annotationStyle.blurRadius ?? DEFAULT_BLUR_RADIUS} aria-label={tr('标注模糊半径')} onInput={(event) => onApplyAnnotationStyle({ ...annotationStyle, blurRadius: Number(event.currentTarget.value) }, textFontSize)} />
             <span>{annotationStyle.blurRadius ?? DEFAULT_BLUR_RADIUS}</span>
           </label>}
-          {hasCornerControl && <label className="flex items-center gap-2">圆角
-            <input type="range" min={0} max={100} step={1} value={annotationStyle.cornerRadius ?? 0} aria-label="Annotation corner radius" onInput={(event) => onApplyAnnotationStyle({ ...annotationStyle, cornerRadius: Number(event.currentTarget.value) }, textFontSize)} />
+          {hasCornerControl && <label className="flex items-center gap-2">{tr("圆角")}
+            <input type="range" min={0} max={100} step={1} value={annotationStyle.cornerRadius ?? 0} aria-label={tr('标注圆角半径')} onInput={(event) => onApplyAnnotationStyle({ ...annotationStyle, cornerRadius: Number(event.currentTarget.value) }, textFontSize)} />
             <span>{annotationStyle.cornerRadius ?? 0}</span>
           </label>}
         </div>
@@ -508,21 +510,21 @@ export function CaptureEditorToolbar({
         className={getCaptureEditorCommandButtonClassName()}
         disabled={isRenderingOutput}
         title="OCR"
-        aria-label="Run OCR"
+        aria-label={tr('运行 OCR')}
         onClick={() => {
           void onRunOcr();
         }}
       >
         OCR
       </button>
-      <button type="button" className={getCaptureEditorCommandButtonClassName()} disabled={isRenderingOutput} title="长截图" aria-label="Start scrolling capture" onClick={() => { void onBeginScrollingCapture(); }}>长截图</button>
-      <button type="button" className={getCaptureEditorCommandButtonClassName()} disabled={isRenderingOutput || !canUndo} title="清空标注（Ctrl/Cmd+Alt+Backspace）" aria-label="Clear annotations" onClick={onClear}>清空</button>
+      <button type="button" className={getCaptureEditorCommandButtonClassName()} disabled={isRenderingOutput} title={tr("长截图")} aria-label={tr('开始长截图')} onClick={() => { void onBeginScrollingCapture(); }}>{tr("长截图")}</button>
+      <button type="button" className={getCaptureEditorCommandButtonClassName()} disabled={isRenderingOutput || !canUndo} title={tr("清空标注（Ctrl/Cmd+Alt+Backspace）")} aria-label={tr('清除标注')} onClick={onClear}>{tr("清空")}</button>
       <button
         type="button"
         className={getCaptureEditorCommandButtonClassName("icon")}
         disabled={isRenderingOutput}
-        title="Add to favorites"
-        aria-label="Add capture to favorites"
+        title={tr('添加到收藏夹')}
+        aria-label={tr('收藏截图')}
         onClick={() => void onFavorite()}
       >
         <FavoriteIcon />
@@ -531,8 +533,8 @@ export function CaptureEditorToolbar({
         type="button"
         className={getCaptureEditorCommandButtonClassName("icon")}
         disabled={isRenderingOutput}
-        title={`贴图（F3 / ${primaryModifier}+T）`}
-        aria-label="Pin capture"
+        title={tr("贴图（F3 / {0}+T）", primaryModifier)}
+        aria-label={tr('固定截图')}
         onClick={() => void onPin()}
       >
         <PinIcon />
@@ -541,8 +543,8 @@ export function CaptureEditorToolbar({
         type="button"
         className={getCaptureEditorCommandButtonClassName("icon")}
         disabled={isRenderingOutput}
-        title={`Save (${primaryModifier}+S, Shift-click for quick save)`}
-        aria-label="Save selection"
+        title={tr('保存 ({0}+S，按住 Shift 点按可快速保存)', primaryModifier)}
+        aria-label={tr('保存选区')}
         onClick={handleSaveClick}
       >
         <SaveIcon />
@@ -551,31 +553,31 @@ export function CaptureEditorToolbar({
         type="button"
         className={getCaptureEditorCommandButtonClassName("primary")}
         disabled={isRenderingOutput}
-        title={`Copy (${primaryModifier}+C)`}
-        aria-label="Copy selection"
+        title={tr('复制 ({0}+C)', primaryModifier)}
+        aria-label={tr('复制选区')}
         onClick={() => {
           void onCopy();
         }}
       >
         <CopyIcon />
       </button>
-      <div className="capture-quick-properties" role="group" aria-label="标注快捷属性" style={quickPropertiesAbove ? { bottom: 'calc(100% + 8px)' } : { top: 'calc(100% + 8px)' }}>
+      <div className="capture-quick-properties" role="group" aria-label={tr("标注快捷属性")} style={quickPropertiesAbove ? { bottom: 'calc(100% + 8px)' } : { top: 'calc(100% + 8px)' }}>
         <span className="font-semibold text-accent">{toolLabel}</span>
         <div className="capture-quick-colors">
-          {visibleColorPresets.slice(0, 5).map((color, index) => <button key={index} type="button" className="capture-quick-color" style={{ backgroundColor: annotationColorToCss(color) }} aria-label={`选择颜色 ${annotationColorToHex(color)}`} aria-pressed={annotationColorsEqual(color, annotationStyle.color)} disabled={isRenderingOutput} onClick={() => applyColor(color)} />)}
+          {visibleColorPresets.slice(0, 5).map((color, index) => <button key={index} type="button" className="capture-quick-color" style={{ backgroundColor: annotationColorToCss(color) }} aria-label={tr("选择颜色 {0}", annotationColorToHex(color))} aria-pressed={annotationColorsEqual(color, annotationStyle.color)} disabled={isRenderingOutput} onClick={() => applyColor(color)} />)}
         </div>
       <div className="relative flex h-7 shrink-0">
         <IconActionButton
           className="h-7 shrink-0 rounded-md disabled:cursor-not-allowed disabled:opacity-40"
           disabled={isRenderingOutput}
-          title="Annotation color"
+          title={tr('标注颜色')}
           tooltipPlacement="bottom"
-          aria-label="Annotation color"
+          aria-label={tr('标注颜色')}
           aria-haspopup="dialog"
           aria-expanded={openPicker === "color"}
           onClick={openColorPicker}
         >
-          <span className="capture-quick-palette"><span />调色板</span>
+          <span className="capture-quick-palette"><span />{tr("调色板")}</span>
         </IconActionButton>
         {openPicker === "color" && (
           <ColorPickerPopover
@@ -597,7 +599,7 @@ export function CaptureEditorToolbar({
         )}
       </div>
       <div className="flex shrink-0 items-center gap-1.5 pl-1 pr-0.5">
-        <span>{isTextSizingActive ? '字号' : '粗细'}</span>
+        <span>{isTextSizingActive ? tr("字号") : tr("粗细")}</span>
         <input
           className="h-7 w-[86px] accent-accent disabled:opacity-40"
           type="range"
@@ -657,12 +659,12 @@ export function CaptureEditorToolbar({
           color: annotationStyle.filled ? filledLabelColor : 'rgb(var(--ink))',
         }}
         disabled={isRenderingOutput || !isFillModeActive}
-        title="Fill shape"
-        aria-label="Fill shape"
+        title={tr('填充形状')}
+        aria-label={tr('填充形状')}
         aria-pressed={annotationStyle.filled}
         onClick={() => onApplyAnnotationStyle({ ...annotationStyle, filled: !annotationStyle.filled }, textFontSize)}
       >
-        {annotationStyle.filled ? '填充模式' : '边框模式'}
+        {annotationStyle.filled ? tr("填充模式") : tr("边框模式")}
       </button>
 
       </div>
@@ -695,6 +697,7 @@ function ColorPickerPopover({
   onReplace: () => void;
   onDelete: () => void;
 }) {
+  const tr = useLocalizedText();
   const systemPaletteInputRef = useRef<HTMLInputElement>(null);
   const draftAnnotationColor = annotationColorFromHex(draftColor);
   const duplicateIndex = draftAnnotationColor
@@ -718,14 +721,14 @@ function ColorPickerPopover({
         opensUpward ? "bottom-[calc(100%+3px)]" : "top-[calc(100%+3px)]"
       }`}
       role="dialog"
-      aria-label="Annotation colors"
+      aria-label={tr('标注颜色面板')}
     >
       <div className="mb-2.5 flex items-center justify-between gap-3">
-        <span className="text-label font-semibold text-ink">颜色</span>
+        <span className="text-label font-semibold text-ink">{tr("颜色")}</span>
         <button
           type="button"
           className="flex h-5 w-5 items-center justify-center rounded text-title font-normal text-faint hover:bg-raised hover:text-ink"
-          aria-label="Close color palette"
+          aria-label={tr('关闭调色板')}
           onClick={onClose}
         >
           <CloseIcon className="mx-auto h-4 w-4" />
@@ -733,7 +736,7 @@ function ColorPickerPopover({
       </div>
 
       {colors.length > 0 ? (
-        <div className="grid grid-cols-7 gap-1.5" aria-label="Preset colors">
+        <div className="grid grid-cols-7 gap-1.5" aria-label={tr('预设颜色')}>
           {colors.map((color, index) => {
             const hexColor = annotationColorToHex(color);
             return (
@@ -747,7 +750,7 @@ function ColorPickerPopover({
                 }`}
                 style={{ backgroundColor: annotationColorToCss(color) }}
                 title={hexColor}
-                aria-label={`Use preset ${hexColor}`}
+                aria-label={tr('使用预设颜色 {0}', hexColor)}
                 onClick={() => onSelect(color, index)}
               />
             );
@@ -755,7 +758,7 @@ function ColorPickerPopover({
         </div>
       ) : (
         <div className="rounded-md border border-dashed border-line px-3 py-4 text-center text-hint font-normal text-faint">
-          暂无预设颜色
+          {tr("暂无预设颜色")}
         </div>
       )}
 
@@ -763,7 +766,7 @@ function ColorPickerPopover({
         <button
           type="button"
           className="flex h-full w-full items-center gap-2 rounded-md border border-line bg-sunken px-2.5 text-left text-hint font-semibold text-ink hover:bg-raised"
-          aria-label="Open system color palette"
+          aria-label={tr('打开系统调色板')}
           aria-haspopup="dialog"
           onClick={() => systemPaletteInputRef.current?.click()}
         >
@@ -775,7 +778,7 @@ function ColorPickerPopover({
             }}
             aria-hidden="true"
           />
-          <span className="flex-1">系统调色板</span>
+          <span className="flex-1">{tr("系统调色板")}</span>
           <span className="font-mono text-hint text-faint">
             {draftColor}
           </span>
@@ -786,7 +789,7 @@ function ColorPickerPopover({
           type="color"
           value={draftColor}
           tabIndex={-1}
-          aria-label="Color palette"
+          aria-label={tr('调色板')}
           onInput={(event) => onDraftChange(event.currentTarget.value)}
         />
       </div>
@@ -796,28 +799,28 @@ function ColorPickerPopover({
           type="button"
           className="h-7 rounded-md border border-line bg-surface text-hint font-semibold text-muted hover:bg-sunken disabled:cursor-not-allowed disabled:opacity-35"
           disabled={!canAdd}
-          aria-label="Add preset color"
+          aria-label={tr('添加预设颜色')}
           onClick={onAdd}
         >
-          新增
+          {tr("新增")}
         </button>
         <button
           type="button"
           className="h-7 rounded-md border border-line bg-surface text-hint font-semibold text-muted hover:bg-sunken disabled:cursor-not-allowed disabled:opacity-35"
           disabled={!canReplace}
-          aria-label="Replace selected preset"
+          aria-label={tr('替换所选预设颜色')}
           onClick={onReplace}
         >
-          修改
+          {tr("修改")}
         </button>
         <button
           type="button"
           className="h-7 rounded-md border border-red-200 bg-surface text-hint font-semibold text-red-600 hover:bg-red-50 disabled:cursor-not-allowed disabled:opacity-35"
           disabled={selectedIndex === null}
-          aria-label="Delete selected preset"
+          aria-label={tr('删除所选预设颜色')}
           onClick={onDelete}
         >
-          删除
+          {tr("删除")}
         </button>
       </div>
       {error && (
@@ -1013,6 +1016,7 @@ function ToolPicker({
   activeTool: AnnotationTool | null;
   onSelect: (tool: AnnotationTool) => void;
 }) {
+  const tr = useLocalizedText();
   return (
     <div
       className="absolute left-0 top-[calc(100%+6px)] z-10 flex min-w-max gap-1 rounded-md border border-line bg-surface p-1 shadow-float"
@@ -1025,9 +1029,9 @@ function ToolPicker({
           className={getCaptureEditorIconButtonClassName(
             activeTool === tool.tool,
           )}
-          title={tool.title}
+          title={tr(tool.title)}
           tooltipPlacement="bottom"
-          aria-label={tool.ariaLabel}
+          aria-label={tr(tool.ariaLabel)}
           onClick={() => onSelect(tool.tool)}
         >
           {tool.icon}

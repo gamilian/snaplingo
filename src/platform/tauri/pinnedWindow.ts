@@ -6,11 +6,15 @@ import {
 import { getCurrentWebviewWindow } from '@tauri-apps/api/webviewWindow';
 import type { PinnedWindowPort } from '../../application/pinned-image/ports';
 let resizeTail = Promise.resolve();
+let resizeRevision = 0;
 let currentBottomInset = 0;
 
 export const pinnedWindow: PinnedWindowPort = {
   resize(width, height, bottomInset = 0) {
+    const revision = ++resizeRevision;
     const operation = resizeTail.then(async () => {
+      // Keep the latest pending gesture sample while a native resize is in flight.
+      if (revision !== resizeRevision) return;
       const window = getCurrentWindow();
       const [position, size, scale] = await Promise.all([window.outerPosition(), window.outerSize(), window.scaleFactor()]);
       await window.setSize(new LogicalSize(width, height));

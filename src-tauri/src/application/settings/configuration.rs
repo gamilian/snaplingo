@@ -185,7 +185,7 @@ impl SettingsConfiguration {
     }
 
     fn normalized_snapshot(&self, mut snapshot: SettingsSnapshot) -> SettingsSnapshot {
-        if snapshot.general.language != "zh-CN" {
+        if !matches!(snapshot.general.language.as_str(), "zh-CN" | "en") {
             snapshot.general.language = "zh-CN".to_string();
         }
         if !matches!(snapshot.general.theme.as_str(), "system" | "light" | "dark") {
@@ -532,13 +532,28 @@ mod settings_configuration_tests {
     }
 
     #[test]
-    fn unsupported_interface_languages_fall_back_to_simplified_chinese() {
+    fn supported_interface_languages_persist() {
         let store = Arc::new(SqliteConfigStore::new_in_memory());
         let configuration = SettingsConfiguration::new(store);
 
         let updated = configuration
             .update_general(GeneralSettings {
                 language: "en".to_string(),
+                ..GeneralSettings::default()
+            })
+            .unwrap();
+
+        assert_eq!(updated.general.language, "en");
+    }
+
+    #[test]
+    fn unsupported_interface_languages_fall_back_to_simplified_chinese() {
+        let store = Arc::new(SqliteConfigStore::new_in_memory());
+        let configuration = SettingsConfiguration::new(store);
+
+        let updated = configuration
+            .update_general(GeneralSettings {
+                language: "unsupported".to_string(),
                 ..GeneralSettings::default()
             })
             .unwrap();

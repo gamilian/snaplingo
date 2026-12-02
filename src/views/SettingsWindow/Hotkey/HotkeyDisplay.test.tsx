@@ -37,7 +37,7 @@ describe('HotkeyDisplay', () => {
     try {
       await act(async () => root.render(createElement(HotkeyDisplay, { value })));
       expect(Array.from(container.querySelectorAll('kbd'), (key) => key.textContent)).toEqual(['Shift', 'Alt', 'Ctrl', 'Win']);
-      expect(Array.from(container.querySelectorAll('kbd.text-ink'), (key) => key.textContent)).toEqual(keys);
+      expect(Array.from(container.querySelectorAll('kbd.hotkey-modifier-active'), (key) => key.textContent)).toEqual(keys);
     } finally {
       await act(async () => root.unmount());
     }
@@ -49,7 +49,9 @@ describe('HotkeyDisplay', () => {
     const root = createRoot(container);
     try {
       await act(async () => root.render(createElement(HotkeyDisplay, { value: '⇧⌥⌘F1' })));
-      expect(container.textContent).toBe('⇧⌥⌘⌃F1');
+      expect(container.querySelectorAll('kbd.hotkey-modifier')).toHaveLength(4);
+      expect(container.querySelectorAll('kbd.hotkey-modifier-active')).toHaveLength(3);
+      expect(Array.from(container.querySelectorAll('kbd.hotkey-modifier-active'), (key) => key.textContent)).toEqual(['⇧', '⌥', '⌘']);
     } finally {
       await act(async () => root.unmount());
     }
@@ -62,8 +64,8 @@ describe('HotkeyDisplay', () => {
     const onClick = vi.fn();
     try {
       await act(async () => root.render(createElement(HotkeyDisplay, { value: '⇧⌥⌘F1', isRecording: true, onClick })));
-      expect(container.querySelectorAll('kbd.text-faint')).toHaveLength(4);
-      expect(container.querySelectorAll('kbd.text-ink')).toHaveLength(0);
+      expect(container.querySelectorAll('kbd:not(.hotkey-modifier-active)')).toHaveLength(4);
+      expect(container.querySelectorAll('kbd.hotkey-modifier-active')).toHaveLength(0);
       expect(container.textContent).toContain('按下快捷键...');
       expect(container.textContent).not.toContain('F1');
       const button = container.querySelector('button')!;

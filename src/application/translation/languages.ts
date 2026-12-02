@@ -40,10 +40,10 @@ function inferredSourceLanguage(text: string, sourceLang: string) {
   return CHINESE_TEXT_PATTERN.test(text) ? 'zh-CN' : 'en';
 }
 
-export function getTranslationLanguageSelectLabel(languageCode: string) {
+export function getTranslationLanguageSelectLabel(languageCode: string, interfaceLanguage?: string) {
   const language = languageByCode(languageCode);
   if (!language) return languageCode;
-  return `${language.chineseName} ${language.englishName}`;
+  return interfaceLanguage === 'en' ? language.englishName : `${language.chineseName} ${language.englishName}`;
 }
 
 export function getTranslationLanguageDisplayName(languageCode: string) {

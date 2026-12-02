@@ -23,6 +23,15 @@ const SETTINGS_ID: &str = "settings";
 const ABOUT_ID: &str = "about";
 const QUIT_ID: &str = "quit";
 
+pub(crate) fn interface_language(app: &tauri::AppHandle) -> String {
+    app.state::<crate::AppState>()
+        .settings
+        .configuration
+        .snapshot()
+        .map(|snapshot| snapshot.general.language)
+        .unwrap_or_else(|_| "zh-CN".to_string())
+}
+
 pub(crate) fn set_capture_ocr_status(
     app: &tauri::AppHandle,
     status: Option<crate::application::capture::CaptureOcrStatus>,
@@ -31,18 +40,37 @@ pub(crate) fn set_capture_ocr_status(
     let Some(tray) = app.tray_by_id(TRAY_ID) else {
         return;
     };
+    let english = interface_language(app) == "en";
     let (title, tooltip) = match status {
-        Some(CaptureOcrStatus::Recognizing) => {
-            ("OCR…", "SnapLingo — Recognizing text…".to_string())
-        }
+        Some(CaptureOcrStatus::Recognizing) => (
+            "OCR…",
+            if english {
+                "SnapLingo — Recognizing text…"
+            } else {
+                "SnapLingo — 正在识别文本…"
+            }
+            .to_string(),
+        ),
         Some(CaptureOcrStatus::Copied { language }) => (
             "✓",
-            match language {
-                Some(language) => format!("SnapLingo — Text copied · OCR language: {language}"),
-                None => "SnapLingo — Text copied".to_string(),
+            match (english, language) {
+                (true, Some(language)) => {
+                    format!("SnapLingo — Text copied · OCR language: {language}")
+                }
+                (true, None) => "SnapLingo — Text copied".to_string(),
+                (false, Some(language)) => format!("SnapLingo — 已复制文本 · OCR 语言：{language}"),
+                (false, None) => "SnapLingo — 已复制文本".to_string(),
             },
         ),
-        Some(CaptureOcrStatus::Failed) => ("!", "SnapLingo — OCR failed".to_string()),
+        Some(CaptureOcrStatus::Failed) => (
+            "!",
+            if english {
+                "SnapLingo — OCR failed"
+            } else {
+                "SnapLingo — OCR 识别失败"
+            }
+            .to_string(),
+        ),
         None => ("", "SnapLingo".to_string()),
     };
     if let Err(error) = tray
@@ -72,16 +100,17 @@ pub(crate) fn menu_action_for_id(id: &str) -> Option<AppAction> {
 }
 
 pub(crate) fn setup_menu_bar(app: &tauri::App) -> Result<(), String> {
-    let screenshot = menu_item(app, SCREENSHOT_ID, "截图")?;
-    let screenshot_ocr = menu_item(app, SCREENSHOT_OCR_ID, "截图 OCR")?;
-    let file_ocr = menu_item(app, FILE_OCR_ID, "上传图片 OCR")?;
-    let translate_selection = menu_item(app, TRANSLATE_SELECTION_ID, "划词翻译")?;
-    let screenshot_translate = menu_item(app, SCREENSHOT_TRANSLATE_ID, "截图翻译")?;
-    let show_translation = menu_item(app, SHOW_TRANSLATION_ID, "显示翻译窗口")?;
-    let history = menu_item(app, HISTORY_ID, "资料库…")?;
-    let settings = menu_item(app, SETTINGS_ID, "设置…")?;
-    let about = menu_item(app, ABOUT_ID, "关于 SnapLingo")?;
-    let quit = menu_item(app, QUIT_ID, "退出 SnapLingo")?;
+    let language = interface_language(&app.handle());
+    let screenshot = menu_item(app, SCREENSHOT_ID, &language)?;
+    let screenshot_ocr = menu_item(app, SCREENSHOT_OCR_ID, &language)?;
+    let file_ocr = menu_item(app, FILE_OCR_ID, &language)?;
+    let translate_selection = menu_item(app, TRANSLATE_SELECTION_ID, &language)?;
+    let screenshot_translate = menu_item(app, SCREENSHOT_TRANSLATE_ID, &language)?;
+    let show_translation = menu_item(app, SHOW_TRANSLATION_ID, &language)?;
+    let history = menu_item(app, HISTORY_ID, &language)?;
+    let settings = menu_item(app, SETTINGS_ID, &language)?;
+    let about = menu_item(app, ABOUT_ID, &language)?;
+    let quit = menu_item(app, QUIT_ID, &language)?;
     let separator = || PredefinedMenuItem::separator(app).map_err(|e| e.to_string());
     let (capture_end, translation_end, windows_end) = (separator()?, separator()?, separator()?);
 
@@ -177,8 +206,42 @@ fn menu_shortcut(id: &str, hotkeys: &HotkeySettingsSnapshot) -> Result<Option<St
     display_hotkey_to_accelerator(value).map_err(|e| e.to_string())
 }
 
-fn menu_item(app: &tauri::App, id: &str, text: &str) -> Result<MenuItem<tauri::Wry>, String> {
-    MenuItem::with_id(app, id, text, true, None::<&str>).map_err(|e| e.to_string())
+fn menu_label(id: &str, language: &str) -> &'static str {
+    let (chinese, english) = match id {
+        SCREENSHOT_ID => ("截图", "Screenshot"),
+        SCREENSHOT_OCR_ID => ("截图 OCR", "Screenshot OCR"),
+        FILE_OCR_ID => ("上传图片 OCR", "Open image for OCR"),
+        TRANSLATE_SELECTION_ID => ("划词翻译", "Translate selection"),
+        SCREENSHOT_TRANSLATE_ID => ("截图翻译", "Translate screenshot"),
+        SHOW_TRANSLATION_ID => ("显示翻译窗口", "Show translation window"),
+        HISTORY_ID => ("资料库…", "Library…"),
+        SETTINGS_ID => ("设置…", "Settings…"),
+        ABOUT_ID => ("关于 SnapLingo", "About SnapLingo"),
+        QUIT_ID => ("退出 SnapLingo", "Quit SnapLingo"),
+        _ => return "",
+    };
+    if language == "en" {
+        english
+    } else {
+        chinese
+    }
+}
+
+fn menu_item(app: &tauri::App, id: &str, language: &str) -> Result<MenuItem<tauri::Wry>, String> {
+    MenuItem::with_id(app, id, menu_label(id, language), true, None::<&str>)
+        .map_err(|e| e.to_string())
+}
+
+pub(crate) fn refresh_menu_language(app: &tauri::AppHandle, language: &str) -> Result<(), String> {
+    if let Some(menu) = app.try_state::<MenuBar>() {
+        for item in menu.0.items().map_err(|e| e.to_string())? {
+            if let Some(item) = item.as_menuitem() {
+                item.set_text(menu_label(item.id().as_ref(), language))
+                    .map_err(|e| e.to_string())?;
+            }
+        }
+    }
+    Ok(())
 }
 
 pub(crate) fn should_prevent_implicit_exit(exit_code: Option<i32>) -> bool {
@@ -204,6 +267,13 @@ pub(crate) fn apply_resting_activation_policy(_app: &tauri::AppHandle) -> Result
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn tray_labels_follow_the_saved_interface_language() {
+        assert_eq!(menu_label(SCREENSHOT_ID, "zh-CN"), "截图");
+        assert_eq!(menu_label(SCREENSHOT_ID, "en"), "Screenshot");
+        assert_eq!(menu_label(QUIT_ID, "en"), "Quit SnapLingo");
+    }
 
     #[test]
     fn menu_bar_icon_uses_the_scan_translation_template() {

@@ -14,6 +14,7 @@ import {
 import type { MainTab } from '../navigationModel';
 import type { SettingsRuntime } from '../../../application/settings/runtime';
 import { uiText } from '../uiText';
+import { useLocalizedText } from '../../useLocalizedText';
 
 interface MainNavProps {
   activeTab: MainTab;
@@ -29,20 +30,21 @@ interface NavItem {
 }
 
 export function MainNav({ activeTab, onTabChange, library }: MainNavProps) {
+  const tr = useLocalizedText();
   const language = useSettingsConfigStore((state) => state.general?.language);
   const t = (key: Parameters<typeof uiText>[1]) => uiText(language, key);
   const [historyUsed, setHistoryUsed] = useState<number | null>(null);
   const historyRevision = useHistoryStore((state) => state.revision);
   const settingsItems: NavItem[] = [
-    { key: 'overview', label: '概览与快捷键', icon: <OverviewIcon /> },
-    { key: 'screenshot', label: '截图', icon: <ScreenshotIcon /> },
-    { key: 'translation', label: '翻译', icon: <TranslationIcon /> },
+    { key: 'overview', label: tr("概览与快捷键"), icon: <OverviewIcon /> },
+    { key: 'screenshot', label: tr("截图"), icon: <ScreenshotIcon /> },
+    { key: 'translation', label: tr("翻译"), icon: <TranslationIcon /> },
     { key: 'ocr', label: 'OCR', icon: <OcrIcon /> },
-    { key: 'services', label: '服务', icon: <ServicesIcon /> },
-    { key: 'general', label: '通用设置', icon: <SettingsIcon /> },
+    { key: 'services', label: tr("服务"), icon: <ServicesIcon /> },
+    { key: 'general', label: tr("通用设置"), icon: <SettingsIcon /> },
   ];
   const libraryItems: NavItem[] = [
-    { key: 'history', label: '资料库', icon: <LibraryIcon />, count: historyUsed },
+    { key: 'history', label: tr("资料库"), icon: <LibraryIcon />, count: historyUsed },
   ];
 
   useEffect(() => {
@@ -70,7 +72,7 @@ export function MainNav({ activeTab, onTabChange, library }: MainNavProps) {
         <span className="settings-brand-name truncate text-ink">SnapLingo</span>
       </div>
 
-      <nav aria-label="主导航" className="settings-main-links min-h-0 flex-1 overflow-y-auto">
+      <nav aria-label={tr("主导航")} className="settings-main-links min-h-0 flex-1 overflow-y-auto">
         <NavGroup items={settingsItems} activeTab={activeTab} onTabChange={onTabChange} />
         <div className="settings-nav-divider" aria-hidden="true" />
         <NavGroup items={libraryItems} activeTab={activeTab} onTabChange={onTabChange} />

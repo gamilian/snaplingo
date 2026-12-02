@@ -13,6 +13,7 @@ import { CustomSelect } from '../../../components/common/CustomSelect';
 import { useSettingsConfigStore } from '../../../stores/settingsConfigStore';
 import { SettingRow, SettingsGroup, SettingsSegmented, SettingsToggle, SettingsToggleGrid } from '../SettingsControls';
 import { SettingsScrollPage } from '../SettingsScrollPage';
+import { useLocalizedText } from '../../useLocalizedText';
 
 const POSITION_OPTIONS = [
   { value: 'center', label: '居中' },
@@ -28,6 +29,7 @@ const INPUT_STATE_OPTIONS = [
 ];
 
 export function TranslationSettingsScrollPage() {
+  const tr = useLocalizedText();
   const requestedSection = useSettingsStore((state) => state.requestedSection);
   const consumeRequestedSection = useSettingsStore((state) => state.consumeRequestedSection);
   const translation = useSettingsConfigStore((state) => state.translation);
@@ -36,7 +38,7 @@ export function TranslationSettingsScrollPage() {
   );
 
   if (!translation) {
-    return <div className="p-12 text-sm text-muted">设置加载中...</div>;
+    return <div className="p-12 text-sm text-muted">{tr("设置加载中...")}</div>;
   }
 
   const updateTranslation = (input: Partial<TranslationSettings>) => {
@@ -45,22 +47,22 @@ export function TranslationSettingsScrollPage() {
 
   const languageOptions = TRANSLATION_LANGUAGES.map((language) => ({
     value: language.code,
-    label: language.chineseName,
+    label: tr(language.chineseName),
   }));
 
   return (
     <SettingsScrollPage
-      title="翻译"
+      title={tr("翻译")}
       requestedSectionId={requestedSection}
       onRequestedSectionHandled={consumeRequestedSection}
-      description="默认语言、取词方式与结果窗口行为"
+      description={tr("默认语言、取词方式与结果窗口行为")}
       sections={[
         {
           id: 'language',
-          label: '语言与取词',
+          label: tr("语言与取词"),
           content: (
             <SettingsGroup>
-              <SettingRow label="默认语言" description="结果窗口打开时使用的语言对">
+              <SettingRow label={tr("默认语言")} description={tr("结果窗口打开时使用的语言对")}>
                 <div className="flex items-center gap-1.5">
                   <SelectField
                     className="w-[136px]"
@@ -70,12 +72,12 @@ export function TranslationSettingsScrollPage() {
                       updateTranslation({ defaultSourceLang })
                     }
                   />
-                  <ForwardIcon className="h-3.5 w-3.5 shrink-0 text-faint" aria-label="翻译为" />
+                  <ForwardIcon className="h-3.5 w-3.5 shrink-0 text-faint" aria-label={tr("翻译为")} />
                   <SelectField
                     className="w-[136px]"
                     value={translation.defaultTargetLang}
                     options={[
-                      { value: 'auto', label: '自动' },
+                      { value: 'auto', label: tr("自动") },
                       ...languageOptions.filter((option) => option.value !== 'auto'),
                     ]}
                     onChange={(defaultTargetLang) =>
@@ -84,14 +86,14 @@ export function TranslationSettingsScrollPage() {
                   />
                 </div>
               </SettingRow>
-              <SettingRow label="取词模式" description="划词翻译获取选中文本的方式">
+              <SettingRow label={tr("取词模式")} description={tr("划词翻译获取选中文本的方式")}>
                 <SettingsSegmented
-                  label="取词模式"
+                  label={tr("取词模式")}
                   value={translation.selectionTextMode ?? 'smart'}
                   options={[
-                    { value: 'smart', label: '智能' },
-                    { value: 'quality', label: '效果优先' },
-                    { value: 'speed', label: '速度优先' },
+                    { value: 'smart', label: tr("智能") },
+                    { value: 'quality', label: tr("效果优先") },
+                    { value: 'speed', label: tr("速度优先") },
                   ]}
                   onChange={(selectionTextMode) =>
                     updateTranslation({
@@ -105,11 +107,11 @@ export function TranslationSettingsScrollPage() {
         },
         {
           id: 'window',
-          label: '结果窗口',
+          label: tr("结果窗口"),
           content: (
             <>
-              <SettingsGroup title="弹出位置">
-                <SettingRow label="划词翻译与截图翻译">
+              <SettingsGroup title={tr("弹出位置")}>
+                <SettingRow label={tr("划词翻译与截图翻译")}>
                   <PositionSelect
                     value={translation.selectionWindowPosition ?? 'cursor'}
                     onChange={(selectionWindowPosition) =>
@@ -117,7 +119,7 @@ export function TranslationSettingsScrollPage() {
                     }
                   />
                 </SettingRow>
-                <SettingRow label="手动翻译窗口">
+                <SettingRow label={tr("手动翻译窗口")}>
                   <PositionSelect
                     value={translation.inputWindowPosition ?? 'center'}
                     onChange={(inputWindowPosition) =>
@@ -126,8 +128,8 @@ export function TranslationSettingsScrollPage() {
                   />
                 </SettingRow>
               </SettingsGroup>
-              <SettingsGroup title="尺寸">
-                <SettingRow label="窗口宽度" description="300 – 1000 pt">
+              <SettingsGroup title={tr("尺寸")}>
+                <SettingRow label={tr("窗口宽度")} description="300 – 1000 pt">
                   <RangeValue value={`${translation.windowWidth ?? 660} pt`}>
                     <CustomRange
                       value={translation.windowWidth ?? 660}
@@ -138,7 +140,7 @@ export function TranslationSettingsScrollPage() {
                     />
                   </RangeValue>
                 </SettingRow>
-                <SettingRow label="最高屏幕占比" description="内容超出时在窗口内滚动">
+                <SettingRow label={tr("最高屏幕占比")} description={tr("内容超出时在窗口内滚动")}>
                   <RangeValue value={`${translation.maxWindowHeightRatio ?? 70}%`}>
                     <CustomRange
                       value={translation.maxWindowHeightRatio ?? 70}
@@ -152,19 +154,19 @@ export function TranslationSettingsScrollPage() {
                   </RangeValue>
                 </SettingRow>
               </SettingsGroup>
-              <SettingsGroup title="原文输入框默认状态">
-                <SettingRow label="划词翻译时">
+              <SettingsGroup title={tr("原文输入框默认状态")}>
+                <SettingRow label={tr("划词翻译时")}>
                   <InputStateSegmented
-                    label="划词翻译时原文输入框状态"
+                    label={tr("划词翻译时原文输入框状态")}
                     value={translation.selectionInputState ?? 'last'}
                     onChange={(selectionInputState) =>
                       updateTranslation({ selectionInputState })
                     }
                   />
                 </SettingRow>
-                <SettingRow label="截图翻译时">
+                <SettingRow label={tr("截图翻译时")}>
                   <InputStateSegmented
-                    label="截图翻译时原文输入框状态"
+                    label={tr("截图翻译时原文输入框状态")}
                     value={translation.screenshotInputState ?? 'last'}
                     onChange={(screenshotInputState) =>
                       updateTranslation({ screenshotInputState })
@@ -177,48 +179,48 @@ export function TranslationSettingsScrollPage() {
         },
         {
           id: 'behavior',
-          label: '翻译行为',
+          label: tr("翻译行为"),
           content: (
             <SettingsToggleGrid>
               <ToggleRow
-                label="自动翻译"
-                description="停止输入 0.5 秒后自动翻译"
+                label={tr("自动翻译")}
+                description={tr("停止输入 0.5 秒后自动翻译")}
                 checked={translation.autoTranslate}
                 onChange={(autoTranslate) => updateTranslation({ autoTranslate })}
               />
               <ToggleRow
-                label="增量翻译"
-                description="边输入边翻译，间隔缩短到 0.15 秒"
+                label={tr("增量翻译")}
+                description={tr("边输入边翻译，间隔缩短到 0.15 秒")}
                 checked={translation.incrementalTranslation}
                 onChange={(incrementalTranslation) =>
                   updateTranslation({ incrementalTranslation })
                 }
               />
               <ToggleRow
-                label="翻译后自动复制"
-                description="全部完成后复制第一条译文"
+                label={tr("翻译后自动复制")}
+                description={tr("全部完成后复制第一条译文")}
                 checked={translation.autoCopy}
                 onChange={(autoCopy) => updateTranslation({ autoCopy })}
               />
               <ToggleRow
-                label="保留原文换行"
-                description="关闭时把换行合并为空格再翻译"
+                label={tr("保留原文换行")}
+                description={tr("关闭时把换行合并为空格再翻译")}
                 checked={translation.preserveLineBreaks}
                 onChange={(preserveLineBreaks) =>
                   updateTranslation({ preserveLineBreaks })
                 }
               />
               <ToggleRow
-                label="结果窗口置顶"
-                description="窗口显示在其他应用之上"
+                label={tr("结果窗口置顶")}
+                description={tr("窗口显示在其他应用之上")}
                 checked={translation.windowAlwaysOnTop}
                 onChange={(windowAlwaysOnTop) =>
                   updateTranslation({ windowAlwaysOnTop })
                 }
               />
               <ToggleRow
-                label="失去焦点时隐藏"
-                description="切换到其他窗口时自动隐藏"
+                label={tr("失去焦点时隐藏")}
+                description={tr("切换到其他窗口时自动隐藏")}
                 checked={translation.hideOnBlur}
                 onChange={(hideOnBlur) => updateTranslation({ hideOnBlur })}
               />
@@ -255,10 +257,11 @@ function PositionSelect({
   value: ResultWindowPosition;
   onChange: (value: ResultWindowPosition) => void;
 }) {
+  const tr = useLocalizedText();
   return (
     <SelectField
       value={value}
-      options={POSITION_OPTIONS}
+      options={POSITION_OPTIONS.map(option => ({ ...option, label: tr(option.label) }))}
       onChange={(next) => onChange(next as ResultWindowPosition)}
     />
   );
@@ -273,11 +276,12 @@ function InputStateSegmented({
   value: TranslationInputState;
   onChange: (value: TranslationInputState) => void;
 }) {
+  const tr = useLocalizedText();
   return (
     <SettingsSegmented
       label={label}
       value={value}
-      options={INPUT_STATE_OPTIONS}
+      options={INPUT_STATE_OPTIONS.map(option => ({ ...option, label: tr(option.label) }))}
       onChange={(next) => onChange(next as TranslationInputState)}
     />
   );

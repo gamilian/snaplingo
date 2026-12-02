@@ -48,7 +48,7 @@ impl ScrollingCaptureHost for TauriScrollingCaptureHost {
                 &id,
                 WebviewUrl::App(format!("index.html?window=scrolling&captureId={id}").into()),
             )
-            .title("SnapLingo 长截图")
+            .title(if crate::app_shell::interface_language(&app) == "en" { "SnapLingo — Scrolling capture" } else { "SnapLingo 长截图" })
             .inner_size(PANEL_WIDTH * ui_scale, COMPACT_HEIGHT * ui_scale)
             .decorations(false)
             .shadow(false)
@@ -104,7 +104,7 @@ impl ScrollingCaptureHost for TauriScrollingCaptureHost {
                     ).into(),
                 ),
             )
-            .title("长截图选区")
+            .title(if crate::app_shell::interface_language(&app) == "en" { "Scrolling capture outline" } else { "长截图选区" })
             .inner_size(
                 geometry.viewport.width + padding * 2.0,
                 geometry.viewport.height + padding * 2.0,
@@ -152,7 +152,7 @@ impl ScrollingCaptureHost for TauriScrollingCaptureHost {
                         format!("index.html?window=scrolling-preview&captureId={id}").into(),
                     ),
                 )
-                .title("长截图预览")
+                .title(if crate::app_shell::interface_language(&app) == "en" { "Scrolling capture preview" } else { "长截图预览" })
                 .inner_size(rect.width, rect.height)
                 .transparent(true)
                 .decorations(false)

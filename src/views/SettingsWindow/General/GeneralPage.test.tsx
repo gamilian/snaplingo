@@ -67,8 +67,13 @@ describe('GeneralPage durable settings', () => {
     );
 
     expect(selects).toHaveLength(1);
+    expect(selects[0].props.options).toEqual([
+      { value: 'zh-CN', label: '简体中文' },
+      { value: 'en', label: 'English' },
+    ]);
     expect(selects[0].props.value).toBe('zh-CN');
 
+    selects[0].props.onChange?.('en');
     selects[0].props.onChange?.('zh-CN');
     findElement(
       interfaceContent,
@@ -76,11 +81,30 @@ describe('GeneralPage durable settings', () => {
     ).props.onChange?.(false);
 
     expect(settingsConfig.state.updateGeneralSettings).toHaveBeenNthCalledWith(1, {
-      language: 'zh-CN',
+      language: 'en',
     });
     expect(settingsConfig.state.updateGeneralSettings).toHaveBeenNthCalledWith(2, {
+      language: 'zh-CN',
+    });
+    expect(settingsConfig.state.updateGeneralSettings).toHaveBeenNthCalledWith(3, {
       startOnBoot: false,
     });
+  });
+
+  it('localizes the persistent language choices', () => {
+    const originalLanguage = settingsConfig.state.general.language;
+    settingsConfig.state.general.language = 'en';
+    const view = GeneralPage();
+    const sections = (view.props as { sections: { content: ReactNode }[] }).sections;
+    const languageSelect = findElement(
+      sections[0].content,
+      (element) => getElementName(element) === 'SelectField',
+    );
+    expect(languageSelect.props.options).toEqual([
+      { value: 'zh-CN', label: 'Simplified Chinese' },
+      { value: 'en', label: 'English' },
+    ]);
+    settingsConfig.state.general.language = originalLanguage;
   });
 
   it('keeps About limited to the current version and software updates', () => {
@@ -194,6 +218,7 @@ function getElementName(element: PageElement): string {
 
 type PageElement = ReactElement<{
   children?: ReactNode;
+  options?: { value: string; label: string }[];
   onChange?: (value: string | boolean) => unknown;
   onClick?: () => unknown;
   value?: string;

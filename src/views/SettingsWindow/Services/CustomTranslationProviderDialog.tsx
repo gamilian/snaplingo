@@ -29,6 +29,7 @@ import {
 import { CustomTranslationProviderDialogView } from './CustomTranslationProviderDialogView';
 import { useTranslationPromptStrategyWorkspace } from './useTranslationPromptStrategyWorkspace';
 import { useSettingsRuntime } from '../runtimeContext';
+import { useLocalizedText } from '../../useLocalizedText';
 
 interface CustomTranslationProviderDialogProps {
   isOpen: boolean;
@@ -50,6 +51,7 @@ export function CustomTranslationProviderDialog({
   initialProvider = null,
   presentation = 'dialog',
 }: CustomTranslationProviderDialogProps) {
+  const tr = useLocalizedText();
   const runtime = useSettingsRuntime();
   const introspectionClients = {
     listOpenAICompatibleModels: ({ endpoint, api_key }: { endpoint: string; api_key: string }) =>
@@ -241,7 +243,7 @@ export function CustomTranslationProviderDialog({
       resetAndClose();
     } catch (error) {
       setSaveError(
-        `${isEditing ? '保存' : '添加'}失败: ${formatCustomProviderError(error)}`,
+        tr("{0}失败: {1}", isEditing ? tr("保存") : tr("添加"), formatCustomProviderError(error)),
       );
       setIsSaving(false);
     }
@@ -347,8 +349,8 @@ export function CustomTranslationProviderDialog({
     canUpdate: Boolean(onUpdate),
   });
   const dialogTitle = isEditing
-    ? `配置 ${initialProvider?.name || 'Provider'}`
-    : '添加 Provider';
+    ? tr("配置 {0}", initialProvider?.name || 'Provider')
+    : tr("添加 Provider");
   const protocolFamily = getProtocolFamily(protocol);
 
   const form = (

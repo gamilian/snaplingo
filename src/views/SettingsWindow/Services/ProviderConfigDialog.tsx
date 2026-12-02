@@ -6,6 +6,7 @@ import { Provider } from '../../../stores/providerStore';
 import IconActionButton from '../../../components/common/IconActionButton';
 import { ProviderBrandIcon } from '../../../components/common/ProviderBrandIcon';
 import { useSettingsRuntime } from '../runtimeContext';
+import { useLocalizedText } from '../../useLocalizedText';
 
 interface ProviderConfigDialogProps {
   isOpen: boolean;
@@ -24,6 +25,7 @@ export function ProviderConfigDialog({
   loadCredentialSchema,
   presentation = 'dialog',
 }: ProviderConfigDialogProps) {
+  const tr = useLocalizedText();
   const runtime = useSettingsRuntime();
   const credentialSchemaLoader =
     loadCredentialSchema ?? runtime.providers.getTranslationCredentialSchema;
@@ -52,7 +54,7 @@ export function ProviderConfigDialog({
       })
       .catch((error) => {
         console.error('Failed to load credential schema:', error);
-        alert(`加载凭证配置失败: ${error}`);
+        alert(tr("加载凭证配置失败: {0}", error));
         onClose();
       })
       .finally(() => {
@@ -78,14 +80,14 @@ export function ProviderConfigDialog({
       if (mode === 'deepl') {
         const apiKey = credentials.api_key?.trim();
         if (!apiKey) {
-          alert('请填写：DeepL API Key');
+          alert(tr("请填写：DeepL API Key"));
           return;
         }
         onSave({ mode, api_key: apiKey });
       } else {
         const endpoint = credentials.endpoint?.trim();
         if (!endpoint) {
-          alert('请填写：DeepLX API 地址');
+          alert(tr("请填写：DeepLX API 地址"));
           return;
         }
         onSave({ mode, endpoint });
@@ -96,8 +98,9 @@ export function ProviderConfigDialog({
 
     // Validate all fields are filled
     for (const field of fields) {
+      const label = tr(field.label);
       if (!credentials[field.name]?.trim()) {
-        alert(`请填写：${field.label}`);
+        alert(tr("请填写：{0}", label));
         return;
       }
     }
@@ -125,7 +128,7 @@ export function ProviderConfigDialog({
     <section
       role={presentation === 'dialog' ? 'dialog' : undefined}
       aria-modal={presentation === 'dialog' ? true : undefined}
-      aria-label={`配置 ${provider.name}`}
+      aria-label={tr("配置 {0}", provider.name)}
       className={presentation === 'inline' ? 'provider-dialog provider-dialog-inline' : 'provider-dialog provider-dialog-compact'}
       onClick={(e) => e.stopPropagation()}
     >
@@ -134,7 +137,7 @@ export function ProviderConfigDialog({
           {presentation === 'inline' ? (
             <IconActionButton
               onClick={handleClose}
-              title="返回供应商列表"
+              title={tr("返回供应商列表")}
               tooltipPlacement="bottom"
               className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-line bg-surface text-muted transition-colors hover:bg-sunken"
             >
@@ -144,7 +147,7 @@ export function ProviderConfigDialog({
             <ProviderBrandIcon {...provider} />
           )}
           <div className="min-w-0">
-            <h3 className="truncate text-[16px] font-bold tracking-[-0.02em] text-ink">配置 {provider.name}</h3>
+            <h3 className="truncate text-[16px] font-bold tracking-[-0.02em] text-ink">{tr("配置")} {provider.name}</h3>
             {provider.description && <p className="mt-0.5 text-xs text-muted">{provider.description}</p>}
           </div>
         </div>
@@ -152,7 +155,7 @@ export function ProviderConfigDialog({
           <button
             type="button"
             onClick={handleClose}
-            aria-label="关闭"
+            aria-label={tr("关闭")}
             className="grid h-8 w-8 shrink-0 place-items-center rounded-lg text-faint transition-colors hover:bg-raised hover:text-ink"
           >
             <CloseIcon className="h-4 w-4" />
@@ -162,7 +165,7 @@ export function ProviderConfigDialog({
 
       <div className="provider-dialog-body">
         {loading ? (
-          <div className="py-8 text-center text-xs text-muted">加载中...</div>
+          <div className="py-8 text-center text-xs text-muted">{tr("加载中...")}</div>
         ) : (
           <>
             {provider.id === 'deeplx' ? (
@@ -173,12 +176,12 @@ export function ProviderConfigDialog({
             ) : (
               fields.map((field) => (
                 <label key={field.name} className="provider-dialog-field">
-                  <span>{field.label} <em className="not-italic text-danger">*</em></span>
+                  <span>{tr(field.label)} <em className="not-italic text-danger">*</em></span>
                   <input
                     type={field.secret ? 'password' : 'text'}
                     value={credentials[field.name] || ''}
                     onChange={(e) => updateCredential(field.name, e.target.value)}
-                    placeholder={`请输入 ${field.label}`}
+                    placeholder={tr("请输入 {0}", tr(field.label))}
                     className="provider-dialog-input"
                   />
                 </label>
@@ -187,24 +190,24 @@ export function ProviderConfigDialog({
 
             {provider.id === 'baidu-translate' && (
               <p className="text-xs text-muted">
-                获取地址：<a href="https://fanyi-api.baidu.com/" target="_blank" rel="noopener noreferrer" className="text-accent-text hover:underline">https://fanyi-api.baidu.com/</a>
+                {tr("获取地址：")}<a href="https://fanyi-api.baidu.com/" target="_blank" rel="noopener noreferrer" className="text-accent-text hover:underline">https://fanyi-api.baidu.com/</a>
               </p>
             )}
 
             {provider.id === 'baidu-ocr' && (
               <p className="text-xs text-muted">
-                获取地址：<a href="https://cloud.baidu.com/product/ocr" target="_blank" rel="noopener noreferrer" className="text-accent-text hover:underline">https://cloud.baidu.com/product/ocr</a>
+                {tr("获取地址：")}<a href="https://cloud.baidu.com/product/ocr" target="_blank" rel="noopener noreferrer" className="text-accent-text hover:underline">https://cloud.baidu.com/product/ocr</a>
               </p>
             )}
 
             {provider.id === 'deeplx' && (
               <p className="text-xs text-muted">
-                项目地址：<a href="https://github.com/OwO-Network/DeepLX" target="_blank" rel="noopener noreferrer" className="text-accent-text hover:underline">https://github.com/OwO-Network/DeepLX</a>
+                {tr("项目地址：")}<a href="https://github.com/OwO-Network/DeepLX" target="_blank" rel="noopener noreferrer" className="text-accent-text hover:underline">https://github.com/OwO-Network/DeepLX</a>
               </p>
             )}
 
             <div className="rounded-lg border border-line bg-sunken px-3.5 py-2.5 text-xs leading-relaxed text-muted">
-              <span className="font-medium text-ink">安全提示：</span>凭证仅保存在本机 SnapLingo 数据库中，不会上传到任何服务器。
+              <span className="font-medium text-ink">{tr("安全提示：")}</span>{tr("凭证仅保存在本机 SnapLingo 数据库中，不会上传到任何服务器。")}
             </div>
           </>
         )}
@@ -216,7 +219,7 @@ export function ProviderConfigDialog({
           onClick={handleClose}
           className="h-8 rounded-lg border border-line bg-surface px-3.5 text-xs font-medium text-muted transition-colors hover:bg-raised hover:text-ink"
         >
-          取消
+          {tr("取消")}
         </button>
         <button
           type="button"
@@ -224,7 +227,7 @@ export function ProviderConfigDialog({
           disabled={loading || isSaveDisabled(provider, fields, credentials)}
           className="h-8 rounded-lg bg-accent px-4 text-xs font-semibold text-accent-on transition-colors hover:bg-accent-hover disabled:cursor-not-allowed disabled:bg-line-strong"
         >
-          保存配置
+          {tr("保存配置")}
         </button>
       </footer>
     </section>
@@ -254,14 +257,15 @@ function DeepLXCredentialFields({
   credentials: Record<string, string>;
   onChange: (fieldName: string, value: string) => void;
 }) {
+  const tr = useLocalizedText();
   const isStandardDeepL = credentials.mode === 'deepl';
 
   return (
     <div className="space-y-4">
       <div className="flex items-center justify-between gap-4 rounded-lg border border-line bg-sunken px-4 py-3">
         <div>
-          <div className="font-medium text-ink">标准 DeepL</div>
-          <div className="text-xs text-muted">关闭时使用 DeepLX 服务地址</div>
+          <div className="font-medium text-ink">{tr("标准 DeepL")}</div>
+          <div className="text-xs text-muted">{tr("关闭时使用 DeepLX 服务地址")}</div>
         </div>
         <button
           type="button"
@@ -289,20 +293,20 @@ function DeepLXCredentialFields({
             type="password"
             value={credentials.api_key || ''}
             onChange={(e) => onChange('api_key', e.target.value)}
-            placeholder="请输入 DeepL API Key"
+            placeholder={tr("请输入 DeepL API Key")}
             className="w-full px-4 py-2 border border-line-strong rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-accent"
           />
         </div>
       ) : (
         <div>
           <label className="block font-medium text-ink mb-2">
-            DeepLX API 地址 <span className="text-red-500">*</span>
+            {tr("DeepLX API 地址")} <span className="text-red-500">*</span>
           </label>
           <input
             type="text"
             value={credentials.endpoint || ''}
             onChange={(e) => onChange('endpoint', e.target.value)}
-            placeholder="例如：https://deeplx.example.com"
+            placeholder={tr("例如：https://deeplx.example.com")}
             className="w-full px-4 py-2 border border-line-strong rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-accent"
           />
         </div>

@@ -2,7 +2,7 @@ export const PINNED_DOCK_HEIGHT = 102;
 export const PINNED_WINDOW_MIN_WIDTH = 360;
 
 const MIN_ZOOM = 0.1;
-const MAX_ZOOM = 8;
+const MAX_ZOOM = 2;
 const ZOOM_STEP = 0.1;
 const MIN_OPACITY = 12 / 255;
 const MAX_OPACITY = 1;
@@ -95,12 +95,22 @@ function roundToTwoDecimals(value: number) {
   return Math.round(value * 100) / 100;
 }
 
+export function getPinnedZoomFromWheelDelta(currentZoom: number, deltaY: number) {
+  return roundToThreeDecimals(
+    clamp(currentZoom * Math.exp(-deltaY * 0.001), MIN_ZOOM, MAX_ZOOM),
+  );
+}
+
+function roundToThreeDecimals(value: number) {
+  return Math.round(value * 1_000) / 1_000;
+}
+
 export function getPinnedZoomFromWheel(currentZoom: number, wheelDirection: number) {
-  const nextZoom =
-    currentZoom + (wheelDirection < 0 ? ZOOM_STEP : -ZOOM_STEP);
+  const nextZoom = currentZoom + (wheelDirection < 0 ? ZOOM_STEP : -ZOOM_STEP);
 
   return roundToTwoDecimals(clamp(nextZoom, MIN_ZOOM, MAX_ZOOM));
 }
+
 
 export function getPinnedKeyboardZoomAction(
   event: PinnedKeyboardEvent,

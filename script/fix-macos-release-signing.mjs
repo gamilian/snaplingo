@@ -631,6 +631,7 @@ if (existsSync(ocrRuntimePath)) {
   run("/usr/bin/codesign", [...librarySignArgs, ocrRuntimePath]);
 }
 const signingEntitlements = prepareSigningEntitlements();
+rmSync(resolve(appPath, "Contents/_CodeSignature"), { recursive: true, force: true });
 const signArgs = [
   "--force",
   "--deep",

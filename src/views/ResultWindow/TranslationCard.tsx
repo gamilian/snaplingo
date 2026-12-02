@@ -11,6 +11,7 @@ import {
 } from './icons';
 import IconActionButton from '../../components/common/IconActionButton';
 import { resultWindowAdaptiveTextStyle } from './presentation';
+import { useLocalizedText } from '../useLocalizedText';
 
 interface TranslationCardProps {
   providerId: string;
@@ -44,6 +45,7 @@ export default function TranslationCard({
   copyText,
   speakText,
 }: TranslationCardProps) {
+  const tr = useLocalizedText();
   const [isExpanded, setIsExpanded] = useState(true);
   const [isFavoritePending, setIsFavoritePending] = useState(false);
 
@@ -70,12 +72,12 @@ export default function TranslationCard({
           {isPending && (
             <span className="inline-flex h-5 shrink-0 items-center gap-1 rounded-[5px] bg-accent-soft px-1.5 text-[11px] font-medium text-accent-text">
               <span aria-hidden="true" className="h-2.5 w-2.5 animate-spin rounded-full border-[1.5px] border-current border-t-transparent" />
-              翻译中
+              {tr("翻译中")}
             </span>
           )}
           {isError && (
             <span className="inline-flex h-5 shrink-0 items-center rounded-[5px] bg-danger-soft px-1.5 text-[11px] font-medium text-danger">
-              失败
+              {tr("失败")}
             </span>
           )}
         </button>
@@ -83,7 +85,7 @@ export default function TranslationCard({
         <div className="flex shrink-0 items-center gap-0.5">
           {!isError && (
             <IconActionButton
-              title="朗读"
+              title={tr("朗读")}
               className="grid h-6 w-6 place-items-center rounded-md text-faint transition-colors duration-150 group-hover/card:text-muted hover:!text-ink hover:bg-raised"
               tooltipPlacement="bottom"
               onClick={(event) => {
@@ -97,7 +99,7 @@ export default function TranslationCard({
 
           {!isError && (
             <IconActionButton
-              title="复制"
+              title={tr("复制")}
               className="grid h-6 w-6 place-items-center rounded-md text-faint transition-colors duration-150 group-hover/card:text-muted hover:!text-ink hover:bg-raised"
               tooltipPlacement="bottom"
               onClick={(event) => {
@@ -111,7 +113,7 @@ export default function TranslationCard({
 
           {onFavorite && !isPending && !isError && (
             <IconActionButton
-              title={isFavorite ? '已收藏' : '收藏'}
+              title={isFavorite ? tr("已收藏") : tr("收藏")}
               aria-pressed={isFavorite}
               disabled={isFavorite || isFavoritePending || !displayText}
               className={`grid h-6 w-6 place-items-center rounded-md transition-colors duration-150 disabled:cursor-not-allowed ${
@@ -139,7 +141,7 @@ export default function TranslationCard({
 
           {onRetry && !isPending && (
             <IconActionButton
-              title="重试"
+              title={tr("重试")}
               className="grid h-6 w-6 place-items-center rounded-md text-faint transition-colors duration-150 group-hover/card:text-muted hover:!text-ink hover:bg-raised"
               tooltipPlacement="bottom"
               onClick={(event) => {
@@ -152,7 +154,7 @@ export default function TranslationCard({
           )}
 
           <IconActionButton
-            title={isExpanded ? '收起' : '展开'}
+            title={isExpanded ? tr("收起") : tr("展开")}
             className="grid h-6 w-6 place-items-center rounded-md text-faint transition-colors duration-150 group-hover/card:text-muted hover:!text-ink hover:bg-raised"
             tooltipPlacement="bottom"
             onClick={(event) => {
@@ -178,7 +180,7 @@ export default function TranslationCard({
                 height: `${bodyHeightPx}px`,
                 maxHeight: `${bodyHeightPx}px`,
               }}
-              aria-label="翻译中"
+              aria-label={tr("翻译中")}
             >
               <div className="h-2.5 w-11/12 rounded-full bg-raised animate-pulse" />
               <div className="h-2.5 w-3/4 rounded-full bg-raised animate-pulse" />

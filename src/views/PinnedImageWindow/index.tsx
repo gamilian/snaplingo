@@ -26,6 +26,7 @@ import {
   getPinnedTransformStyle,
   getPinnedVisualFilterStyle,
   getPinnedZoomFromWheel,
+  getPinnedZoomFromWheelDelta,
   isClosePinnedImageDoubleClick,
   isPinnedMagnifierShortcut,
   isResetPinnedImagePointer,
@@ -56,6 +57,7 @@ import {
   isReplacePinnedImageShortcut,
   isSavePinnedImageShortcut,
 } from '../../application/pinned-image/input';
+import { useLocalizedText } from '../useLocalizedText';
 
 const PIN_CONTEXT_MENU_SIZE = { width: 184, height: 428 };
 const PIN_MAGNIFIER_SIZE = { width: 160, height: 112 };
@@ -82,6 +84,7 @@ export function PinnedImageWindow({ runtime }: PinnedImageWindowProps) {
 }
 
 function PinnedImageWindowContent() {
+  const tr = useLocalizedText();
   const runtime = usePinnedImageRuntime();
   const screenshotSavePath = useSettingsConfigStore(
     (state) => state.screenshot?.savePath,
@@ -108,6 +111,7 @@ function PinnedImageWindowContent() {
     y: number;
   } | null>(null);
   const imageFrameRef = useRef<HTMLDivElement | null>(null);
+  const cornerDrag = useRef<{ x: number; y: number; zoom: number; dx: number; dy: number } | null>(null);
   const sampleCanvasRef = useRef<HTMLCanvasElement | null>(null);
   const [imagePointerPoint, setImagePointerPoint] = useState<{
     x: number;
@@ -415,6 +419,20 @@ function PinnedImageWindowContent() {
     [resizePinnedWindow, transform],
   );
 
+  const handleWheel = useCallback((event: React.WheelEvent<HTMLDivElement>) => {
+    if (!image || contextMenuPosition || event.target instanceof Element && event.target.closest('.pin-dock-area')) return;
+    event.preventDefault();
+    setIsThumbnailMode(false);
+    const delta = event.deltaY * (event.deltaMode === 1 ? 16 : event.deltaMode === 2 ? window.innerHeight : 1);
+    setZoom((currentZoom) => {
+      const nextZoom = getPinnedZoomFromWheelDelta(currentZoom, delta);
+      if (nextZoom !== currentZoom) {
+        void resizePinnedWindow(nextZoom, transform, false);
+      }
+      return nextZoom;
+    });
+  }, [contextMenuPosition, image, resizePinnedWindow, transform]);
+
   const togglePinnedThumbnailMode = useCallback(() => {
     setContextMenuPosition(null);
     setIsThumbnailMode((currentThumbnailMode) => {
@@ -694,6 +712,7 @@ function PinnedImageWindowContent() {
   return (
     <div
       className="group relative h-screen w-screen overflow-hidden bg-transparent"
+      onWheel={handleWheel}
       onContextMenu={handleContextMenu}
       onPointerDown={() => setContextMenuPosition(null)}
     >
@@ -742,6 +761,27 @@ function PinnedImageWindowContent() {
               void startPinnedWindowDrag();
             }}
           />
+          {!isThumbnailMode && ['nw', 'ne', 'sw', 'se'].map(corner => (
+            <div key={corner} className={`pin-corner pin-corner-${corner}`} data-pin-corner={corner}
+              onPointerDown={event => {
+                if (event.button !== 0) return;
+                event.preventDefault();
+                event.currentTarget.setPointerCapture(event.pointerId);
+                cornerDrag.current = { x: event.screenX, y: event.screenY, zoom,
+                  dx: (corner.endsWith('e') ? 1 : -1) * imageFrameSize.width / 2,
+                  dy: (corner.startsWith('s') ? 1 : -1) * imageFrameSize.height / 2 };
+              }}
+              onPointerMove={event => {
+                const start = cornerDrag.current;
+                if (!start || !event.currentTarget.hasPointerCapture(event.pointerId)) return;
+                const distance = (event.screenX - start.x) * start.dx + (event.screenY - start.y) * start.dy;
+                const nextZoom = Math.min(2, Math.max(0.1, start.zoom * (1 + distance / (start.dx ** 2 + start.dy ** 2))));
+                setZoom(nextZoom);
+                void resizePinnedWindow(nextZoom, transform, false);
+              }}
+              onPointerUp={() => { cornerDrag.current = null; }}
+              onLostPointerCapture={() => { cornerDrag.current = null; }} />
+          ))}
           {pinBorder && <div aria-hidden="true" className="pointer-events-none absolute inset-0 border border-blue-500" />}
         </div>
       )}
@@ -782,6 +822,7 @@ function PinnedImageWindowContent() {
       {contextMenuPosition && (
         <div
           className="absolute z-10 w-[184px] max-w-full overflow-y-auto rounded-lg bg-surface p-1 text-label text-ink shadow-e3 ring-1 ring-line"
+          data-pinned-context-menu
           style={{
             left: `${contextMenuPosition.x}px`,
             top: `${contextMenuPosition.y}px`,
@@ -794,7 +835,7 @@ function PinnedImageWindowContent() {
             className="flex h-7 w-full items-center justify-between rounded-sm px-2 text-left text-muted hover:bg-raised hover:text-ink"
             onClick={resetPinnedSize}
           >
-            <span>重置大小</span>
+            <span>{tr("重置大小")}</span>
             <span className="font-mono text-hint text-faint">
               {Math.round(zoom * 100)}%
             </span>
@@ -806,7 +847,7 @@ function PinnedImageWindowContent() {
               className="flex h-7 w-full items-center justify-between rounded-sm px-2 text-left text-muted hover:bg-raised hover:text-ink"
               onClick={() => setPinnedOpacityPreset(preset)}
             >
-              <span>透明度</span>
+              <span>{tr("透明度")}</span>
               <span className="font-mono text-hint text-faint">
                 {Math.round(preset * 100)}%
               </span>
@@ -818,72 +859,72 @@ function PinnedImageWindowContent() {
             className="h-7 w-full rounded-sm px-2 text-left text-muted hover:bg-raised hover:text-ink"
             onClick={movePinnedToAnotherGroup}
           >
-            移到另一组
+            {tr("移到另一组")}
           </button>
           <button type="button" className="h-7 w-full rounded-sm px-2 text-left text-muted hover:bg-raised hover:text-ink" onClick={togglePinBorder} title={pinBorderShortcut.toUpperCase() || undefined}>
-            {pinBorder ? '隐藏边框' : '显示边框'}
+            {pinBorder ? tr("隐藏边框") : tr("显示边框")}
           </button>
           <button
             type="button"
             className="h-7 w-full rounded-sm px-2 text-left text-muted hover:bg-raised hover:text-ink"
             onClick={hideCurrentPinnedImage}
           >
-            收起贴图
+            {tr("收起贴图")}
           </button>
           <button
             type="button"
             className="h-7 w-full rounded-sm px-2 text-left text-muted hover:bg-raised hover:text-ink"
             onClick={hideCurrentPinnedImageGroup}
           >
-            隐藏当前组
+            {tr("隐藏当前组")}
           </button>
           <button
             type="button"
             className="h-7 w-full rounded-sm px-2 text-left text-muted hover:bg-raised hover:text-ink"
             onClick={copyCurrentPinnedImage}
           >
-            复制
+            {tr("复制")}
           </button>
           <button
             type="button"
             className="h-7 w-full rounded-sm px-2 text-left text-muted hover:bg-raised hover:text-ink"
             onClick={savePinnedImageAs}
           >
-            另存为
+            {tr("另存为")}
           </button>
-          <button type="button" className="h-7 w-full rounded-sm px-2 text-left text-muted hover:bg-raised hover:text-ink" onClick={quickSavePinnedImageToDirectory} title="保存当前尺寸 PNG 到默认目录">
-            快速保存 PNG
+          <button type="button" className="h-7 w-full rounded-sm px-2 text-left text-muted hover:bg-raised hover:text-ink" onClick={quickSavePinnedImageToDirectory} title={tr("保存当前尺寸 PNG 到默认目录")}>
+            {tr("快速保存 PNG")}
           </button>
           <button
             type="button"
             className="h-7 w-full rounded-sm px-2 text-left text-danger hover:bg-danger-soft"
             onClick={destroyCurrentPinnedImage}
           >
-            关闭当前贴图
+            {tr("关闭当前贴图")}
           </button>
           <button
             type="button"
             className="h-7 w-full rounded-sm px-2 text-left text-danger hover:bg-danger-soft"
             onClick={destroyCurrentPinnedImageGroup}
           >
-            关闭当前组
+            {tr("关闭当前组")}
           </button>
           <button type="button" className="h-7 w-full rounded-sm px-2 text-left text-danger hover:bg-danger-soft" onClick={closeAllPinnedImages}>
-            关闭全部贴图
+            {tr("关闭全部贴图")}
           </button>
         </div>
       )}
-      <div className="pin-dock-area" style={{ height: PINNED_DOCK_HEIGHT }} onPointerDown={(event) => event.stopPropagation()}>
-        <div className="pin-toolbar" role="toolbar" aria-label="贴图工具栏" style={{ visibility: isHoverToolbarForcedVisible ? 'visible' : 'hidden' }}>
-          <button type="button" aria-label="切换贴图边框" aria-pressed={pinBorder} title="切换边框" onClick={togglePinBorder}><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8"><rect x="4" y="4" width="16" height="16" rx="2.5" /></svg></button>
-          <button type="button" aria-label="灰度显示" aria-pressed={visualFilter.grayscale} title="灰度显示 (5)" onClick={() => setVisualFilter((current) => nextPinnedVisualFilter(current, 'toggle-grayscale'))}><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8"><circle cx="12" cy="12" r="8" /><path d="M12 4v16M12 8h6.9M12 12h8M12 16h6.9" /></svg></button>
-          <button type="button" aria-label="反色显示" aria-pressed={visualFilter.inverted} title="反色显示 (6)" onClick={() => setVisualFilter((current) => nextPinnedVisualFilter(current, 'toggle-invert'))}><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8"><circle cx="12" cy="12" r="8" /><path d="M12 4a8 8 0 0 1 0 16Z" fill="currentColor" /></svg></button>
-          <label>缩放<input type="range" aria-label="贴图缩放" min="10" max="800" step="10" value={Math.round(zoom * 100)} onChange={(event) => { const nextZoom = Number(event.currentTarget.value) / 100; setZoom(nextZoom); setIsThumbnailMode(false); void resizePinnedWindow(nextZoom, transform, false); }} /><output>{Math.round(zoom * 100)}%</output></label>
-          <label>透明度<input type="range" aria-label="贴图透明度" min="5" max="100" value={Math.round(opacity * 100)} onChange={(event) => setOpacity(Number(event.currentTarget.value) / 100)} /><output>{Math.round(opacity * 100)}%</output></label>
-          <button type="button" aria-label="重置大小与透明度" title="重置大小与透明度" onClick={resetPinnedSizeAndOpacity}><RetryIcon /></button>
-          <button type="button" aria-label="复制贴图" title="复制" onClick={() => void copyCurrentPinnedImage()}><CopyIcon /></button>
-          <button type="button" aria-label="保存贴图" title="另存为" onClick={() => void savePinnedImageAs()}><SaveIcon /></button>
-          <button type="button" aria-label="关闭当前贴图" title="关闭当前贴图" onClick={() => void destroyCurrentPinnedImage()}><CloseIcon /></button>
+      <div className="pin-dock-area" style={{ height: PINNED_DOCK_HEIGHT }} onWheel={(event) => { event.stopPropagation(); event.preventDefault(); }} onPointerDown={(event) => event.stopPropagation()}>
+        <div className="pin-toolbar" role="toolbar" aria-label={tr("贴图工具栏")} style={{ visibility: isHoverToolbarForcedVisible ? 'visible' : 'hidden' }}>
+          <button type="button" aria-label={tr("切换贴图边框")} aria-pressed={pinBorder} title={tr("切换边框")} onClick={togglePinBorder}><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8"><rect x="4" y="4" width="16" height="16" rx="2.5" /></svg></button>
+          <button type="button" aria-label={tr("灰度显示")} aria-pressed={visualFilter.grayscale} title={tr("灰度显示 (5)")} onClick={() => setVisualFilter((current) => nextPinnedVisualFilter(current, 'toggle-grayscale'))}><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8"><circle cx="12" cy="12" r="8" /><path d="M12 4v16M12 8h6.9M12 12h8M12 16h6.9" /></svg></button>
+          <button type="button" aria-label={tr("反色显示")} aria-pressed={visualFilter.inverted} title={tr("反色显示 (6)")} onClick={() => setVisualFilter((current) => nextPinnedVisualFilter(current, 'toggle-invert'))}><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8"><circle cx="12" cy="12" r="8" /><path d="M12 4a8 8 0 0 1 0 16Z" fill="currentColor" /></svg></button>
+          <label>{tr("缩放")}<input type="range" aria-label={tr("贴图缩放")} min="10" max="200" step="1" value={Math.round(zoom * 100)} onChange={(event) => { const nextZoom = Number(event.currentTarget.value) / 100; setZoom(nextZoom); setIsThumbnailMode(false); void resizePinnedWindow(nextZoom, transform, false); }} /><output>{Math.round(zoom * 100)}%</output></label>
+          <label>{tr("透明度")}<input type="range" aria-label={tr("贴图透明度")} min="5" max="100" value={Math.round(opacity * 100)} onChange={(event) => setOpacity(Number(event.currentTarget.value) / 100)} /><output>{Math.round(opacity * 100)}%</output></label>
+          <button type="button" aria-label={tr("重置大小与透明度")} title={tr("重置大小与透明度")} onClick={resetPinnedSizeAndOpacity}><RetryIcon /></button>
+          <button type="button" aria-label={tr("复制贴图")} title={tr("复制")} onClick={() => void copyCurrentPinnedImage()}><CopyIcon /></button>
+          <button type="button" aria-label={tr("保存贴图")} title={tr("另存为")} onClick={() => void savePinnedImageAs()}><SaveIcon /></button>
+          <button type="button" aria-label={tr("关闭当前贴图")} title={tr("关闭当前贴图")} onClick={() => void destroyCurrentPinnedImage()}><CloseIcon /></button>
         </div>
       </div>
     </div>

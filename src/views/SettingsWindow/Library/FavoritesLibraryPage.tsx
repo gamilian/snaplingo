@@ -26,6 +26,7 @@ import {
   useLibraryProviders,
   type LibraryFilter,
 } from './LibraryLayout';
+import { useLocalizedText, currentUiText } from '../../useLocalizedText';
 
 const PAGE_SIZE = 20;
 
@@ -37,6 +38,7 @@ const filters: LibraryFilter<LibraryFavoritesFilter>[] = [
 ];
 
 export function FavoritesLibraryPage() {
+  const tr = useLocalizedText();
   const runtime = useSettingsRuntime();
   const favoriteRevision = useFavoritesStore((state) => state.revision);
   const screenshotRevision = useScreenshotFavoritesStore(
@@ -94,8 +96,8 @@ export function FavoritesLibraryPage() {
       total={total}
       capacity={capacity}
       search={search}
-      searchPlaceholder="搜索收藏"
-      searchTitle="搜索收藏的内容、备注或标签"
+      searchPlaceholder={tr("搜索收藏")}
+      searchTitle={tr("搜索收藏的内容、备注或标签")}
       onSearchChange={(value) => {
         setSearch(value);
         setPage(0);
@@ -111,10 +113,10 @@ export function FavoritesLibraryPage() {
       onPageChange={setPage}
       list={
         loading && items.length === 0 ? (
-          <LibraryEmptyState>正在加载收藏夹…</LibraryEmptyState>
+          <LibraryEmptyState>{tr("正在加载收藏夹…")}</LibraryEmptyState>
         ) : items.length === 0 ? (
           <LibraryEmptyState>
-            {search ? '没有匹配的收藏' : '暂无收藏内容'}
+            {search ? tr("没有匹配的收藏") : tr("暂无收藏内容")}
           </LibraryEmptyState>
         ) : (
           <LibraryDayGroups items={items}>
@@ -153,7 +155,7 @@ export function FavoritesLibraryPage() {
             }}
           />
         ) : (
-          <LibraryEmptyState>选择一条收藏查看详情</LibraryEmptyState>
+          <LibraryEmptyState>{tr("选择一条收藏查看详情")}</LibraryEmptyState>
         )
       }
     />
@@ -179,14 +181,15 @@ function FavoriteDetail({
   onRevealScreenshot: (id: number) => void;
   onUpdateMetadata: (note: string | null, tags: string[]) => Promise<void>;
 }) {
+  const tr = useLocalizedText();
   const actions = (
     <>
-      <DetailIconButton title="取消收藏" icon="favorite" tone="favorite" onClick={onDelete} />
-      <DetailIconButton title="删除" icon="trash" tone="danger" onClick={onDelete} />
+      <DetailIconButton title={tr("取消收藏")} icon="favorite" tone="favorite" onClick={onDelete} />
+      <DetailIconButton title={tr("删除")} icon="trash" tone="danger" onClick={onDelete} />
     </>
   );
   const metadata = (
-    <DetailSection label="收藏信息">
+    <DetailSection label={tr("收藏信息")}>
       <FavoriteMetadataEditor
         note={item.entry.note ?? undefined}
         tags={item.entry.tags}
@@ -209,17 +212,17 @@ function FavoriteDetail({
         />
         <DetailBody>
           <DetailSection
-            label="截图预览"
+            label={tr("截图预览")}
             actions={
               <>
-                <SmallActionButton onClick={() => onCopyScreenshot(item.entry.id)}>复制图片</SmallActionButton>
-                <SmallActionButton onClick={() => onRevealScreenshot(item.entry.id)}>显示文件</SmallActionButton>
+                <SmallActionButton onClick={() => onCopyScreenshot(item.entry.id)}>{tr("复制图片")}</SmallActionButton>
+                <SmallActionButton onClick={() => onRevealScreenshot(item.entry.id)}>{tr("显示文件")}</SmallActionButton>
               </>
             }
           >
             <img
               src={item.entry.thumbnailDataUrl}
-              alt="收藏截图"
+              alt={tr("收藏截图")}
               className="library-detail-image is-large"
             />
           </DetailSection>
@@ -241,16 +244,16 @@ function FavoriteDetail({
         />
         <DetailBody>
           <DetailSection
-            label="原文"
-            meta={`${snapshot.sourceText.length} 字符`}
-            actions={<DetailIconButton title="复制原文" icon="copy" onClick={() => onCopy(snapshot.sourceText)} />}
+            label={tr("原文")}
+            meta={tr("{0} 字符", snapshot.sourceText.length)}
+            actions={<DetailIconButton title={tr("复制原文")} icon="copy" onClick={() => onCopy(snapshot.sourceText)} />}
           >
             <DetailText>{snapshot.sourceText}</DetailText>
           </DetailSection>
-          <DetailSection label="译文">
+          <DetailSection label={tr("译文")}>
             <DetailResult
               providerId={snapshot.result.provider_id}
-              actions={<DetailIconButton title="复制" icon="copy" onClick={() => onCopy(snapshot.result.translated_text)} />}
+              actions={<DetailIconButton title={tr("复制")} icon="copy" onClick={() => onCopy(snapshot.result.translated_text)} />}
             >
               <DetailText>{snapshot.result.translated_text}</DetailText>
             </DetailResult>
@@ -272,22 +275,22 @@ function FavoriteDetail({
       />
       <DetailBody>
         {item.entry.thumbnailDataUrl && (
-          <DetailSection label="原图">
+          <DetailSection label={tr("原图")}>
             <img
               src={item.entry.thumbnailDataUrl}
-              alt="OCR 收藏原图"
+              alt={tr("OCR 收藏原图")}
               className="library-detail-image"
             />
           </DetailSection>
         )}
         <DetailSection
-          label="识别文本"
+          label={tr("识别文本")}
           actions={
             <>
               {snapshot.sourceAssetPath && (
-                <SmallActionButton onClick={() => onRerunOcr(item.entry.id)}>重新识别并复制</SmallActionButton>
+                <SmallActionButton onClick={() => onRerunOcr(item.entry.id)}>{tr("重新识别并复制")}</SmallActionButton>
               )}
-              <DetailIconButton title="复制" icon="copy" onClick={() => onCopy(snapshot.recognizedText)} />
+              <DetailIconButton title={tr("复制")} icon="copy" onClick={() => onCopy(snapshot.recognizedText)} />
             </>
           }
         >
@@ -301,7 +304,7 @@ function FavoriteDetail({
 
 function favoriteTitle(item: FavoriteLibraryItem) {
   if (item.kind === 'screenshot') {
-    return item.entry.note?.trim() || `截图 ${item.entry.width} × ${item.entry.height}`;
+    return item.entry.note?.trim() || currentUiText("截图 {0} × {1}", item.entry.width, item.entry.height);
   }
   if (item.entry.content.contentKind === 'translation') {
     return firstMeaningfulLine(item.entry.content.snapshot.sourceText);
@@ -325,7 +328,7 @@ function favoritePreview(
       : `${providers.translationName(snapshot.result.provider_id)} · ${languageName(snapshot.sourceLang)} → ${languageName(snapshot.targetLang)}`;
   }
   const snapshot = item.entry.content.snapshot;
-  return `${providers.ocrName(snapshot.providerUsed)} · ${languageName(snapshot.language)} · ${lineCount(snapshot.recognizedText)} 行`;
+  return currentUiText("{0} · {1} · {2} 行", providers.ocrName(snapshot.providerUsed), languageName(snapshot.language), lineCount(snapshot.recognizedText));
 }
 
 function firstMeaningfulLine(value: string) {
@@ -333,6 +336,6 @@ function firstMeaningfulLine(value: string) {
     value
       .split(/\r?\n/)
       .find((line) => line.trim())
-      ?.trim() || '空白收藏'
+      ?.trim() || currentUiText("空白收藏")
   );
 }

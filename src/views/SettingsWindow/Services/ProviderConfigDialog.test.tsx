@@ -1,6 +1,11 @@
 import type { ReactElement, ReactNode } from 'react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
+vi.mock('../../useLocalizedText', async () => {
+  const { translatorFor } = await import('../../localizedText');
+  return { useLocalizedText: () => translatorFor(), currentUiText: translatorFor() };
+});
+
 const reactState = vi.hoisted(() => {
   const harness = {
     cursor: 0,

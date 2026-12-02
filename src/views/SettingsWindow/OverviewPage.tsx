@@ -14,8 +14,10 @@ import { ProviderPrivacyTag } from './Services/ProviderCard';
 import { SettingsGroup } from './SettingsControls';
 import { SettingsScrollPage } from './SettingsScrollPage';
 import { useSettingsRuntime } from './runtimeContext';
+import { useLocalizedText } from '../useLocalizedText';
 
 export function OverviewPage() {
+  const tr = useLocalizedText();
   const runtime = useSettingsRuntime();
   const permissions = useRequiredPermissions(runtime.permissions);
   const providers = useProviderStore((state) => state.translationProviders);
@@ -42,7 +44,7 @@ export function OverviewPage() {
   const ready = permissions.error === null && permissions.status?.screenRecording;
 
   const resetAll = async () => {
-    if (!confirm('恢复全部全局快捷键、贴图边框快捷键与编辑器单键到默认值？')) return;
+    if (!confirm(tr("恢复全部全局快捷键、贴图边框快捷键与编辑器单键到默认值？"))) return;
     try {
       for (const category of ['screenshot', 'translation', 'ocr'] as const) await resetCategory(category);
       await updateScreenshot({ annotationToolShortcuts: {}, pinBorderShortcut: 'b' });
@@ -53,41 +55,41 @@ export function OverviewPage() {
     if (!snapshot) return;
     const configured = Object.values(snapshot).flatMap((category) => Object.values(category)).filter((key) => key && key !== '未设置');
     const duplicates = configured.filter((key, index) => configured.indexOf(key) !== index);
-    alert(duplicates.length ? `发现冲突：${[...new Set(duplicates)].join('、')}` : '未发现全局快捷键冲突');
+    alert(duplicates.length ? tr("发现冲突：{0}", [...new Set(duplicates)].join('、')) : tr("未发现全局快捷键冲突"));
   };
 
   return (
     <SettingsScrollPage
-      title="概览与快捷键"
-      description="系统状态与全部快捷键管理，点击按键即可重新录制"
+      title={tr("概览与快捷键")}
+      description={tr("系统状态与全部快捷键管理，点击按键即可重新录制")}
       requestedSectionId={requestedSection}
       onRequestedSectionHandled={consumeRequestedSection}
-      actions={<><button type="button" className="settings-action" onClick={detectConflicts}>检测冲突</button><button type="button" className="settings-action" onClick={() => void resetAll()}>全部恢复默认</button></>}
+      actions={<><button type="button" className="settings-action" onClick={detectConflicts}>{tr("检测冲突")}</button><button type="button" className="settings-action" onClick={() => void resetAll()}>{tr("全部恢复默认")}</button></>}
       intro={<>
         {error && <p role="alert" className="mb-4 text-xs text-danger">{error}</p>}
         <div className="settings-card settings-status">
           <button type="button" className="settings-status-item" onClick={() => navigate({ tab: 'general', section: 'permissions' })}>
             <span className={`settings-status-icon${ready ? ' is-good' : ''}`}><ShieldIcon /></span>
-            <span className="settings-status-text"><small>系统权限</small><b>{permissions.error ? '检测失败' : !permissions.status ? '检测中' : ready ? '已就绪' : '待授权'}</b></span>
+            <span className="settings-status-text"><small>{tr("系统权限")}</small><b>{permissions.error ? tr("检测失败") : !permissions.status ? tr("检测中") : ready ? tr("已就绪") : tr("待授权")}</b></span>
             <ChevronRightIcon className="settings-status-chevron" />
           </button>
           <button type="button" className="settings-status-item" onClick={() => navigate({ tab: 'services', section: 'ocr' })}>
             <span className="settings-status-icon"><OcrIcon /></span>
-            <span className="settings-status-text"><small>OCR 引擎</small><b><span className="truncate">{ocr?.name ?? '尚未启用'}</span>{ocr && <ProviderPrivacyTag isLocal={ocr.isLocal} />}</b></span>
+            <span className="settings-status-text"><small>{tr("OCR 引擎")}</small><b><span className="truncate">{ocr ? ocr.isBuiltin ? tr(ocr.name) : ocr.name : tr("尚未启用")}</span>{ocr && <ProviderPrivacyTag isLocal={ocr.isLocal} />}</b></span>
             <ChevronRightIcon className="settings-status-chevron" />
           </button>
           <button type="button" className="settings-status-item" onClick={() => navigate({ tab: 'services', section: 'translation' })}>
             <span className="settings-status-icon"><TranslationIcon /></span>
-            <span className="settings-status-text"><small>翻译服务</small><b>{activeProviders.length ? `${activeProviders.length} 个已启用` : '尚未启用'}<span className="settings-status-logos">{activeProviders.slice(0, 4).map((provider) => <ProviderBrandIcon key={provider.id} {...provider} small />)}</span></b></span>
+            <span className="settings-status-text"><small>{tr("翻译服务")}</small><b>{activeProviders.length ? tr("{0} 个已启用", activeProviders.length) : tr("尚未启用")}<span className="settings-status-logos">{activeProviders.slice(0, 4).map((provider) => <ProviderBrandIcon key={provider.id} {...provider} small />)}</span></b></span>
             <ChevronRightIcon className="settings-status-chevron" />
           </button>
         </div>
       </>}
       sections={[
-        { id: 'screenshot', label: '截图快捷键', content: <><FeatureHotkeysSection category="screenshot" actions={SCREENSHOT_HOTKEYS} /><SettingsGroup><PinBorderShortcutSettings value={screenshot?.pinBorderShortcut} onUpdate={(pinBorderShortcut) => updateScreenshot({ pinBorderShortcut })} /></SettingsGroup></> },
-        { id: 'translation', label: '翻译快捷键', content: <FeatureHotkeysSection category="translation" actions={TRANSLATION_HOTKEYS} /> },
-        { id: 'ocr', label: 'OCR 快捷键', content: <FeatureHotkeysSection category="ocr" actions={OCR_HOTKEYS} /> },
-        { id: 'editor', label: '截图编辑器单键', description: '仅在截图编辑器激活时生效', content: <AnnotationShortcutSettings value={screenshot?.annotationToolShortcuts} onUpdate={(annotationToolShortcuts) => updateScreenshot({ annotationToolShortcuts })} /> },
+        { id: 'screenshot', label: tr("截图快捷键"), content: <><FeatureHotkeysSection category="screenshot" actions={SCREENSHOT_HOTKEYS} /><SettingsGroup><PinBorderShortcutSettings value={screenshot?.pinBorderShortcut} onUpdate={(pinBorderShortcut) => updateScreenshot({ pinBorderShortcut })} /></SettingsGroup></> },
+        { id: 'translation', label: tr("翻译快捷键"), content: <FeatureHotkeysSection category="translation" actions={TRANSLATION_HOTKEYS} /> },
+        { id: 'ocr', label: tr("OCR 快捷键"), content: <FeatureHotkeysSection category="ocr" actions={OCR_HOTKEYS} /> },
+        { id: 'editor', label: tr("截图编辑器单键"), description: tr("仅在截图编辑器激活时生效"), content: <AnnotationShortcutSettings value={screenshot?.annotationToolShortcuts} onUpdate={(annotationToolShortcuts) => updateScreenshot({ annotationToolShortcuts })} /> },
       ]}
     />
   );

@@ -1,3 +1,4 @@
+import { currentUiText } from '../../useLocalizedText';
 import type { HotkeyCategory } from '../../../application/settings/ports';
 
 interface SaveHotkeyWithRegistrationInput {
@@ -23,7 +24,7 @@ export async function saveHotkeyWithRegistration({
     await updateHotkey(category, action, hotkey);
     return true;
   } catch (err) {
-    reportError(`快捷键 ${hotkey} 注册失败：${errorMessage(err)}`);
+    reportError(currentUiText('快捷键 {0} 注册失败：{1}', hotkey, errorMessage(err)));
     return false;
   }
 }

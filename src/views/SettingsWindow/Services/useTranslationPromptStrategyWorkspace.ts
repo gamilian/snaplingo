@@ -1,3 +1,4 @@
+import { currentUiText } from '../../useLocalizedText';
 import { useState } from 'react';
 
 import type {
@@ -125,7 +126,7 @@ export function useTranslationPromptStrategyWorkspace({
       onSelectedStrategyIdChange(nextSelectedId);
       populateStrategyDraft(nextSelectedId, saved.strategies);
     } catch (error) {
-      setStrategyError(`保存策略失败: ${formatCustomProviderError(error)}`);
+      setStrategyError(currentUiText('保存策略失败: {0}', formatCustomProviderError(error)));
     }
   };
 
@@ -133,7 +134,7 @@ export function useTranslationPromptStrategyWorkspace({
     const trimmedName = strategyDraftName.trim();
     const trimmedPrompt = strategyDraftPrompt.trim();
     if (!trimmedName || !trimmedPrompt) {
-      setStrategyError('策略名称和系统提示词不能为空');
+      setStrategyError(currentUiText('策略名称和系统提示词不能为空'));
       return null;
     }
 

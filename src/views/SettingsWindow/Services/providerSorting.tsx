@@ -1,5 +1,6 @@
 import { DragHandleIcon } from '../../../components/common/InterfaceIcons';
 import { useEffect, useRef, useState, type ButtonHTMLAttributes, type CSSProperties, type PointerEvent } from 'react';
+import { useLocalizedText } from '../../useLocalizedText';
 
 interface SortSession {
   id: string;
@@ -23,6 +24,7 @@ export function useProviderSort({ ids, onReorder }: {
   ids: string[];
   onReorder: (ids: string[], draggedId: string) => Promise<void>;
 }) {
+  const tr = useLocalizedText();
   const listRef = useRef<HTMLDivElement>(null);
   const session = useRef<SortSession | null>(null);
   const scrollFrame = useRef(0);
@@ -48,13 +50,13 @@ export function useProviderSort({ ids, onReorder }: {
         save ? onReorder(current.nextIds, current.id) : Promise.resolve(),
         new Promise((resolve) => setTimeout(resolve, duration)),
       ]);
-      if (save && mounted.current) setAnnouncement(`已移至第 ${current.nextIds.indexOf(current.id) + 1} 项`);
+      if (save && mounted.current) setAnnouncement(tr("已移至第 {0} 项", current.nextIds.indexOf(current.id) + 1));
     } catch (error) {
       current.nextIds = current.ids;
       current.offset = 0;
       if (mounted.current) setView({ ...current });
       await new Promise((resolve) => setTimeout(resolve, duration));
-      if (mounted.current) alert(`重新排序失败: ${error}`);
+      if (mounted.current) alert(tr("重新排序失败: {0}", error));
     } finally {
       if (session.current === current) clear();
     }
@@ -164,8 +166,8 @@ export function useProviderSort({ ids, onReorder }: {
       next.splice(to, 0, id);
       try {
         await onReorder(next, id);
-        if (mounted.current) setAnnouncement(`已移至第 ${to + 1} 项`);
-      } catch (error) { if (mounted.current) alert(`重新排序失败: ${error}`); }
+        if (mounted.current) setAnnouncement(tr("已移至第 {0} 项", to + 1));
+      } catch (error) { if (mounted.current) alert(tr("重新排序失败: {0}", error)); }
     },
   });
 
@@ -208,7 +210,8 @@ function positions(session: SortSession) {
 }
 
 export function ProviderDragHandle(props: ButtonHTMLAttributes<HTMLButtonElement>) {
-  return <button type="button" aria-label="拖动排序" title="拖动排序，也可用上下方向键调整" className="provider-drag-handle" {...props}>
+  const tr = useLocalizedText();
+  return <button type="button" aria-label={tr("拖动排序")} title={tr("拖动排序，也可用上下方向键调整")} className="provider-drag-handle" {...props}>
     <DragHandleIcon />
   </button>;
 }

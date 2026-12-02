@@ -5,8 +5,10 @@ import { ProviderCard } from './ProviderCard';
 import { ProviderConfigDialog } from './ProviderConfigDialog';
 import { CustomTranslationProviderDialog } from './CustomTranslationProviderDialog';
 import { ProviderDragHandle, useProviderSort } from './providerSorting';
+import { useLocalizedText } from '../../useLocalizedText';
 
 export function TranslationProvidersPage({ addRequest = 0, showAddAction = true }: { addRequest?: number; showAddAction?: boolean } = {}) {
+  const tr = useLocalizedText();
   const providers = useProviderStore((state) => state.translationProviders);
   const loadProviders = useProviderStore((state) => state.loadTranslationProviders);
   const activateProvider = useProviderStore((state) => state.activateTranslationProvider);
@@ -57,18 +59,18 @@ export function TranslationProvidersPage({ addRequest = 0, showAddAction = true 
   const handleTest = async (id: string) => {
     try {
       await testCustomProvider(id);
-      alert('检测成功');
+      alert(tr("检测成功"));
     } catch (error) {
-      alert(`检测失败: ${error}`);
+      alert(tr("检测失败: {0}", error));
     }
   };
 
   const handleRemove = async (id: string) => {
-    if (confirm('确定要删除这个自定义翻译服务吗？')) {
+    if (confirm(tr("确定要删除这个自定义翻译服务吗？"))) {
       try {
         await removeProvider(id);
       } catch (error) {
-        alert(`删除失败: ${error}`);
+        alert(tr("删除失败: {0}", error));
       }
     }
   };
@@ -94,7 +96,7 @@ export function TranslationProvidersPage({ addRequest = 0, showAddAction = true 
 
   return (
     <div className="max-w-5xl">
-      <div ref={sort.listRef} className="provider-sort-list" aria-label="翻译服务排序">
+      <div ref={sort.listRef} className="provider-sort-list" aria-label={tr("翻译服务排序")}>
         {sort.orderedIds.map((id) => {
           const provider = providers.find((provider) => provider.id === id)!;
 
@@ -122,13 +124,13 @@ export function TranslationProvidersPage({ addRequest = 0, showAddAction = true 
 
       {showAddAction && <button
         type="button"
-        title="添加 Provider"
-        aria-label="添加 Provider"
+        title={tr("添加 Provider")}
+        aria-label={tr("添加 Provider")}
         onClick={handleAddCustom}
         className="mt-3 inline-flex h-9 items-center gap-2 rounded-lg border border-line bg-surface px-3.5 text-xs font-semibold text-muted transition-colors hover:border-accent-line hover:text-accent-text focus:outline-none focus:ring-2 focus:ring-accent-line"
       >
         <PlusIcon />
-        <span>添加 Provider</span>
+        <span>{tr("添加 Provider")}</span>
       </button>}
 
       {currentProvider && !isConfiguringCustomProvider && (

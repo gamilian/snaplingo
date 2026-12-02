@@ -5,8 +5,10 @@ import { ProviderCard } from './ProviderCard';
 import { ProviderConfigDialog } from './ProviderConfigDialog';
 import { useSettingsRuntime } from '../runtimeContext';
 import { ProviderDragHandle, useProviderSort } from './providerSorting';
+import { useLocalizedText } from '../../useLocalizedText';
 
 export function OcrProvidersPage() {
+  const tr = useLocalizedText();
   const runtime = useSettingsRuntime();
   const gpuAcceleration = useSettingsConfigStore((state) => state.ocr?.gpuAcceleration);
   const providers = useProviderStore((state) => state.ocrProviders);
@@ -60,7 +62,7 @@ export function OcrProvidersPage() {
 
   return (
     <div className="max-w-5xl space-y-3">
-      <div ref={sort.listRef} className="provider-sort-list" aria-label="OCR 服务排序">
+      <div ref={sort.listRef} className="provider-sort-list" aria-label={tr("OCR 服务排序")}>
         {sort.orderedIds.map((id) => {
           const provider = providers.find((provider) => provider.id === id)!;
           return (

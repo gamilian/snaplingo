@@ -26,6 +26,7 @@ import {
   useLibraryProviders,
   type LibraryFilter,
 } from './LibraryLayout';
+import { useLocalizedText, currentUiText } from '../../useLocalizedText';
 
 const PAGE_SIZE = 20;
 
@@ -36,6 +37,7 @@ const filters: LibraryFilter<LibraryHistoryFilter>[] = [
 ];
 
 export function HistoryLibraryPage() {
+  const tr = useLocalizedText();
   const runtime = useSettingsRuntime();
   const revision = useHistoryStore((state) => state.revision);
   const favoriteRevision = useFavoritesStore((state) => state.revision);
@@ -91,8 +93,8 @@ export function HistoryLibraryPage() {
 
   const clearVisibleKind = async () => {
     const label =
-      filter === 'all' ? '全部' : filter === 'translation' ? '翻译' : 'OCR';
-    if (!confirm(`确定要清空${label}历史记录吗？独立收藏不会被删除。`)) return;
+      filter === 'all' ? tr("全部") : filter === 'translation' ? tr("翻译") : 'OCR';
+    if (!confirm(tr("确定要清空{0}历史记录吗？独立收藏不会被删除。", label))) return;
     await runtime.library.clearHistory(filter);
     setRefresh((value) => value + 1);
   };
@@ -103,8 +105,8 @@ export function HistoryLibraryPage() {
       total={total}
       capacity={capacity}
       search={search}
-      searchPlaceholder="搜索记录"
-      searchTitle="搜索原文或识别文本"
+      searchPlaceholder={tr("搜索记录")}
+      searchTitle={tr("搜索原文或识别文本")}
       onSearchChange={(value) => {
         setSearch(value);
         setPage(0);
@@ -124,18 +126,18 @@ export function HistoryLibraryPage() {
             type="button"
             onClick={() => void clearVisibleKind()}
             className="library-footer-action"
-            title="清空当前分类的历史记录"
+            title={tr("清空当前分类的历史记录")}
           >
-            清空…
+            {tr("清空…")}
           </button>
         ) : null
       }
       list={
         loading && items.length === 0 ? (
-          <LibraryEmptyState>正在加载历史记录…</LibraryEmptyState>
+          <LibraryEmptyState>{tr("正在加载历史记录…")}</LibraryEmptyState>
         ) : items.length === 0 ? (
           <LibraryEmptyState>
-            {search ? '没有匹配的历史记录' : '暂无历史记录'}
+            {search ? tr("没有匹配的历史记录") : tr("暂无历史记录")}
           </LibraryEmptyState>
         ) : (
           <LibraryDayGroups items={items}>
@@ -195,7 +197,7 @@ export function HistoryLibraryPage() {
             />
           )
         ) : (
-          <LibraryEmptyState>选择一条记录查看详情</LibraryEmptyState>
+          <LibraryEmptyState>{tr("选择一条记录查看详情")}</LibraryEmptyState>
         )
       }
     />
@@ -204,7 +206,7 @@ export function HistoryLibraryPage() {
 
 function showFavoriteError(error: unknown) {
   const message = error instanceof Error ? error.message : String(error);
-  window.alert(`收藏失败：${message}`);
+  window.alert(currentUiText("收藏失败：{0}", message));
 }
 
 function TranslationHistoryDetail({
@@ -229,6 +231,7 @@ function TranslationHistoryDetail({
     confidence: number | null;
   }) => void;
 }) {
+  const tr = useLocalizedText();
   const entry = item.entry;
   return (
     <>
@@ -236,17 +239,17 @@ function TranslationHistoryDetail({
         kind="translation"
         title={`${languageName(entry.sourceLang)} → ${languageName(entry.targetLang)}`}
         time={item.timestamp}
-        actions={<DetailIconButton title="删除" icon="trash" tone="danger" onClick={onDelete} />}
+        actions={<DetailIconButton title={tr("删除")} icon="trash" tone="danger" onClick={onDelete} />}
       />
       <DetailBody>
         <DetailSection
-          label="原文"
-          meta={`${entry.sourceText.length} 字符`}
-          actions={<DetailIconButton title="复制原文" icon="copy" onClick={() => onCopy(entry.sourceText)} />}
+          label={tr("原文")}
+          meta={tr("{0} 字符", entry.sourceText.length)}
+          actions={<DetailIconButton title={tr("复制原文")} icon="copy" onClick={() => onCopy(entry.sourceText)} />}
         >
           <DetailText>{entry.sourceText}</DetailText>
         </DetailSection>
-        <DetailSection label={`译文 · ${entry.results.length} 个服务`}>
+        <DetailSection label={tr("译文 · {0} 个服务", entry.results.length)}>
           {entry.results.map((result) => {
             const input = {
               sourceHistoryId: entry.id,
@@ -265,9 +268,9 @@ function TranslationHistoryDetail({
                 providerId={result.providerId}
                 actions={
                   <>
-                    <DetailIconButton title="复制" icon="copy" onClick={() => onCopy(result.translatedText)} />
+                    <DetailIconButton title={tr("复制")} icon="copy" onClick={() => onCopy(result.translatedText)} />
                     <DetailIconButton
-                      title={favorite ? '已收藏' : '收藏'}
+                      title={favorite ? tr("已收藏") : tr("收藏")}
                       icon="favorite"
                       tone={favorite ? 'favorite' : 'default'}
                       disabled={favorite}
@@ -303,6 +306,7 @@ function OcrHistoryDetail({
   onDelete: () => void;
   onFavorite: () => void;
 }) {
+  const tr = useLocalizedText();
   const entry = item.entry;
   return (
     <>
@@ -313,37 +317,37 @@ function OcrHistoryDetail({
         actions={
           <>
             <DetailIconButton
-              title={isFavorite ? '已收藏' : '收藏'}
+              title={isFavorite ? tr("已收藏") : tr("收藏")}
               icon="favorite"
               tone={isFavorite ? 'favorite' : 'default'}
               disabled={isFavorite}
               onClick={onFavorite}
             />
-            <DetailIconButton title="删除" icon="trash" tone="danger" onClick={onDelete} />
+            <DetailIconButton title={tr("删除")} icon="trash" tone="danger" onClick={onDelete} />
           </>
         }
       />
       <DetailBody>
         {entry.thumbnailDataUrl && (
-          <DetailSection label="原图">
+          <DetailSection label={tr("原图")}>
             <img
               src={entry.thumbnailDataUrl}
-              alt="OCR 原图"
+              alt={tr("OCR 原图")}
               className="library-detail-image"
             />
           </DetailSection>
         )}
         <DetailSection
-          label="识别文本"
+          label={tr("识别文本")}
           meta={
             entry.confidence === null
-              ? `${entry.recognizedText.length} 字符`
-              : `置信度 ${Math.round(entry.confidence * 100)}%`
+              ? tr("{0} 字符", entry.recognizedText.length)
+              : tr("置信度 {0}%", Math.round(entry.confidence * 100))
           }
           actions={
             <>
-              <SmallActionButton onClick={onRerun}>重新识别并复制</SmallActionButton>
-              <DetailIconButton title="复制" icon="copy" onClick={onCopy} />
+              <SmallActionButton onClick={onRerun}>{tr("重新识别并复制")}</SmallActionButton>
+              <DetailIconButton title={tr("复制")} icon="copy" onClick={onCopy} />
             </>
           }
         >
@@ -367,9 +371,9 @@ function historyPreview(item: HistoryLibraryItem, ocrName: (id: string) => strin
     const first = item.entry.results.find((result) => result.translatedText.trim());
     return first
       ? firstMeaningfulLine(first.translatedText)
-      : `${item.entry.results.length} 个服务 · ${languageName(item.entry.sourceLang)} → ${languageName(item.entry.targetLang)}`;
+      : currentUiText("{0} 个服务 · {1} → {2}", item.entry.results.length, languageName(item.entry.sourceLang), languageName(item.entry.targetLang));
   }
-  return `${ocrName(item.entry.providerUsed)} · ${languageName(item.entry.language)} · ${lineCount(item.entry.recognizedText)} 行`;
+  return currentUiText("{0} · {1} · {2} 行", ocrName(item.entry.providerUsed), languageName(item.entry.language), lineCount(item.entry.recognizedText));
 }
 
 function isHistoryFavorite(item: HistoryLibraryItem, favoriteKeys: ReadonlySet<string>) {
@@ -391,5 +395,5 @@ function isHistoryFavorite(item: HistoryLibraryItem, favoriteKeys: ReadonlySet<s
 }
 
 function firstMeaningfulLine(value: string) {
-  return value.split(/\r?\n/).find((line) => line.trim())?.trim() || '空白记录';
+  return value.split(/\r?\n/).find((line) => line.trim())?.trim() || currentUiText("空白记录");
 }

@@ -11,7 +11,7 @@ vi.mock('./ProviderConfigDialog', () => ({ ProviderConfigDialog: () => null }));
 vi.mock('./CustomTranslationProviderDialog', () => ({ CustomTranslationProviderDialog: () => null }));
 vi.mock('../runtimeContext', () => ({ useSettingsRuntime: () => ({ providers: {} }) }));
 vi.mock('../../../stores/settingsConfigStore', () => ({
-  useSettingsConfigStore: (select: (state: unknown) => unknown) => select({ ocr: {} }),
+  useSettingsConfigStore: Object.assign((select: (state: unknown) => unknown) => select({ ocr: {} }), { getState: () => ({ ocr: {} }) }),
 }));
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;

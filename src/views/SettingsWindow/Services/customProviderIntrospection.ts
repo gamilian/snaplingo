@@ -1,3 +1,4 @@
+import { currentUiText } from '../../useLocalizedText';
 import type { ProviderModelInfo } from './providerViewTypes';
 import {
   formatCustomProviderError,
@@ -74,12 +75,12 @@ export async function loadCustomProviderModels({
 
     return {
       models,
-      error: models.length === 0 ? '未返回可用模型' : null,
+      error: models.length === 0 ? currentUiText('未返回可用模型') : null,
     };
   } catch (error) {
     return {
       models: [],
-      error: `获取模型失败: ${formatCustomProviderError(error)}`,
+      error: currentUiText('获取模型失败: {0}', formatCustomProviderError(error)),
     };
   }
 }
@@ -108,11 +109,11 @@ export async function testCustomProviderConnection({
       await clients.testGeminiProvider(request);
     }
 
-    return { type: 'success', message: '检测成功' };
+    return { type: 'success', message: currentUiText('检测成功') };
   } catch (error) {
     return {
       type: 'error',
-      message: `检测失败: ${formatCustomProviderError(error)}`,
+      message: currentUiText('检测失败: {0}', formatCustomProviderError(error)),
     };
   }
 }

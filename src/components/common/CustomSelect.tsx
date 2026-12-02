@@ -1,5 +1,6 @@
 import { ChevronDownIcon } from './InterfaceIcons';
 import { useState, useRef, useEffect } from 'react';
+import { useLocalizedText } from '../../views/useLocalizedText';
 
 interface SelectOption {
   value: string;
@@ -29,6 +30,7 @@ export function CustomSelect({
   buttonClassName = '',
   menuClassName = '',
 }: CustomSelectProps) {
+  const tr = useLocalizedText();
   const [isOpen, setIsOpen] = useState(false);
   const containerRef = useRef<HTMLDivElement>(null);
 
@@ -83,7 +85,7 @@ export function CustomSelect({
         `}
       >
         <span className={`text-ink ${isCentered ? 'min-w-0 flex-1 text-center' : ''}`}>
-          {selectedLabel || selectedOption?.label || placeholder || '请选择'}
+          {selectedLabel || selectedOption?.label || placeholder || tr("请选择")}
         </span>
         <ChevronDownIcon className={`w-5 h-5 text-faint transition-transform duration-200 ${
             isCentered ? 'absolute right-4 top-1/2 -translate-y-1/2' : ''

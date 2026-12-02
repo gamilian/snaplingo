@@ -54,6 +54,7 @@ import type {
   MonitorSnapshotView,
   Point,
 } from './types';
+import { useLocalizedText } from '../useLocalizedText';
 
 interface CaptureSelectionOverlaySize {
   width: number;
@@ -305,6 +306,7 @@ export function CaptureWorkspaceView({
   annotationColorPresets = ANNOTATION_COLORS,
   onUpdateAnnotationColorPresets = ignoreAnnotationColorPresetUpdate,
 }: CaptureWorkspaceViewProps) {
+  const tr = useLocalizedText();
   const pointerFrame = useMemo(
     () =>
       createCapturePointerFrameDispatcher({
@@ -442,7 +444,7 @@ export function CaptureWorkspaceView({
       )}
 
       {shouldShowCaptureLoadingMask(renderState.status) && (
-        <div className="absolute inset-0 bg-black" aria-label="Loading capture" />
+        <div className="absolute inset-0 bg-black" aria-label={tr('正在加载截图')} />
       )}
 
       {renderState.error && (
@@ -456,8 +458,8 @@ export function CaptureWorkspaceView({
           role="status"
           aria-label={
             renderState.silentOcrHint.status === 'loading'
-              ? 'OCR 识别中'
-              : 'OCR 已复制'
+              ? tr("OCR 识别中")
+              : tr("OCR 已复制")
           }
           className="pointer-events-none absolute z-[80] flex items-center gap-2 rounded-lg bg-[#0d0f14]/90 px-3 py-2 text-xs font-medium text-white shadow-xl"
           style={{
@@ -475,8 +477,8 @@ export function CaptureWorkspaceView({
             {renderState.silentOcrHint.status === 'success' ? '✓' : ''}
           </span>
           {renderState.silentOcrHint.status === 'loading'
-            ? '正在识别…'
-            : '已复制到剪贴板'}
+            ? tr("正在识别…")
+            : tr("已复制到剪贴板")}
         </div>
       )}
 
@@ -651,26 +653,27 @@ function CaptureSelectionShortcutHints({
 }: {
   detectionMode: CaptureCandidateDetectionMode;
 }) {
+  const tr = useLocalizedText();
   const shortcutKeys = getCaptureShortcutKeyLabels();
   return (
     <aside
-      aria-label="选区快捷键提示"
+      aria-label={tr("选区快捷键提示")}
       className="pointer-events-none absolute bottom-5 left-5 w-[330px] overflow-hidden rounded-lg border border-white/25 bg-[#161920]/[0.55] text-hint text-white/90 shadow-lg backdrop-blur-lg"
     >
       <HintRow keys={['W', 'A', 'S', 'D']}>
-        将鼠标指针移动 1 像素
+        {tr("将鼠标指针移动 1 像素")}
       </HintRow>
       <HintRow keys={['Tab']}>
-        切换检测窗口 / 界面元素
+        {tr("切换检测窗口 / 界面元素")}
         <span className="ml-2 text-blue-200/90">
-          当前：{detectionMode === 'window' ? '窗口' : '界面元素'}
+          {tr("当前：")}{detectionMode === 'window' ? tr("窗口") : tr("界面元素")}
         </span>
       </HintRow>
       <HintRow keys={[shortcutKeys.primary, 'A']}>
-        设置截屏区域为当前屏幕
+        {tr("设置截屏区域为当前屏幕")}
       </HintRow>
       <HintRow keys={[shortcutKeys.shift, shortcutKeys.primary, 'A']}>
-        设置截屏区域为全屏
+        {tr("设置截屏区域为全屏")}
       </HintRow>
     </aside>
   );

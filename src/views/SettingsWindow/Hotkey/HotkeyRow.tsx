@@ -1,6 +1,7 @@
 import { RetryIcon, CloseIcon } from '../../../components/common/InterfaceIcons';
 import { HotkeyDisplay } from './HotkeyDisplay';
 import IconActionButton from '../../../components/common/IconActionButton';
+import { useLocalizedText } from '../../useLocalizedText';
 
 interface HotkeyRowProps {
   label: string;
@@ -23,6 +24,7 @@ export function HotkeyRow({
   isRecording = false,
   defaultValue
 }: HotkeyRowProps) {
+  const tr = useLocalizedText();
   const hasValue = value !== "未设置";
   const isModified = defaultValue && value !== defaultValue;
 
@@ -48,7 +50,7 @@ export function HotkeyRow({
                 : 'text-faint cursor-not-allowed'
               }
             `}
-            title={isModified ? "恢复默认值" : "已是默认值"}
+            title={isModified ? tr("恢复默认值") : tr("已是默认值")}
           >
             <RetryIcon className="w-4 h-4" />
           </IconActionButton>
@@ -64,7 +66,7 @@ export function HotkeyRow({
                 : 'text-faint cursor-not-allowed'
               }
             `}
-            title={hasValue ? "清除快捷键" : "未设置快捷键"}
+            title={hasValue ? tr("清除快捷键") : tr("未设置快捷键")}
           >
             <CloseIcon className="w-4 h-4" />
           </IconActionButton>

@@ -112,7 +112,7 @@ describe("capture presentation", () => {
 
     expect(toolbar).toMatch(/>\s*ESC\s*</);
     expect(toolbar).toMatch(/>\s*OCR\s*</);
-    expect(toolbar).not.toContain("取消 (Esc)");
+    expect(toolbar).not.toContain('tr("取消 (Esc)")');
     expect(toolbar).not.toContain("完成 (Enter)");
     expect(toolbar).not.toContain("<CheckIcon />");
     expect(toolbar).toContain("<SaveIcon />");
@@ -123,7 +123,7 @@ describe("capture presentation", () => {
     expect(toolbar).toMatch(
       /<button(?:(?!<\/button>)[\s\S])*className=\{getCaptureEditorCommandButtonClassName\(\)\}(?:(?!<\/button>)[\s\S])*title="OCR"/,
     );
-    expect(toolbar).toContain('title={`Copy (${primaryModifier}+C)`}');
+    expect(toolbar).toContain("title={tr('复制 ({0}+C)', primaryModifier)}");
   });
 
   it("shows the text draft border only while it is hovered or focused", () => {

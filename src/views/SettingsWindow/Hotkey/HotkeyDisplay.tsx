@@ -1,10 +1,12 @@
-interface HotkeyDisplayProps {
+
+import { useLocalizedText } from '../../useLocalizedText';interface HotkeyDisplayProps {
   value: string; // e.g., "⌥S", "⇧⌥S", "未设置"
   onClick?: () => void;
   isRecording?: boolean;
 }
 
 export function HotkeyDisplay({ value, onClick, isRecording = false }: HotkeyDisplayProps) {
+  const tr = useLocalizedText();
   const handleClick = () => {
     onClick?.();
   };
@@ -46,17 +48,17 @@ export function HotkeyDisplay({ value, onClick, isRecording = false }: HotkeyDis
       type="button"
       onClick={handleClick}
       className={containerClass}
-      aria-label={isRecording ? '请按下快捷键，Esc 取消' : isUnset ? '设置快捷键' : `修改快捷键：${activeKeys.join(' + ')}`}
-      title={isRecording ? '按 Esc 取消录制' : '点击修改快捷键'}
+      aria-label={isRecording ? tr("请按下快捷键，Esc 取消") : isUnset ? tr("设置快捷键") : tr("修改快捷键：{0}", activeKeys.join(' + '))}
+      title={isRecording ? tr("按 Esc 取消录制") : tr("点击修改快捷键")}
     >
       {modifiers.map(({ label, active }) => (
-        <kbd key={label} aria-hidden="true" className={`font-[inherit] text-base ${!isUnset && !isRecording && active ? 'text-ink' : 'text-faint'}`}>
+        <kbd key={label} aria-hidden="true" className={`hotkey-modifier${!isUnset && !isRecording && active ? ' hotkey-modifier-active' : ''}`}>
           {label}
         </kbd>
       ))}
       {isRecording || isUnset ? (
         <span className={`ml-1 whitespace-nowrap text-hint text-faint${isRecording ? ' animate-pulse' : ''}`}>
-          {isRecording ? '按下快捷键...' : '未设置'}
+          {isRecording ? tr("按下快捷键...") : tr('未设置')}
         </span>
       ) : letterKey && (
         <span

@@ -14,6 +14,7 @@ import { Fragment, useEffect, type ReactNode } from 'react';
 import { TRANSLATION_LANGUAGES } from '../../../application/translation/languages';
 import { useProviderStore } from '../../../stores/providerStore';
 import { useSettingsStore } from '../../../stores/settingsStore';
+import { useLocalizedText, currentUiText } from '../../useLocalizedText';
 
 export type LibraryFilter<Key extends string> = {
   key: Key;
@@ -58,6 +59,7 @@ export function LibraryLayout<Key extends string>({
   onPageChange: (page: number) => void;
   footerAction?: ReactNode;
 }) {
+  const tr = useLocalizedText();
   const setActiveMainTab = useSettingsStore((state) => state.setActiveMainTab);
   const start = total === 0 ? 0 : page * pageSize + 1;
   const end = Math.min(total, (page + 1) * pageSize);
@@ -71,9 +73,9 @@ export function LibraryLayout<Key extends string>({
       <section className="library-list">
         <header className="library-list-top" data-tauri-drag-region>
           <div className="library-bar">
-            <div className="settings-segmented" role="radiogroup" aria-label="资料库范围">
-              <button type="button" role="radio" aria-checked={mode === 'history'} onClick={() => setActiveMainTab('history')}>历史记录</button>
-              <button type="button" role="radio" aria-checked={mode === 'favorites'} onClick={() => setActiveMainTab('favorites')}>收藏夹</button>
+            <div className="settings-segmented" role="radiogroup" aria-label={tr("资料库范围")}>
+              <button type="button" role="radio" aria-checked={mode === 'history'} onClick={() => setActiveMainTab('history')}>{tr("历史记录")}</button>
+              <button type="button" role="radio" aria-checked={mode === 'favorites'} onClick={() => setActiveMainTab('favorites')}>{tr("收藏夹")}</button>
             </div>
             <label className="library-search">
               <SearchIcon aria-hidden="true" />
@@ -95,7 +97,7 @@ export function LibraryLayout<Key extends string>({
                 aria-pressed={filter.key === activeFilter}
                 onClick={() => onFilterChange(filter.key)}
               >
-                {filter.label}
+                {tr(filter.label)}
               </button>
             ))}
           </div>
@@ -106,7 +108,7 @@ export function LibraryLayout<Key extends string>({
         <footer className="library-footer">
           <span className="library-capacity">
             <span className="tabular-nums">
-              {total.toLocaleString()}{showCapacity ? ` / ${capacity.toLocaleString()}` : ''} 条
+              {total.toLocaleString()}{showCapacity ? ` / ${capacity.toLocaleString()}` : ''} {tr("条")}
             </span>
             {showCapacity && (
               <i aria-hidden="true"><span style={{ width: `${Math.min(100, (total / capacity) * 100)}%` }} /></i>
@@ -116,10 +118,10 @@ export function LibraryLayout<Key extends string>({
           {footerAction}
           <span className="tabular-nums">{start}–{end}</span>
           <div className="library-pager">
-            <button type="button" disabled={!hasPrevious} onClick={() => onPageChange(page - 1)} aria-label="上一页">
+            <button type="button" disabled={!hasPrevious} onClick={() => onPageChange(page - 1)} aria-label={tr("上一页")}>
               <BackIcon />
             </button>
-            <button type="button" disabled={!hasNext} onClick={() => onPageChange(page + 1)} aria-label="下一页">
+            <button type="button" disabled={!hasNext} onClick={() => onPageChange(page + 1)} aria-label={tr("下一页")}>
               <ChevronRightIcon />
             </button>
           </div>
@@ -172,6 +174,7 @@ export function LibraryListItem({
   favorite?: boolean;
   onClick: () => void;
 }) {
+  const tr = useLocalizedText();
   return (
     <button
       type="button"
@@ -186,7 +189,7 @@ export function LibraryListItem({
       </span>
       <span className="library-list-item-meta">
         <time>{time}</time>
-        {favorite && <FavoriteIcon className="library-favorite-mark" aria-label="已收藏" />}
+        {favorite && <FavoriteIcon className="library-favorite-mark" aria-label={tr("已收藏")} />}
       </span>
     </button>
   );
@@ -222,7 +225,7 @@ export function DetailHeader({
   return (
     <header className="library-detail-header" data-tauri-drag-region>
       <div className="library-detail-meta">
-        <span className={`library-kind-tag is-${kind}`}><Icon />{KIND_LABEL[kind]}</span>
+        <span className={`library-kind-tag is-${kind}`}><Icon />{currentUiText(KIND_LABEL[kind])}</span>
         <b className="truncate">{title}</b>
         <span>{libraryDayLabel(time)} {libraryTime(time)}</span>
       </div>
@@ -274,7 +277,7 @@ export function DetailResult({
     <div className="library-detail-result">
       <div className="library-detail-result-header">
         <ProviderBrandIcon id={providerId} name={provider?.name} protocol={provider?.protocol} endpoint={provider?.endpoint} small />
-        <b>{provider?.name ?? providerId}</b>
+        <b>{provider?.isBuiltin ? currentUiText(provider.name) : provider?.name ?? providerId}</b>
         {actions}
       </div>
       {children}
@@ -339,14 +342,21 @@ export function useLibraryProviders() {
     void loadOcr().catch(() => {});
   }, [loadOcr, loadTranslation]);
   return {
-    translationName: (id: string) => translationProviders.find((provider) => provider.id === id)?.name ?? id,
-    ocrName: (id: string) => ocrProviders.find((provider) => provider.id === id)?.name ?? id,
+    translationName: (id: string) => {
+      const provider = translationProviders.find(item => item.id === id);
+      return provider?.isBuiltin ? currentUiText(provider.name) : provider?.name ?? id;
+    },
+    ocrName: (id: string) => {
+      const provider = ocrProviders.find(item => item.id === id);
+      return provider?.isBuiltin ? currentUiText(provider.name) : provider?.name ?? id;
+    },
   };
 }
 
 export function languageName(code: string | null | undefined) {
-  if (!code) return '自动识别';
-  return TRANSLATION_LANGUAGES.find((language) => language.code === code)?.chineseName ?? code;
+  if (!code) return currentUiText("自动识别");
+  const language = TRANSLATION_LANGUAGES.find((entry) => entry.code === code);
+  return language ? currentUiText(language.chineseName) : code;
 }
 
 export function lineCount(text: string) {
@@ -362,8 +372,8 @@ function libraryDayLabel(timestamp: number, now = new Date()) {
   const date = new Date(timestamp);
   const startOfDay = (value: Date) => new Date(value.getFullYear(), value.getMonth(), value.getDate()).getTime();
   const days = Math.round((startOfDay(now) - startOfDay(date)) / 86_400_000);
-  if (days === 0) return '今天';
-  if (days === 1) return '昨天';
-  const monthDay = `${date.getMonth() + 1}月${date.getDate()}日`;
-  return date.getFullYear() === now.getFullYear() ? monthDay : `${date.getFullYear()}年${monthDay}`;
+  if (days === 0) return currentUiText("今天");
+  if (days === 1) return currentUiText("昨天");
+  const monthDay = currentUiText("{0}月{1}日", date.getMonth() + 1, date.getDate());
+  return date.getFullYear() === now.getFullYear() ? monthDay : currentUiText("{0}年{1}", date.getFullYear(), monthDay);
 }

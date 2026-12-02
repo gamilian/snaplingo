@@ -10,6 +10,7 @@ import { useEffect, useRef, useState, type ReactNode } from 'react';
 
 import { Provider } from '../../../stores/providerStore';
 import { ProviderBrandIcon } from '../../../components/common/ProviderBrandIcon';
+import { useLocalizedText, currentUiText } from '../../useLocalizedText';
 
 interface ProviderCardProps {
   provider: Provider;
@@ -40,14 +41,16 @@ export function ProviderCard({
   leadingSlot,
   single = false,
 }: ProviderCardProps) {
+  const tr = useLocalizedText();
   const isActive = provider.status === 'active';
   const unconfigured = provider.status === 'unconfigured';
   const canToggle = !unconfigured && Boolean(isActive ? onDeactivate : onActivate);
   const subtitle = providerSubtitle(provider);
+  const displayName = provider.isBuiltin ? tr(provider.name) : provider.name;
   const actions: ProviderMenuAction[] = [];
-  if (onConfigure) actions.push({ label: '编辑', icon: <EditIcon />, onSelect: onConfigure });
-  if (onTest) actions.push({ label: '测试联通', icon: <PulseIcon />, onSelect: onTest });
-  if (!provider.isBuiltin && onRemove) actions.push({ label: '删除', icon: <TrashIcon />, onSelect: onRemove, danger: true });
+  if (onConfigure) actions.push({ label: tr("编辑"), icon: <EditIcon />, onSelect: onConfigure });
+  if (onTest) actions.push({ label: tr("测试联通"), icon: <PulseIcon />, onSelect: onTest });
+  if (!provider.isBuiltin && onRemove) actions.push({ label: tr("删除"), icon: <TrashIcon />, onSelect: onRemove, danger: true });
 
   const handleToggle = () => {
     if (isActive) {
@@ -60,17 +63,17 @@ export function ProviderCard({
 
   let control: ReactNode = null;
   if (unconfigured && onConfigure) {
-    control = <button type="button" className="provider-configure-button" onClick={onConfigure}>去配置</button>;
+    control = <button type="button" className="provider-configure-button" onClick={onConfigure}>{tr("去配置")}</button>;
   } else if (single) {
-    control = <button type="button" role="radio" aria-label={`使用 ${provider.name}`} aria-checked={isActive} disabled={!isActive && !onActivate} onClick={() => { if (!isActive) onActivate?.(); }} className="provider-radio" />;
+    control = <button type="button" role="radio" aria-label={tr("使用 {0}", displayName)} aria-checked={isActive} disabled={!isActive && !onActivate} onClick={() => { if (!isActive) onActivate?.(); }} className="provider-radio" />;
   } else if (canToggle) {
     control = (
-      <button type="button" role="switch" aria-label={`启用 ${provider.name}`} aria-checked={isActive} onClick={handleToggle} className={`relative h-[19px] w-8 shrink-0 rounded-full transition-colors ${isActive ? 'bg-accent' : 'bg-line-strong'}`}>
+      <button type="button" role="switch" aria-label={tr("启用 {0}", displayName)} aria-checked={isActive} onClick={handleToggle} className={`relative h-[19px] w-8 shrink-0 rounded-full transition-colors ${isActive ? 'bg-accent' : 'bg-line-strong'}`}>
         <span className={`absolute left-[2px] top-[2px] h-[15px] w-[15px] rounded-full bg-white shadow-sm transition-transform ${isActive ? 'translate-x-[13px]' : ''}`} />
       </button>
     );
   } else if (isActive) {
-    control = <span className="provider-tag provider-tag-accent">已启用</span>;
+    control = <span className="provider-tag provider-tag-accent">{tr("已启用")}</span>;
   }
 
   return (
@@ -79,27 +82,29 @@ export function ProviderCard({
       <ProviderBrandIcon {...provider} />
       <div className="provider-card-text">
         <div className="provider-card-title">
-          <h3 className="truncate">{provider.name}</h3>
-          {unconfigured ? <span className="provider-tag provider-tag-warn">未配置</span> : null}
+          <h3 className="truncate">{displayName}</h3>
+          {unconfigured ? <span className="provider-tag provider-tag-warn">{tr("未配置")}</span> : null}
         </div>
         <p className={`truncate${provider.endpoint ? ' is-endpoint' : ''}`}>{subtitle}</p>
       </div>
       <ProviderPrivacyTag isLocal={provider.isLocal} />
       <span className="provider-card-control">{control}</span>
       {actions.length > 0
-        ? <ProviderActionsMenu providerName={provider.name} actions={actions} />
+        ? <ProviderActionsMenu providerName={displayName} actions={actions} />
         : <span className="provider-menu-placeholder" aria-hidden="true" />}
     </div>
   );
 }
 
 export function ProviderPrivacyTag({ isLocal }: { isLocal?: boolean }) {
+  const tr = useLocalizedText();
   return isLocal
-    ? <span className="provider-tag provider-tag-good" title="在本机处理，不会上传"><ShieldIcon />本地</span>
-    : <span className="provider-tag" title="内容会发送到该服务"><CloudIcon />云端</span>;
+    ? <span className="provider-tag provider-tag-good" title={tr("在本机处理，不会上传")}><ShieldIcon />{tr("本地")}</span>
+    : <span className="provider-tag" title={tr("内容会发送到该服务")}><CloudIcon />{tr("云端")}</span>;
 }
 
 function ProviderActionsMenu({ providerName, actions }: { providerName: string; actions: ProviderMenuAction[] }) {
+  const tr = useLocalizedText();
   const [open, setOpen] = useState(false);
   const containerRef = useRef<HTMLDivElement>(null);
 
@@ -123,10 +128,10 @@ function ProviderActionsMenu({ providerName, actions }: { providerName: string; 
     <div ref={containerRef} className="provider-menu" data-menu-open={open || undefined}>
       <button
         type="button"
-        aria-label={`${providerName} 更多操作`}
+        aria-label={tr("{0} 更多操作", providerName)}
         aria-haspopup="menu"
         aria-expanded={open}
-        title="更多操作"
+        title={tr("更多操作")}
         onClick={() => setOpen((value) => !value)}
         className="provider-menu-button"
       >
@@ -161,29 +166,29 @@ function providerSubtitle(provider: Provider) {
   }
 
   if (provider.description) {
-    return provider.description;
+    return provider.isBuiltin ? currentUiText(provider.description) : provider.description;
   }
 
   switch (provider.id) {
     case 'paddle-ocr': {
-      return `离线文字识别 · ${provider.acceleration?.fallbackReason ?? 'small · CPU · 识别后释放模型'}`;
+      return currentUiText("离线文字识别 · {0}", provider.acceleration?.fallbackReason ?? currentUiText("small · CPU · 识别后释放模型"));
     }
     case 'google-translate':
       return 'https://translate.googleapis.com';
     case 'deeplx':
-      return 'DeepLX / 标准 DeepL';
+      return currentUiText("DeepLX / 标准 DeepL");
     case 'baidu-translate':
-      return '百度翻译开放平台';
+      return currentUiText("百度翻译开放平台");
     case 'baidu-ocr':
-      return '百度智能云 OCR';
+      return currentUiText("百度智能云 OCR");
     case 'system-ocr':
-      return '系统内置文字识别';
+      return currentUiText("系统内置文字识别");
     case 'tesseract':
-      return '本地 Tesseract 引擎';
+      return currentUiText("本地 Tesseract 引擎");
     case 'system-tts':
-      return '系统语音合成';
+      return currentUiText("系统语音合成");
     default:
-      return provider.protocol ? `${protocolLabel(provider.protocol)} 兼容接口` : '已接入服务';
+      return provider.protocol ? currentUiText("{0} 兼容接口", protocolLabel(provider.protocol)) : currentUiText("已接入服务");
   }
 }
 

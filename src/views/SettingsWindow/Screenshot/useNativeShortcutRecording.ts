@@ -1,3 +1,4 @@
+import { currentUiText } from '../../useLocalizedText';
 import { useEffect, useRef } from 'react';
 import { useHotkeyConfigStore } from '../../../stores/hotkeyConfigStore';
 
@@ -20,7 +21,7 @@ export function useNativeShortcutRecording(recording: string | null, onRecorded:
       cleanup = unlisten;
       await begin(id);
     })();
-    void starting.catch(() => { if (!disposed) errorHandler.current('快捷键录制未能启动，请重试。'); });
+    void starting.catch(() => { if (!disposed) errorHandler.current(currentUiText('快捷键录制未能启动，请重试。')); });
     return () => {
       disposed = true; cleanup?.();
       void starting.then(() => end(id), () => undefined).catch(() => {});

@@ -1,6 +1,11 @@
 import type { ReactElement, ReactNode } from 'react';
 import { describe, expect, it, vi } from 'vitest';
 
+vi.mock('../../useLocalizedText', async () => {
+  const { translatorFor } = await import('../../localizedText');
+  return { useLocalizedText: () => translatorFor(), currentUiText: translatorFor() };
+});
+
 import { ProviderCard, ProviderPrivacyTag, type ProviderMenuAction } from './ProviderCard';
 
 describe('ProviderCard', () => {

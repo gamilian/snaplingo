@@ -41,15 +41,15 @@ describe("CaptureWorkspaceView runtime seam", () => {
     })));
     expect(container.querySelector('[aria-label="Spotlight an area"]')).toBeNull();
     expect(container.querySelector('[aria-label="Highlight an area"]')).toBeNull();
-    expect(container.querySelector('[aria-label="Draw highlight annotation"]')).not.toBeNull();
-    expect(container.querySelector('[aria-label="Paint blur annotation"]')).toBeNull();
-    const group = container.querySelector<HTMLButtonElement>('button[aria-label="Mosaic / Blur"]');
+    expect(container.querySelector('[aria-label="绘制荧光标注"]')).not.toBeNull();
+    expect(container.querySelector('[aria-label="涂抹模糊效果"]')).toBeNull();
+    const group = container.querySelector<HTMLButtonElement>('button[aria-label="马赛克与模糊"]');
     await act(async () => group!.click());
     expect(actions.toggleAnnotationTool).toHaveBeenCalledWith("mosaic");
-    const blur = container.querySelector<HTMLButtonElement>('button[aria-label="Paint blur annotation"]');
+    const blur = container.querySelector<HTMLButtonElement>('button[aria-label="涂抹模糊效果"]');
     await act(async () => blur!.click());
     expect(actions.toggleAnnotationTool).toHaveBeenCalledWith("blur");
-    expect(container.querySelector('[role="menu"][aria-label="Mosaic / Blur"]')).toBeNull();
+    expect(container.querySelector('[role="menu"][aria-label="马赛克与模糊"]')).toBeNull();
   });
 
   it("adjusts blur brush size separately from strength", async () => {
@@ -64,7 +64,7 @@ describe("CaptureWorkspaceView runtime seam", () => {
         annotationStyle: { ...DEFAULT_ANNOTATION_STYLE, blurRadius: 12 },
       }, toolbar: { ...state.toolbar, isTextSizingActive: false } }, actions,
     })));
-    const size = container.querySelector<HTMLInputElement>('[aria-label="Annotation stroke width"]')!;
+    const size = container.querySelector<HTMLInputElement>('[aria-label="标注线宽"]')!;
     expect(size).not.toBeNull();
     await act(async () => {
       size.value = '6';
@@ -73,9 +73,9 @@ describe("CaptureWorkspaceView runtime seam", () => {
     expect(actions.applySelectedAnnotationStyle).toHaveBeenLastCalledWith(
       expect.objectContaining({ strokeWidth: 6, blurRadius: 12 }), expect.any(Number),
     );
-    await act(async () => container.querySelector<HTMLButtonElement>('button[aria-label="Annotation properties"]')!.click());
-    expect(container.querySelector('[aria-label="Annotation corner radius"]')).toBeNull();
-    const strength = container.querySelector<HTMLInputElement>('[aria-label="Annotation blur radius"]')!;
+    await act(async () => container.querySelector<HTMLButtonElement>('button[aria-label="标注属性"]')!.click());
+    expect(container.querySelector('[aria-label="标注圆角半径"]')).toBeNull();
+    const strength = container.querySelector<HTMLInputElement>('[aria-label="标注模糊半径"]')!;
     await act(async () => {
       strength.value = '24';
       strength.dispatchEvent(new Event('input', { bubbles: true }));
@@ -95,12 +95,12 @@ describe("CaptureWorkspaceView runtime seam", () => {
       renderState: { ...state, toolbar: { ...state.toolbar, isTextSizingActive: true } },
       actions: createActions(),
     })));
-    expect(container.querySelector('[role="group"][aria-label="Annotation properties"]')).toBeNull();
-    const properties = container.querySelector<HTMLButtonElement>('button[aria-label="Annotation properties"]');
+    expect(container.querySelector('[role="group"][aria-label="标注属性"]')).toBeNull();
+    const properties = container.querySelector<HTMLButtonElement>('button[aria-label="标注属性"]');
     await act(async () => properties!.click());
-    expect(container.querySelector('[aria-label="Annotation font family"]')).not.toBeNull();
+    expect(container.querySelector('[aria-label="标注字体"]')).not.toBeNull();
     await act(async () => properties!.click());
-    expect(container.querySelector('[aria-label="Annotation font family"]')).toBeNull();
+    expect(container.querySelector('[aria-label="标注字体"]')).toBeNull();
   });
 
   it.each(["loading", "preview"] as const)("shows selection processing feedback during %s", async (status) => {
@@ -382,31 +382,31 @@ describe("CaptureWorkspaceView runtime seam", () => {
     });
 
     const shapesButton = container.querySelector<HTMLButtonElement>(
-      'button[aria-label="Shapes"]',
+      'button[aria-label="形状"]',
     );
     expect(shapesButton).not.toBeNull();
     await act(async () => shapesButton!.click());
     expect(actions.toggleAnnotationTool).toHaveBeenCalledWith("rectangle");
     expect(
-      container.querySelector('[role="menu"][aria-label="Shapes"]'),
+      container.querySelector('[role="menu"][aria-label="形状"]'),
     ).not.toBeNull();
     const ellipseButton = container.querySelector<HTMLButtonElement>(
-      'button[aria-label="Draw ellipse or circle annotation"]',
+      'button[aria-label="绘制椭圆或圆形标注"]',
     );
     expect(ellipseButton).not.toBeNull();
     await act(async () => ellipseButton!.click());
     expect(actions.toggleAnnotationTool).toHaveBeenCalledWith("ellipse");
     expect(
-      container.querySelector('[role="menu"][aria-label="Shapes"]'),
+      container.querySelector('[role="menu"][aria-label="形状"]'),
     ).toBeNull();
 
     const arrowButton = container.querySelector<HTMLButtonElement>(
-      'button[aria-label="Arrows and lines"]',
+      'button[aria-label="箭头与线条"]',
     );
     await act(async () => arrowButton!.click());
     expect(actions.toggleAnnotationTool).toHaveBeenCalledWith("arrow");
     const northEdge = container.querySelector<HTMLButtonElement>(
-      'button[aria-label="Resize selection edge n"]',
+      'button[aria-label="调整选区边缘 n"]',
     );
     expect(northEdge).not.toBeNull();
     await act(async () => {
@@ -427,7 +427,7 @@ describe("CaptureWorkspaceView runtime seam", () => {
     );
 
     const northwestHandle = container.querySelector<HTMLButtonElement>(
-      'button[aria-label="Resize selection nw"]',
+      'button[aria-label="调整选区大小 nw"]',
     );
     expect(northwestHandle).not.toBeNull();
     expect(northwestHandle!.className).toContain("left-0");
@@ -440,7 +440,7 @@ describe("CaptureWorkspaceView runtime seam", () => {
     expect(northwestHandle!.firstElementChild?.className).toContain("w-2");
 
     const annotationEastHandle = container.querySelector<HTMLButtonElement>(
-      'button[aria-label="Resize annotation e"]',
+      'button[aria-label="调整标注大小 e"]',
     );
     expect(annotationEastHandle).not.toBeNull();
     expect(annotationEastHandle!.className).toContain("cursor-ew-resize");
@@ -465,7 +465,7 @@ describe("CaptureWorkspaceView runtime seam", () => {
     );
     for (const handle of ["n", "e", "s", "w"] as const) {
       const annotationEdge = container.querySelector<HTMLButtonElement>(
-        `button[aria-label="Resize annotation edge ${handle}"]`,
+        `button[aria-label="调整标注边缘 ${handle}"]`,
       );
       expect(annotationEdge).not.toBeNull();
       expect(annotationEdge!.className).toContain(
@@ -495,13 +495,13 @@ describe("CaptureWorkspaceView runtime seam", () => {
     }
 
     const undoButton = container.querySelector<HTMLButtonElement>(
-      'button[aria-label="Undo annotation"]',
+      'button[aria-label="撤销标注"]',
     );
     const redoButton = container.querySelector<HTMLButtonElement>(
-      'button[aria-label="Redo annotation"]',
+      'button[aria-label="重做标注"]',
     );
     const pinButton = container.querySelector<HTMLButtonElement>(
-      'button[aria-label="Pin capture"]',
+      'button[aria-label="固定截图"]',
     );
     expect(undoButton).not.toBeNull();
     expect(redoButton).not.toBeNull();
@@ -519,7 +519,7 @@ describe("CaptureWorkspaceView runtime seam", () => {
     );
 
     const saveButton = container.querySelector<HTMLButtonElement>(
-      'button[aria-label="Save selection"]',
+      'button[aria-label="保存选区"]',
     );
     expect(saveButton).not.toBeNull();
     await act(async () => saveButton!.click());
@@ -528,7 +528,7 @@ describe("CaptureWorkspaceView runtime seam", () => {
       selection,
     );
     const copyButton = container.querySelector<HTMLButtonElement>(
-      'button[aria-label="Copy selection"]',
+      'button[aria-label="复制选区"]',
     );
     expect(copyButton).not.toBeNull();
     await act(async () => copyButton!.click());
@@ -538,7 +538,7 @@ describe("CaptureWorkspaceView runtime seam", () => {
     );
 
     const sizeRange = container.querySelector<HTMLInputElement>(
-      'input[aria-label="Annotation stroke width"]',
+      'input[aria-label="标注线宽"]',
     );
     expect(sizeRange).not.toBeNull();
     await act(async () => {
@@ -620,18 +620,18 @@ describe("CaptureWorkspaceView runtime seam", () => {
     });
 
     const colorButton = container.querySelector<HTMLButtonElement>(
-      'button[aria-label="Annotation color"]',
+      'button[aria-label="标注颜色"]',
     );
     expect(colorButton).not.toBeNull();
     await act(async () => colorButton!.click());
     expect(
       container.querySelector(
-        '[role="dialog"][aria-label="Annotation colors"]',
+        '[role="dialog"][aria-label="标注颜色面板"]',
       ),
     ).not.toBeNull();
 
     const bluePreset = container.querySelector<HTMLButtonElement>(
-      'button[aria-label="Use preset #1890FF"]',
+      'button[aria-label="使用预设颜色 #1890FF"]',
     );
     await act(async () => bluePreset!.click());
     expect(actions.applySelectedAnnotationStyle).toHaveBeenLastCalledWith(
@@ -640,7 +640,7 @@ describe("CaptureWorkspaceView runtime seam", () => {
     );
 
     const palette = container.querySelector<HTMLInputElement>(
-      'input[aria-label="Color palette"]',
+      'input[aria-label="调色板"]',
     );
     expect(palette!.className).toContain("absolute");
     expect(palette!.className).toContain("inset-0");
@@ -649,7 +649,7 @@ describe("CaptureWorkspaceView runtime seam", () => {
     await act(async () => {
       container
         .querySelector<HTMLButtonElement>(
-          'button[aria-label="Open system color palette"]',
+          'button[aria-label="打开系统调色板"]',
         )!
         .click();
     });
@@ -666,7 +666,7 @@ describe("CaptureWorkspaceView runtime seam", () => {
     await act(async () => {
       container
         .querySelector<HTMLButtonElement>(
-          'button[aria-label="Add preset color"]',
+          'button[aria-label="添加预设颜色"]',
         )!
         .click();
     });
@@ -681,7 +681,7 @@ describe("CaptureWorkspaceView runtime seam", () => {
       palette!.dispatchEvent(new Event("input", { bubbles: true }));
       container
         .querySelector<HTMLButtonElement>(
-          'button[aria-label="Replace selected preset"]',
+          'button[aria-label="替换所选预设颜色"]',
         )!
         .click();
     });
@@ -694,7 +694,7 @@ describe("CaptureWorkspaceView runtime seam", () => {
     await act(async () => {
       container
         .querySelector<HTMLButtonElement>(
-          'button[aria-label="Delete selected preset"]',
+          'button[aria-label="删除所选预设颜色"]',
         )!
         .click();
     });
@@ -727,12 +727,12 @@ describe("CaptureWorkspaceView runtime seam", () => {
     await act(async () => {
       container
         .querySelector<HTMLButtonElement>(
-          'button[aria-label="Annotation color"]',
+          'button[aria-label="标注颜色"]',
         )!
         .click();
     });
     const palette = container.querySelector<HTMLInputElement>(
-      'input[aria-label="Color palette"]',
+      'input[aria-label="调色板"]',
     )!;
     await act(async () => {
       palette.value = "#663399";
@@ -741,7 +741,7 @@ describe("CaptureWorkspaceView runtime seam", () => {
     await act(async () => {
       container
         .querySelector<HTMLButtonElement>(
-          'button[aria-label="Add preset color"]',
+          'button[aria-label="添加预设颜色"]',
         )!
         .click();
     });
@@ -750,7 +750,7 @@ describe("CaptureWorkspaceView runtime seam", () => {
       "颜色预设保存失败",
     );
     expect(
-      container.querySelector('button[aria-label="Use preset #663399"]'),
+      container.querySelector('button[aria-label="使用预设颜色 #663399"]'),
     ).toBeNull();
   });
 
@@ -775,7 +775,7 @@ describe("CaptureWorkspaceView runtime seam", () => {
 
     expect(container.textContent).toContain("replacement load failed");
     expect(
-      container.querySelector('button[aria-label="Copy selection"]'),
+      container.querySelector('button[aria-label="复制选区"]'),
     ).not.toBeNull();
   });
 

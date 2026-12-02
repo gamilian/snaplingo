@@ -6,6 +6,7 @@ import {
 } from '../application/permissions/runtime';
 import { permissionGrantExplanation, useRequiredPermissions } from './PermissionControls';
 import { ScreenshotIcon } from './SettingsWindow/Icons';
+import { useLocalizedText } from './useLocalizedText';
 
 export function RequiredPermissionsGate({
   children,
@@ -16,6 +17,7 @@ export function RequiredPermissionsGate({
   runtime: RequiredPermissionsRuntime;
   onOpenSettings: () => void;
 }) {
+  const tr = useLocalizedText();
   const [dismissed, setDismissed] = useState(false);
   const [context, setContext] = useState<RequiredPermissionsContext | null>(null);
   const [busy, setBusy] = useState(false);
@@ -108,25 +110,25 @@ export function RequiredPermissionsGate({
           }}
         >
           <div aria-hidden="true" className="bg-accent-soft text-accent-text" style={styles.icon}><ScreenshotIcon /></div>
-          <h1 id="screen-permission-title" style={styles.title}>{needsInstallation ? '先安装 SnapLingo' : '开启屏幕录制'}</h1>
+          <h1 id="screen-permission-title" style={styles.title}>{needsInstallation ? tr("先安装 SnapLingo") : tr("开启屏幕录制")}</h1>
           <p id="screen-permission-description" style={styles.description} className="text-muted">
             {needsInstallation
-              ? '当前运行的是临时副本。请将应用拖入“应用程序”后打开，再检测是否需要授权。'
-              : '当前运行的 SnapLingo 尚未获得屏幕录制权限，截图、识别和翻译屏幕内容需要此权限。'}
+              ? tr("当前运行的是临时副本。请将应用拖入“应用程序”后打开，再检测是否需要授权。")
+              : tr("当前运行的 SnapLingo 尚未获得屏幕录制权限，截图、识别和翻译屏幕内容需要此权限。")}
           </p>
           {!needsInstallation && <p className="mb-5 text-left text-xs leading-relaxed text-muted">{permissionGrantExplanation}</p>}
-          {actionError && <p role="alert" className="mb-4 text-xs text-red-600">暂时无法完成操作，请重试。</p>}
+          {actionError && <p role="alert" className="mb-4 text-xs text-red-600">{tr("暂时无法完成操作，请重试。")}</p>}
           <div style={styles.actions}>
             <button type="button" className="border border-line bg-surface text-ink hover:bg-sunken" style={styles.button} onClick={() => setDismissed(true)}>
-              {needsInstallation ? '知道了' : '稍后'}
+              {needsInstallation ? tr("知道了") : tr("稍后")}
             </button>
             {!needsInstallation && <button type="button" className="bg-accent text-accent-on hover:bg-accent-hover disabled:opacity-50" style={styles.button}
               disabled={busy || (!context && !actionError)} onClick={() => void authorize()}>
-              {busy ? '请稍候…' : actionError ? '重试' : '去授权'}
+              {busy ? tr("请稍候…") : actionError ? tr("重试") : tr("去授权")}
             </button>}
           </div>
           {!needsInstallation && (attempted || actionError) && <button type="button" className="mt-4 text-xs text-muted hover:text-accent-text"
-            onClick={() => { setDismissed(true); onOpenSettings(); }}>授权遇到问题？</button>}
+            onClick={() => { setDismissed(true); onOpenSettings(); }}>{tr("授权遇到问题？")}</button>}
         </section>
       </div>}
     </>

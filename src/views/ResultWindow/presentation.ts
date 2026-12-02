@@ -374,18 +374,21 @@ export function resultWindowResultsSectionClassName() {
   return 'flex min-h-0 flex-none flex-col';
 }
 
+import { translatorFor } from '../localizedText';
+
 export function resultWindowTranslationSubtitle(
   providerTranslations: ProviderTranslation[],
   isTranslating: boolean,
+  translate = translatorFor(),
 ) {
   if (providerTranslations.length > 0) {
     const successCount = providerTranslations.filter(
       (translation) => translation.status === 'success',
     ).length;
-    return `${successCount}/${providerTranslations.length} 个服务已返回`;
+    return translate('{0}/{1} 个服务已返回', successCount, providerTranslations.length);
   }
 
-  return isTranslating ? '正在请求服务' : '准备翻译';
+  return translate(isTranslating ? '正在请求服务' : '准备翻译');
 }
 
 export function resultWindowOcrResultStackClassName() {

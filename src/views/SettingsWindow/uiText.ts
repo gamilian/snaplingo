@@ -7,7 +7,7 @@ const zhCN = {
   interfaceAndStartup: '界面与启动',
   interfaceAndStartupDescription: '应用外观与系统启动行为',
   interfaceLanguage: '界面语言',
-  interfaceLanguageDescription: '当前版本完整支持中文简体',
+  interfaceLanguageDescription: '选择应用界面的显示语言',
   theme: '主题',
   appearanceMode: '外观模式',
   themeDescription: '选择应用的外观主题',

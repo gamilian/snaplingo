@@ -3,6 +3,7 @@ import type { HotkeyCategory } from '../../../application/settings/ports';
 import { useHotkeyConfigStore } from '../../../stores/hotkeyConfigStore';
 import { HotkeyRow } from './HotkeyRow';
 import { saveHotkeyWithRegistration } from './hotkeyRegistration';
+import { useLocalizedText, currentUiText } from '../../useLocalizedText';
 
 export interface FeatureHotkeyAction {
   key: string;
@@ -11,7 +12,7 @@ export interface FeatureHotkeyAction {
 
 function reportMutationError(action: string, error: unknown) {
   const message = error instanceof Error ? error.message : String(error);
-  alert(`${action}失败：${message}`);
+  alert(currentUiText("{0}失败：{1}", action, message));
 }
 
 function isWindowsPlatform() {
@@ -25,6 +26,7 @@ export function FeatureHotkeysSection({
   category: HotkeyCategory;
   actions: FeatureHotkeyAction[];
 }) {
+  const tr = useLocalizedText();
   const snapshot = useHotkeyConfigStore((state) => state.snapshot);
   const defaultSnapshot = useHotkeyConfigStore((state) => state.defaultSnapshot);
   const updateHotkey = useHotkeyConfigStore((state) => state.updateHotkey);
@@ -62,7 +64,7 @@ export function FeatureHotkeysSection({
           });
           await endRecording(recordingId);
         } catch (error) {
-          if (!disposed) reportMutationError('录制快捷键', error);
+          if (!disposed) reportMutationError(tr("录制快捷键"), error);
         } finally {
           if (!disposed) cancel();
         }
@@ -82,7 +84,7 @@ export function FeatureHotkeysSection({
     })();
     void starting.catch((error) => {
       if (!disposed) {
-        reportMutationError('开始录制快捷键', error);
+        reportMutationError(tr("开始录制快捷键"), error);
         cancel();
       }
     });
@@ -152,7 +154,7 @@ export function FeatureHotkeysSection({
   const hotkeys = snapshot?.[category];
   const defaults = defaultSnapshot?.[category] ?? hotkeys;
   if (!hotkeys || !defaults) {
-    return <div className="px-6 py-8 text-sm text-muted">正在加载快捷键配置...</div>;
+    return <div className="px-6 py-8 text-sm text-muted">{tr("正在加载快捷键配置...")}</div>;
   }
 
   return (
@@ -164,7 +166,7 @@ export function FeatureHotkeysSection({
             data-hotkey-recorder={recordingKey === action.key ? '' : undefined}
           >
             <HotkeyRow
-              label={action.label}
+              label={tr(action.label)}
               value={hotkeys[action.key] ?? '未设置'}
               defaultValue={defaults[action.key] ?? '未设置'}
               isRecording={recordingKey === action.key}
@@ -175,12 +177,12 @@ export function FeatureHotkeysSection({
               }
               onClear={() => {
                 void updateHotkey(category, action.key, '未设置').catch((error) =>
-                  reportMutationError('清除快捷键', error),
+                  reportMutationError(tr("清除快捷键"), error),
                 );
               }}
               onReset={() => {
                 void resetHotkey(category, action.key).catch((error) =>
-                  reportMutationError('恢复快捷键', error),
+                  reportMutationError(tr("恢复快捷键"), error),
                 );
               }}
             />

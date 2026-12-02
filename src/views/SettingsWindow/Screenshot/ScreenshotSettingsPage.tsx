@@ -12,6 +12,7 @@ import {
   maskColorWithHex,
   maskColorWithOpacity,
 } from './maskColor';
+import { useLocalizedText } from '../../useLocalizedText';
 
 const MASK_COLORS: AnnotationColorPreset[] = [
   [0, 0, 0, 46],
@@ -34,13 +35,14 @@ const BORDER_COLORS: AnnotationColorPreset[] = [
 ];
 
 export function ScreenshotSettingsPage() {
+  const tr = useLocalizedText();
   const runtime = useSettingsRuntime();
   const screenshot = useSettingsConfigStore((state) => state.screenshot);
   const updateScreenshotSettings = useSettingsConfigStore(
     (state) => state.updateScreenshotSettings,
   );
   if (!screenshot) {
-    return <div className="p-12 text-sm text-muted">设置加载中...</div>;
+    return <div className="p-12 text-sm text-muted">{tr("设置加载中...")}</div>;
   }
 
   const updateScreenshot = (input: Partial<ScreenshotSettings>) => {
@@ -53,7 +55,7 @@ export function ScreenshotSettingsPage() {
   const outputSettings = (
     <>
       <SettingsGroup>
-        <SettingRow label="默认保存路径">
+        <SettingRow label={tr("默认保存路径")}>
           <div className="flex items-center gap-2">
             <input
               type="text"
@@ -76,18 +78,18 @@ export function ScreenshotSettingsPage() {
               }}
               className="h-9 rounded-lg border border-line bg-surface px-3 text-xs font-medium text-muted hover:bg-sunken"
             >
-              浏览
+              {tr("浏览")}
             </button>
           </div>
         </SettingRow>
-        <SettingRow label="图片格式" description="快捷保存使用此格式；另存为记住上次目录和格式。">
+        <SettingRow label={tr("图片格式")} description={tr("快捷保存使用此格式；另存为记住上次目录和格式。")}>
           <div className="w-[230px]">
             <CustomSelect
               value={screenshot.format}
               options={[
-                { value: 'png', label: 'PNG（无损）' },
+                { value: 'png', label: tr("PNG（无损）") },
                 { value: 'jpg', label: 'JPG' },
-                { value: 'webp', label: 'WebP（无损）' },
+                { value: 'webp', label: tr("WebP（无损）") },
               ]}
               onChange={(format) =>
                 updateScreenshot({ format: format as ScreenshotSettings['format'] })
@@ -95,7 +97,7 @@ export function ScreenshotSettingsPage() {
             />
           </div>
         </SettingRow>
-        {screenshot.format === 'jpg' && <SettingRow label="JPEG 图片质量">
+        {screenshot.format === 'jpg' && <SettingRow label={tr("JPEG 图片质量")}>
           <RangeValue value={`${screenshot.quality}%`}>
             <CustomRange
               value={screenshot.quality}
@@ -106,16 +108,16 @@ export function ScreenshotSettingsPage() {
             />
           </RangeValue>
         </SettingRow>}
-        <SettingRow label="文件命名规则">
+        <SettingRow label={tr("文件命名规则")}>
           <div className="w-[230px]">
             <CustomSelect
               value={screenshot.namingRule}
               options={[
-                { value: 'timestamp', label: '日期与时间' },
-                { value: 'unix-ms', label: 'Unix 毫秒时间戳' },
-                { value: 'date', label: '日期' },
-                { value: 'counter', label: '计数器' },
-                { value: 'custom', label: '自定义' },
+                { value: 'timestamp', label: tr("日期与时间") },
+                { value: 'unix-ms', label: tr("Unix 毫秒时间戳") },
+                { value: 'date', label: tr("日期") },
+                { value: 'counter', label: tr("计数器") },
+                { value: 'custom', label: tr("自定义") },
               ]}
               onChange={(namingRule) =>
                 updateScreenshot({
@@ -126,7 +128,7 @@ export function ScreenshotSettingsPage() {
           </div>
         </SettingRow>
         {screenshot.namingRule === 'custom' && (
-          <SettingRow label="自定义文件名前缀">
+          <SettingRow label={tr("自定义文件名前缀")}>
             <input
               type="text"
               value={screenshot.customFileName}
@@ -139,16 +141,16 @@ export function ScreenshotSettingsPage() {
         )}
       </SettingsGroup>
       <SettingsGroup>
-        <SettingRow label="截图后自动复制">
+        <SettingRow label={tr("截图后自动复制")}>
           <SettingsToggle
-            label="截图后自动复制"
+            label={tr("截图后自动复制")}
             checked={screenshot.autoCopy}
             onChange={(autoCopy) => updateScreenshot({ autoCopy })}
           />
         </SettingRow>
-        <SettingRow label="长截图最大高度" description="单位：像素。到达上限后自动复制并保存 PNG；同时受总像素上限保护。">
+        <SettingRow label={tr("长截图最大高度")} description={tr("单位：像素。到达上限后自动复制并保存 PNG；同时受总像素上限保护。")}>
           <div className="flex items-center gap-2">
-            <input type="number" aria-label="长截图最大高度" min={100} max={100000} step={1000} key={screenshot.longshotMaxHeight ?? 50000} defaultValue={screenshot.longshotMaxHeight ?? 50000}
+            <input type="number" aria-label={tr("长截图最大高度")} min={100} max={100000} step={1000} key={screenshot.longshotMaxHeight ?? 50000} defaultValue={screenshot.longshotMaxHeight ?? 50000}
               onBlur={(event) => { const value = Number(event.currentTarget.value); if (Number.isFinite(value) && value >= 100) updateScreenshot({ longshotMaxHeight: Math.min(100000, Math.round(value)) }); }}
               className="h-9 w-[140px] rounded-lg border border-line bg-surface px-3 text-xs text-ink outline-none focus:border-accent" />
             <span className="text-xs text-muted">px</span>
@@ -161,7 +163,7 @@ export function ScreenshotSettingsPage() {
   const captureInterfaceSettings = (
     <>
       <SettingsGroup>
-        <SettingRow label="边框宽度">
+        <SettingRow label={tr("边框宽度")}>
           <RangeValue value={`${screenshot.selectionBorderWidth ?? 2}px`}>
             <CustomRange
               value={screenshot.selectionBorderWidth ?? 2}
@@ -174,7 +176,7 @@ export function ScreenshotSettingsPage() {
             />
           </RangeValue>
         </SettingRow>
-        <SettingRow label="边框颜色">
+        <SettingRow label={tr("边框颜色")}>
           <div className="flex items-center gap-2.5">
             {BORDER_COLORS.map((color) => {
               const selected = colorsEqual(selectionBorderColor, color);
@@ -182,7 +184,7 @@ export function ScreenshotSettingsPage() {
                 <button
                   key={color.join('-')}
                   type="button"
-                  aria-label={`边框颜色 ${color.slice(0, 3).join(',')}`}
+                  aria-label={tr("边框颜色 {0}", color.slice(0, 3).join(','))}
                   onClick={() => updateScreenshot({ selectionBorderColor: color })}
                   className={`h-8 w-8 rounded-lg border-[3px] border-white shadow-sm ${
                     selected ? 'ring-2 ring-accent' : 'ring-1 ring-gray-200'
@@ -196,10 +198,10 @@ export function ScreenshotSettingsPage() {
                 className="h-4 w-4 rounded-full border border-black/10"
                 style={{ backgroundColor: maskColorHex(selectionBorderColor) }}
               />
-              调色板
+              {tr("调色板")}
               <input
                 type="color"
-                aria-label="自定义边框颜色"
+                aria-label={tr("自定义边框颜色")}
                 value={maskColorHex(selectionBorderColor)}
                 onChange={(event) =>
                   updateScreenshot({
@@ -214,7 +216,7 @@ export function ScreenshotSettingsPage() {
             </label>
           </div>
         </SettingRow>
-        <SettingRow label="遮罩颜色">
+        <SettingRow label={tr("遮罩颜色")}>
           <div className="flex max-w-[520px] flex-wrap items-center justify-end gap-2.5">
             {MASK_COLORS.map((color) => {
               const selected = colorsEqual(selectionMaskColor, color);
@@ -222,7 +224,7 @@ export function ScreenshotSettingsPage() {
                 <button
                   key={color.join('-')}
                   type="button"
-                  aria-label={`遮罩颜色 ${color.slice(0, 3).join(',')}`}
+                  aria-label={tr("遮罩颜色 {0}", color.slice(0, 3).join(','))}
                   onClick={() => updateScreenshot({ selectionMaskColor: color })}
                   className={`h-8 w-8 rounded-lg border-[3px] border-white shadow-sm ${
                     selected ? 'ring-2 ring-accent' : 'ring-1 ring-gray-200'
@@ -236,10 +238,10 @@ export function ScreenshotSettingsPage() {
                 className="h-4 w-4 rounded-full border border-black/10"
                 style={{ backgroundColor: maskColorHex(selectionMaskColor) }}
               />
-              调色板
+              {tr("调色板")}
               <input
                 type="color"
-                aria-label="自定义遮罩颜色"
+                aria-label={tr("自定义遮罩颜色")}
                 value={maskColorHex(selectionMaskColor)}
                 onChange={(event) =>
                   updateScreenshot({
@@ -254,7 +256,7 @@ export function ScreenshotSettingsPage() {
             </label>
           </div>
         </SettingRow>
-        <SettingRow label="遮罩透明度">
+        <SettingRow label={tr("遮罩透明度")}>
           <RangeValue value={`${maskColorOpacity(selectionMaskColor)}%`}>
             <CustomRange
               value={maskColorOpacity(selectionMaskColor)}
@@ -274,24 +276,24 @@ export function ScreenshotSettingsPage() {
         </SettingRow>
       </SettingsGroup>
       <SettingsGroup>
-        <SettingRow label="显示选区尺寸">
+        <SettingRow label={tr("显示选区尺寸")}>
           <SettingsToggle
-            label="显示选区尺寸"
+            label={tr("显示选区尺寸")}
             checked={screenshot.showSelectionSize}
             onChange={(showSelectionSize) => updateScreenshot({ showSelectionSize })}
           />
         </SettingRow>
         <SettingRow
-          label="显示放大镜"
+          label={tr("显示放大镜")}
          
         >
           <SettingsToggle
-            label="显示放大镜"
+            label={tr("显示放大镜")}
             checked={screenshot.showMagnifier}
             onChange={(showMagnifier) => updateScreenshot({ showMagnifier })}
           />
         </SettingRow>
-        <SettingRow label="放大镜倍率">
+        <SettingRow label={tr("放大镜倍率")}>
           <RangeValue value={`${screenshot.magnifierZoom ?? 12}×`}>
             <CustomRange
               value={screenshot.magnifierZoom ?? 12}
@@ -309,7 +311,7 @@ export function ScreenshotSettingsPage() {
 
   const pinSettings = (
       <SettingsGroup>
-        <SettingRow label="贴图默认透明度">
+        <SettingRow label={tr("贴图默认透明度")}>
           <RangeValue value={`${screenshot.pinOpacity}%`}>
             <CustomRange
               value={screenshot.pinOpacity}
@@ -320,27 +322,27 @@ export function ScreenshotSettingsPage() {
             />
           </RangeValue>
         </SettingRow>
-        <SettingRow label="贴图显示阴影">
+        <SettingRow label={tr("贴图显示阴影")}>
           <SettingsToggle
-            label="贴图显示阴影"
+            label={tr("贴图显示阴影")}
             checked={screenshot.pinShadow}
             onChange={(pinShadow) => updateScreenshot({ pinShadow })}
           />
         </SettingRow>
-        <SettingRow label="贴图初始位置">
+        <SettingRow label={tr("贴图初始位置")}>
           <div className="w-[230px]"><CustomSelect
             value={screenshot.pinPosition ?? 'original'}
-            options={[{ value: 'original', label: '截图原位置' }, { value: 'center', label: '桌面中央（级联）' }]}
+            options={[{ value: 'original', label: tr("截图原位置") }, { value: 'center', label: tr("桌面中央（级联）") }]}
             onChange={(position) => updateScreenshot({ pinPosition: position as 'original' | 'center' })}
           /></div>
         </SettingRow>
-        <SettingRow label="显示贴图边框">
-          <SettingsToggle label="显示贴图边框" checked={screenshot.pinBorder ?? false} onChange={(pinBorder) => updateScreenshot({ pinBorder })} />
+        <SettingRow label={tr("显示贴图边框")}>
+          <SettingsToggle label={tr("显示贴图边框")} checked={screenshot.pinBorder ?? false} onChange={(pinBorder) => updateScreenshot({ pinBorder })} />
         </SettingRow>
-        <SettingRow label="界面缩放" description="应用于设置、截图工具、长截图控件与光标。">
+        <SettingRow label={tr("界面缩放")} description={tr("应用于设置、截图工具、长截图控件与光标。")}>
           <div className="w-[230px]"><CustomSelect
             value={screenshot.captureUiScale ?? 'auto'}
-            options={[{ value: 'auto', label: '自动（跟随显示器）' }, ...['100', '125', '150', '175', '200'].map((value) => ({ value, label: `${value}%` }))]}
+            options={[{ value: 'auto', label: tr("自动（跟随显示器）") }, ...['100', '125', '150', '175', '200'].map((value) => ({ value, label: `${value}%` }))]}
             onChange={(scale) => updateScreenshot({ captureUiScale: scale as ScreenshotSettings['captureUiScale'] })}
           /></div>
         </SettingRow>
@@ -349,21 +351,21 @@ export function ScreenshotSettingsPage() {
 
   return (
     <SettingsScrollPage
-      title="截图"
-      description="保存输出、长截图上限、选区外观与桌面贴图行为"
+      title={tr("截图")}
+      description={tr("保存输出、长截图上限、选区外观与桌面贴图行为")}
      
       sections={[
         {
           id: 'output',
-          label: '保存与输出',
+          label: tr("保存与输出"),
           content: outputSettings,
         },
         {
           id: 'capture-interface',
-          label: '选区外观与放大镜',
+          label: tr("选区外观与放大镜"),
           content: captureInterfaceSettings,
         },
-        { id: 'pin', label: '桌面贴图设置', content: pinSettings },
+        { id: 'pin', label: tr("桌面贴图设置"), content: pinSettings },
       ]}
     />
   );

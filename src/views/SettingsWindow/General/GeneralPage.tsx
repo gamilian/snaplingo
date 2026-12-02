@@ -9,8 +9,10 @@ import { useSettingsRuntime } from '../runtimeContext';
 import { uiText } from '../uiText';
 import { PermissionControls, useRequiredPermissions } from '../../PermissionControls';
 import { SoftwareUpdateSettings } from './SoftwareUpdateSettings';
+import { useLocalizedText } from '../../useLocalizedText';
 
 export function GeneralPage() {
+  const tr = useLocalizedText();
   const t = useUiText();
   const general = useSettingsConfigStore((state) => state.general);
   const updateGeneralSettings = useSettingsConfigStore(
@@ -31,8 +33,8 @@ export function GeneralPage() {
 
   return (
     <SettingsScrollPage
-      title="通用设置"
-      description="语言、启动项、权限、网络代理、数据容量与软件更新"
+      title={tr("通用设置")}
+      description={tr("语言、启动项、权限、网络代理、数据容量与软件更新")}
       requestedSectionId={requestedSection}
       onRequestedSectionHandled={consumeRequestedSection}
       sections={[
@@ -45,7 +47,8 @@ export function GeneralPage() {
                 <SelectField
                   value={general.language}
                   options={[
-                    { value: 'zh-CN', label: '中文简体' },
+                    { value: 'zh-CN', label: tr('简体中文') },
+                    { value: 'en', label: 'English' },
                   ]}
                   onChange={(language) => updateGeneral({ language })}
                 />
@@ -62,7 +65,7 @@ export function GeneralPage() {
         },
         {
           id: 'permissions',
-          label: '系统权限',
+          label: tr("系统权限"),
           content: <PermissionSettings />,
         },
         {
@@ -72,7 +75,7 @@ export function GeneralPage() {
         },
         {
           id: 'capacity',
-          label: '资料库容量',
+          label: tr("资料库容量"),
           content: <LibraryCapacitySettings />,
         },
         {
@@ -199,14 +202,15 @@ function NetworkSettings() {
 }
 
 function LibraryCapacitySettings() {
+  const tr = useLocalizedText();
   const history = useSettingsConfigStore((state) => state.history);
   const updateHistory = useSettingsConfigStore((state) => state.updateHistorySettings);
   if (!history) return null;
   return <SettingsGroup>
-    <SettingRow label="自动清理历史记录" description="自动清理超过保留天数的历史记录，收藏不受影响。"><SettingsToggle label="自动清理历史记录" checked={history.autoCleanupEnabled} onChange={(autoCleanupEnabled) => void updateHistory({ ...history, autoCleanupEnabled })} /></SettingRow>
-    <SettingRow label="历史记录保留天数"><CustomNumberInput value={history.retentionDays} min={1} max={365} step={1} suffix="天" className="w-[230px]" onChange={(retentionDays) => void updateHistory({ ...history, retentionDays })} /></SettingRow>
-    <SettingRow label="最多保留记录数"><CustomNumberInput value={history.maximumRecords} min={100} max={100000} step={100} className="w-[230px]" onChange={(maximumRecords) => void updateHistory({ ...history, maximumRecords })} /></SettingRow>
-    <SettingRow label="收藏夹容量"><CustomNumberInput value={history.maximumFavorites} min={100} max={100000} step={100} className="w-[230px]" onChange={(maximumFavorites) => void updateHistory({ ...history, maximumFavorites })} /></SettingRow>
+    <SettingRow label={tr("自动清理历史记录")} description={tr("自动清理超过保留天数的历史记录，收藏不受影响。")}><SettingsToggle label={tr("自动清理历史记录")} checked={history.autoCleanupEnabled} onChange={(autoCleanupEnabled) => void updateHistory({ ...history, autoCleanupEnabled })} /></SettingRow>
+    <SettingRow label={tr("历史记录保留天数")}><CustomNumberInput value={history.retentionDays} min={1} max={365} step={1} suffix={tr("天")} className="w-[230px]" onChange={(retentionDays) => void updateHistory({ ...history, retentionDays })} /></SettingRow>
+    <SettingRow label={tr("最多保留记录数")}><CustomNumberInput value={history.maximumRecords} min={100} max={100000} step={100} className="w-[230px]" onChange={(maximumRecords) => void updateHistory({ ...history, maximumRecords })} /></SettingRow>
+    <SettingRow label={tr("收藏夹容量")}><CustomNumberInput value={history.maximumFavorites} min={100} max={100000} step={100} className="w-[230px]" onChange={(maximumFavorites) => void updateHistory({ ...history, maximumFavorites })} /></SettingRow>
   </SettingsGroup>;
 }
 

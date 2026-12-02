@@ -10,6 +10,7 @@ import {
   normalizeMagnifierZoom,
 } from '../../application/image-inspection/magnifier';
 import type { LogicalRect, Point } from './types';
+import { useLocalizedText } from '../useLocalizedText';
 
 const MAGNIFIER_GAP = 14;
 const MAGNIFIER_PANEL_SIZE = { width: 228, height: 226 };
@@ -38,6 +39,7 @@ export function CaptureMagnifierOverlay({
   colorFormat,
   zoom,
 }: CaptureMagnifierOverlayProps) {
+  const tr = useLocalizedText();
   const position = getMagnifierPosition(
     viewportCursor,
     viewportBounds,
@@ -94,7 +96,7 @@ export function CaptureMagnifierOverlay({
 
   return (
     <div
-      aria-label="像素放大镜"
+      aria-label={tr("像素放大镜")}
       className="pointer-events-none absolute left-0 top-0 z-[70] will-change-transform overflow-hidden rounded-sm border border-white/30 bg-transparent text-white shadow-xl ring-1 ring-black/20"
       style={{
         transform: `translate3d(${position.x}px, ${position.y}px, 0)`,
@@ -124,8 +126,8 @@ export function CaptureMagnifierOverlay({
           <span>{colorText}</span>
         </div>
         <div className="mt-1.5 border-t border-white/15 pt-1.5 text-center text-hint leading-[17px] text-white/90">
-          <div>按 C 复制颜色值</div>
-          <div>按 Shift 切换 RGB / HEX</div>
+          <div>{tr("按 C 复制颜色值")}</div>
+          <div>{tr("按 Shift 切换 RGB / HEX")}</div>
         </div>
       </div>
     </div>

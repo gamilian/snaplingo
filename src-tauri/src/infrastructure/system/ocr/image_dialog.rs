@@ -8,7 +8,11 @@ pub(crate) async fn select_ocr_image_file(app: AppHandle) -> Result<Option<Strin
     // Keep the picker independent so AppKit does not expose that window's old page.
     app.dialog()
         .file()
-        .set_title("上传图片 OCR")
+        .set_title(if crate::app_shell::interface_language(&app) == "en" {
+            "Choose an image for OCR"
+        } else {
+            "上传图片 OCR"
+        })
         .add_filter(
             "Images",
             &["png", "jpg", "jpeg", "webp", "bmp", "tif", "tiff"],

@@ -8,6 +8,7 @@ import type { TextAnnotationDraft } from '../../application/capture-workspace/te
 import type { LogicalRect } from './types';
 import type { AnnotationCommand } from '../../domain/capture';
 import { annotationSpecialHandles, type AnnotationHandle } from '../../application/capture-workspace/annotationGeometry';
+import { useLocalizedText } from '../useLocalizedText';
 
 const SELECTION_HANDLES: SelectionHandle[] = ['nw', 'n', 'ne', 'e', 'se', 's', 'sw', 'w'];
 
@@ -70,6 +71,7 @@ export function CaptureSelectedAnnotationBoundsOverlay({
   selectionViewportRect,
   onResizeHandlePointerDown,
 }: CaptureSelectedAnnotationBoundsOverlayProps) {
+  const tr = useLocalizedText();
   if (!selectedAnnotationBounds) return null;
 
   return (
@@ -90,7 +92,7 @@ export function CaptureSelectedAnnotationBoundsOverlay({
           key={`edge-${handle}`}
           type="button"
           className={`pointer-events-auto absolute border-0 bg-transparent p-0 ${resizeEdgeClassNames[handle]}`}
-          aria-label={`Resize annotation edge ${handle}`}
+          aria-label={tr('调整标注边缘 {0}', handle)}
           onPointerDown={(event) => onResizeHandlePointerDown(handle, event)}
         />
       ))}
@@ -99,7 +101,7 @@ export function CaptureSelectedAnnotationBoundsOverlay({
           key={handle}
           type="button"
           className={`pointer-events-auto absolute z-[3] flex h-4 w-4 items-center justify-center border-0 bg-transparent p-0 ${resizeHandleClassNames[handle]}`}
-          aria-label={`Resize annotation ${handle}`}
+          aria-label={tr('调整标注大小 {0}', handle)}
           style={{ width: 16 * uiScale, height: 16 * uiScale }}
           onPointerDown={(event) => onResizeHandlePointerDown(handle, event)}
         >
@@ -112,8 +114,8 @@ export function CaptureSelectedAnnotationBoundsOverlay({
           type="button"
           className="pointer-events-auto absolute z-[4] h-3 w-3 -translate-x-1/2 -translate-y-1/2 cursor-move rounded-full border border-white bg-sky-500 shadow"
           style={{ left: point.x - selectedAnnotationBounds.x, top: point.y - selectedAnnotationBounds.y, width: 12 * uiScale, height: 12 * uiScale }}
-          aria-label={`Edit annotation ${handle}`}
-          title={handle === 'radius' ? '拖动调整圆角' : handle.startsWith('control') ? '拖动调整曲线，双击恢复直线' : '拖动调整箭头端点'}
+          aria-label={tr('编辑标注 {0}', handle)}
+          title={handle === 'radius' ? tr("拖动调整圆角") : handle.startsWith('control') ? tr("拖动调整曲线，双击恢复直线") : tr("拖动调整箭头端点")}
           onPointerDown={(event) => onResizeHandlePointerDown(handle, event)}
           onDoubleClick={handle === 'control1' || handle === 'control2' ? (event) => { event.stopPropagation(); onResetArrowCurve?.(); } : undefined}
         />
@@ -211,12 +213,13 @@ export function CaptureRenderingOutputBar({
   isRenderingOutput,
   selectionViewportRect,
 }: CaptureRenderingOutputBarProps) {
+  const tr = useLocalizedText();
   if (!isRenderingOutput) return null;
 
   return (
     <div
       role="progressbar"
-      aria-label="正在处理选区"
+      aria-label={tr("正在处理选区")}
       className="capture-output-progress absolute overflow-hidden bg-white/25"
       style={{
         left: `${selectionViewportRect.x}px`,
@@ -244,6 +247,7 @@ export function CaptureSelectionResizeHandles({
   uiScale = 1,
   onResizeHandlePointerDown,
 }: CaptureSelectionResizeHandlesProps) {
+  const tr = useLocalizedText();
   return (
     <div
       className="absolute pointer-events-none"
@@ -253,7 +257,7 @@ export function CaptureSelectionResizeHandles({
         <button
           key={`edge-${handle}`}
           className={`pointer-events-auto absolute border-0 bg-transparent p-0 ${resizeEdgeClassNames[handle]}`}
-          aria-label={`Resize selection edge ${handle}`}
+          aria-label={tr('调整选区边缘 {0}', handle)}
           onPointerDown={(event) => onResizeHandlePointerDown(handle, event)}
         />
       ))}
@@ -262,7 +266,7 @@ export function CaptureSelectionResizeHandles({
           key={handle}
           type="button"
           className={`pointer-events-auto absolute z-[3] flex h-4 w-4 items-center justify-center border-0 bg-transparent p-0 ${resizeHandleClassNames[handle]}`}
-          aria-label={`Resize selection ${handle}`}
+          aria-label={tr('调整选区大小 {0}', handle)}
           style={{ width: 16 * uiScale, height: 16 * uiScale }}
           onPointerDown={(event) => onResizeHandlePointerDown(handle, event)}
         >

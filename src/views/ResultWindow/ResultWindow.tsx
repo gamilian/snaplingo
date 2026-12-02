@@ -78,6 +78,8 @@ import {
   rememberSourceInputCollapsed,
   resolveSourceInputCollapsed,
 } from './sourceInputState';
+import { useLocalizedText } from '../useLocalizedText';
+import { translatorFor } from '../localizedText';
 
 interface ResultWindowProps {
   presentation?: ResultWindowPresentation;
@@ -103,6 +105,7 @@ function Header({
   onStartDrag?: () => void;
   onClose: () => void;
 }) {
+  const tr = useLocalizedText();
   const isOcr = mode === 'ocr';
   const isDraggable = Boolean(onStartDrag);
 
@@ -111,7 +114,7 @@ function Header({
       <IconActionButton
         onClick={onTogglePinned}
         className={resultWindowPinButtonClassName(isPinned)}
-        title={isPinned ? '取消固定' : '固定窗口'}
+        title={isPinned ? tr("取消固定") : tr("固定窗口")}
         aria-pressed={isPinned}
         tooltipPlacement="bottom"
       >
@@ -129,7 +132,7 @@ function Header({
       >
         <div className="flex min-w-0 items-center justify-center gap-2.5 overflow-hidden whitespace-nowrap">
           <h2 className="shrink-0 text-sm font-semibold leading-tight text-ink">
-            {isOcr ? 'OCR' : '翻译'}
+            {isOcr ? 'OCR' : tr("翻译")}
           </h2>
           {isOcr && ocrProvider && <span className="inline-flex h-5 shrink-0 items-center gap-1 rounded-[5px] bg-good-soft px-1.5 text-[11px] font-medium text-good"><ProviderBrandIcon {...ocrProvider} small />{ocrProvider.name}</span>}
           <span role={busy ? 'status' : undefined} aria-live={busy ? 'polite' : undefined} className="inline-flex min-w-0 items-center gap-1.5 truncate text-xs text-muted">
@@ -142,7 +145,7 @@ function Header({
       <IconActionButton
         onClick={onClose}
         className="grid h-7 w-7 shrink-0 place-items-center rounded-md text-muted transition-colors duration-150 hover:bg-raised hover:text-ink"
-        title="关闭"
+        title={tr("关闭")}
         tooltipPlacement="bottom"
       >
         <CloseIcon className="h-[18px] w-[18px]" />
@@ -191,6 +194,8 @@ function LanguageSwitcher({
   onTargetChange: (value: string) => void;
   onSwap: () => void;
 }) {
+  const tr = useLocalizedText();
+  const english = tr === translatorFor('en');
   const mergedSelectButtonClassName =
     'h-9 rounded-none !border-0 !bg-transparent py-0 text-card font-semibold !shadow-none !ring-0 hover:!border-transparent hover:!bg-transparent hover:!shadow-none';
 
@@ -199,17 +204,17 @@ function LanguageSwitcher({
       <LanguageSelect
         options={TRANSLATION_LANGUAGES.map((lang) => ({
           value: lang.code,
-          label: getTranslationLanguageSelectLabel(lang.code),
+          label: english ? lang.englishName : getTranslationLanguageSelectLabel(lang.code),
         }))}
         value={sourceLang}
         onChange={onSourceChange}
-        selectedLabel={getTranslationLanguageDisplayName(sourceLang)}
+        selectedLabel={tr(getTranslationLanguageDisplayName(sourceLang))}
         buttonClassName={mergedSelectButtonClassName}
       />
       <IconActionButton
         onClick={onSwap}
         className="grid h-full w-full place-items-center text-muted transition-colors duration-150 hover:bg-surface"
-        title="切换语言"
+        title={tr("切换语言")}
         tooltipPlacement="bottom"
       >
         <SwapIcon className="h-4 w-4" />
@@ -217,11 +222,11 @@ function LanguageSwitcher({
       <LanguageSelect
         options={TRANSLATION_LANGUAGES.map((lang) => ({
           value: lang.code,
-          label: getTranslationLanguageSelectLabel(lang.code),
+          label: english ? lang.englishName : getTranslationLanguageSelectLabel(lang.code),
         }))}
         value={targetLang}
         onChange={onTargetChange}
-        selectedLabel={getTranslationLanguageDisplayName(targetLang)}
+        selectedLabel={tr(getTranslationLanguageDisplayName(targetLang))}
         buttonClassName={mergedSelectButtonClassName}
       />
     </div>
@@ -239,6 +244,7 @@ export default function ResultWindow({ runtime, ...props }: ResultWindowProps) {
 function ResultWindowContent({
   presentation = 'overlay',
 }: Omit<ResultWindowProps, 'runtime'>) {
+  const tr = useLocalizedText();
   const runtime = useResultWindowRuntime();
   const {
     sourceText,
@@ -703,16 +709,15 @@ function ResultWindowContent({
   const translationSubtitle = resultWindowTranslationSubtitle(
     providerTranslations,
     isTranslating,
+    tr,
   );
   const ocrSubtitle = isOcrRunning
-    ? '正在识别图片…'
+    ? tr("正在识别图片…")
     : ocrText
-      ? `已识别 ${ocrText.length} 个字符${
-          ocrSettings?.showConfidence && ocrConfidence !== null
-            ? ` · 置信度 ${Math.round(ocrConfidence * 100)}%`
-            : ''
-        }`
-      : '等待上传';
+      ? tr("已识别 {0} 个字符{1}", ocrText.length, ocrSettings?.showConfidence && ocrConfidence !== null
+            ? tr(" · 置信度 {0}%", Math.round(ocrConfidence * 100))
+            : '')
+      : tr("等待上传");
   const detectedSourceLanguage =
     providerTranslations.find((translation) => translation.detected_language)
       ?.detected_language || (sourceLang !== 'auto' ? sourceLang : 'auto');
@@ -746,7 +751,7 @@ function ResultWindowContent({
         <Header
           mode={isOcrMode ? 'ocr' : 'translation'}
           ocrProvider={ocrProvider}
-          subtitle={isOcrRunning ? '正在识别图片…' : isOcrMode ? ocrSubtitle : translationSubtitle}
+          subtitle={isOcrRunning ? tr("正在识别图片…") : isOcrMode ? ocrSubtitle : translationSubtitle}
           busy={isOcrRunning || isTranslating}
           isPinned={isResultWindowPinned}
           onTogglePinned={() => setResultWindowPinned((isPinned) => !isPinned)}
@@ -760,15 +765,15 @@ function ResultWindowContent({
           >
             {ocrErrorMessage}
             {ocrDetectedLanguage && (
-              <div className="mb-2 text-hint text-muted" title="OCR 引擎实际使用的识别语言">
-                识别语言：{ocrDetectedLanguage}
+              <div className="mb-2 text-hint text-muted" title={tr("OCR 引擎实际使用的识别语言")}>
+                {tr("识别语言：")}{ocrDetectedLanguage}
               </div>
             )}
             {ocrImageBase64 ? (
               <div className={resultWindowOcrResultStackClassName()}>
                 <div className="ocr-source-card flex min-h-0 flex-col gap-2">
                   <div className="flex min-h-[18px] items-center justify-between gap-3">
-                    <h3 className="text-card font-bold text-muted">原图</h3>
+                    <h3 className="text-card font-bold text-muted">{tr("原图")}</h3>
                   </div>
                   <div className={resultWindowOcrImagePanelClassName()}>
                     <img
@@ -789,22 +794,22 @@ function ResultWindowContent({
                     disabled={isOcrRunning}
                   >
                     <UploadIcon className="h-4 w-4" />
-                    {isOcrRunning ? '识别中...' : '上传图片 OCR'}
+                    {isOcrRunning ? tr("识别中...") : tr("上传图片 OCR")}
                   </button>
                 </div>
 
                 <div className="ocr-result-column flex min-h-0 flex-col gap-3">
                   <div className="flex min-h-[18px] items-center justify-between gap-3">
-                    <h3 className="text-card font-bold text-muted">识别结果</h3>
-                    <button type="button" className="ocr-translate-button" disabled={!ocrText.trim() || isOcrRunning} onClick={() => void runtime.applyPayload({ mode: 'translation', text: ocrText, origin: 'ocr', autoTranslate: true })}>一键翻译 <ForwardIcon className="ml-1 inline-block h-3.5 w-3.5 align-[-2px]" /></button>
+                    <h3 className="text-card font-bold text-muted">{tr("识别结果")}</h3>
+                    <button type="button" className="ocr-translate-button" disabled={!ocrText.trim() || isOcrRunning} onClick={() => void runtime.applyPayload({ mode: 'translation', text: ocrText, origin: 'ocr', autoTranslate: true })}>{tr("一键翻译")} <ForwardIcon className="ml-1 inline-block h-3.5 w-3.5 align-[-2px]" /></button>
                   </div>
                   <div className={resultWindowOcrFullTextBoxClassName()}>
                     <textarea
                       ref={ocrImageTextAreaRef}
                       value={ocrText}
-                      aria-label="识别结果"
+                      aria-label={tr("识别结果")}
                       onChange={(event) => runtime.updateOcrText(event.currentTarget.value)}
-                      placeholder={isOcrRunning ? '正在识别图片…' : 'OCR 结果...'}
+                      placeholder={isOcrRunning ? tr("正在识别图片…") : tr("OCR 结果...")}
                       rows={resultWindowTextAreaRows(ocrText, 'ocr')}
                       className={resultWindowOcrResultTextAreaClassName()}
                       style={ocrTextStyle}
@@ -813,10 +818,10 @@ function ResultWindowContent({
                       <div className="border-t border-line bg-sunken/60 px-3 py-2">
                         <div className="mb-2 flex min-h-[16px] items-center justify-between gap-3">
                           <span className="text-hint font-bold text-muted">
-                            推荐复制片段
+                            {tr("推荐复制片段")}
                           </span>
                           <span className="text-hint text-faint">
-                            {ocrTokens.length} 个
+                            {ocrTokens.length} {tr("个")}
                           </span>
                         </div>
                         <div className="flex flex-wrap gap-1.5">
@@ -824,15 +829,15 @@ function ResultWindowContent({
                             <button
                               key={token.id}
                               type="button"
-                              title={`复制${token.label}: ${token.value}`}
-                              aria-label={`复制${token.label}: ${token.value}`}
+                              title={tr("复制{0}: {1}", tr(token.label), token.value)}
+                              aria-label={tr("复制{0}: {1}", tr(token.label), token.value)}
                               className={resultWindowOcrTokenButtonClassName()}
                               onClick={() => {
                                 void runtime.copyText(token.value);
                               }}
                             >
                               <span className="shrink-0 text-faint">
-                                {token.label}
+                                {tr(token.label)}
                               </span>
                               <span className="min-w-0 break-all">{token.value}</span>
                             </button>
@@ -842,11 +847,11 @@ function ResultWindowContent({
                     )}
                     <div className="flex min-h-8 items-center justify-between gap-3 border-t border-line bg-sunken/80 px-3 py-1.5">
                       <span className="text-hint text-faint">
-                        {ocrText.length} 字符
+                        {ocrText.length} {tr("字符")}
                       </span>
                       <div className="flex items-center gap-2">
                         <IconActionButton
-                          title="朗读"
+                          title={tr("朗读")}
                           disabled={!ocrText.trim()}
                           className="grid h-7 w-7 place-items-center rounded-md text-muted transition-colors duration-150 hover:bg-raised hover:text-ink disabled:cursor-not-allowed disabled:opacity-45"
                           onClick={() => {
@@ -858,8 +863,8 @@ function ResultWindowContent({
                         <IconActionButton
                           title={
                             favoritedOcrSignature === ocrFavoriteSignature
-                              ? '已收藏'
-                              : '收藏'
+                              ? tr("已收藏")
+                              : tr("收藏")
                           }
                           aria-pressed={
                             favoritedOcrSignature === ocrFavoriteSignature
@@ -882,7 +887,7 @@ function ResultWindowContent({
                           />
                         </IconActionButton>
                         <IconActionButton
-                          title="复制"
+                          title={tr("复制")}
                           disabled={!ocrText.trim()}
                           className="grid h-7 w-7 place-items-center rounded-md text-muted transition-colors duration-150 hover:bg-raised hover:text-ink disabled:cursor-not-allowed disabled:opacity-45"
                           onClick={() => {
@@ -892,7 +897,7 @@ function ResultWindowContent({
                           <CopyIcon className="h-4 w-4" />
                         </IconActionButton>
                         <IconActionButton
-                          title="清空"
+                          title={tr("清空")}
                           disabled={!ocrText}
                           className="grid h-7 w-7 place-items-center rounded-md text-muted transition-colors duration-150 hover:bg-raised hover:text-ink disabled:cursor-not-allowed disabled:opacity-45"
                           onClick={() => {
@@ -911,7 +916,7 @@ function ResultWindowContent({
               <>
                 <div className="space-y-3">
                   <div className="flex min-h-[18px] items-center justify-between gap-3">
-                    <label className="text-card font-bold text-muted">图片</label>
+                    <label className="text-card font-bold text-muted">{tr("图片")}</label>
                     <span className="text-hint text-faint">PNG/JPG/WebP</span>
                   </div>
                   <button
@@ -925,10 +930,10 @@ function ResultWindowContent({
                         <UploadIcon className="h-5 w-5" />
                       </span>
                       <span className="text-card font-semibold text-ink">
-                        {isOcrRunning ? '识别中...' : '上传图片 OCR'}
+                        {isOcrRunning ? tr("识别中...") : tr("上传图片 OCR")}
                       </span>
                       <span className="text-hint text-muted">
-                        选择一张图片后自动开始识别
+                        {tr("选择一张图片后自动开始识别")}
                       </span>
                     </span>
                   </button>
@@ -936,29 +941,29 @@ function ResultWindowContent({
 
                 <div className="min-h-0 space-y-3">
                   <div className="flex min-h-[18px] items-center justify-between gap-3">
-                    <h3 className="text-card font-bold text-muted">识别文本</h3>
+                    <h3 className="text-card font-bold text-muted">{tr("识别文本")}</h3>
                     <span className="text-hint text-faint">
-                      {ocrText ? `${ocrText.length} 字符` : '暂无文本'}
+                      {ocrText ? tr("{0} 字符", ocrText.length) : tr("暂无文本")}
                     </span>
                   </div>
                   <div className={resultWindowTextBoxClassName()}>
                     <textarea
                       ref={ocrTextAreaRef}
                       value={ocrText}
-                      aria-label="识别结果"
+                      aria-label={tr("识别结果")}
                       onChange={(event) => runtime.updateOcrText(event.currentTarget.value)}
                       rows={resultWindowTextAreaRows(ocrText, 'ocr')}
-                      placeholder={isOcrRunning ? '正在识别图片…' : 'OCR 结果...'}
+                      placeholder={isOcrRunning ? tr("正在识别图片…") : tr("OCR 结果...")}
                       className={resultWindowTextAreaClassName('ocr')}
                       style={ocrTextStyle}
                     />
                     <div className="flex min-h-8 items-center justify-between gap-3 border-t border-line bg-sunken/80 px-3 py-1.5">
                       <span className="text-hint text-faint">
-                        {ocrText.length} 字符
+                        {ocrText.length} {tr("字符")}
                       </span>
                       <div className="flex items-center gap-2">
                         <IconActionButton
-                          title="朗读"
+                          title={tr("朗读")}
                           disabled={!ocrText.trim()}
                           className="grid h-7 w-7 place-items-center rounded-md text-muted transition-colors duration-150 hover:bg-raised hover:text-ink disabled:cursor-not-allowed disabled:opacity-45"
                           onClick={() => {
@@ -970,8 +975,8 @@ function ResultWindowContent({
                         <IconActionButton
                           title={
                             favoritedOcrSignature === ocrFavoriteSignature
-                              ? '已收藏'
-                              : '收藏'
+                              ? tr("已收藏")
+                              : tr("收藏")
                           }
                           aria-pressed={
                             favoritedOcrSignature === ocrFavoriteSignature
@@ -994,7 +999,7 @@ function ResultWindowContent({
                           />
                         </IconActionButton>
                         <IconActionButton
-                          title="复制"
+                          title={tr("复制")}
                           disabled={!ocrText.trim()}
                           className="grid h-7 w-7 place-items-center rounded-md text-muted transition-colors duration-150 hover:bg-raised hover:text-ink disabled:cursor-not-allowed disabled:opacity-45"
                           onClick={() => {
@@ -1004,7 +1009,7 @@ function ResultWindowContent({
                           <CopyIcon className="h-4 w-4" />
                         </IconActionButton>
                         <IconActionButton
-                          title="清空"
+                          title={tr("清空")}
                           disabled={!ocrText}
                           className="grid h-7 w-7 place-items-center rounded-md text-muted transition-colors duration-150 hover:bg-raised hover:text-ink disabled:cursor-not-allowed disabled:opacity-45"
                           onClick={() => runtime.updateOcrText('')}
@@ -1033,9 +1038,9 @@ function ResultWindowContent({
                   className="flex h-10 w-full items-center justify-between gap-3 rounded-lg border border-line bg-sunken/80 px-3 text-left text-xs text-muted hover:bg-sunken"
                 >
                   <span className="min-w-0 truncate">
-                    {sourceText.trim() || '输入需要翻译的文本...'}
+                    {sourceText.trim() || tr("输入需要翻译的文本...")}
                   </span>
-                  <span className="shrink-0 font-semibold text-accent-text">展开原文</span>
+                  <span className="shrink-0 font-semibold text-accent-text">{tr("展开原文")}</span>
                 </button>
               ) : (
                 <div className={`${resultWindowTextBoxClassName()} relative`}>
@@ -1052,15 +1057,15 @@ function ResultWindowContent({
                   value={sourceText}
                   onChange={(e) => runtime.updateSourceText(e.target.value)}
                   rows={resultWindowTextAreaRows(sourceText, 'source')}
-                  placeholder="输入需要翻译的文本..."
+                  placeholder={tr("输入需要翻译的文本...")}
                   className={resultWindowTextAreaClassName('source')}
                   style={sourceTextAreaStyle}
                 />
                 <div className="flex min-h-8 items-center justify-between gap-3 border-t border-line bg-sunken/80 px-3 py-1.5">
                   <span className="min-w-0 truncate text-hint text-faint">
-                    {sourceText.length} 字符 · 识别为{' '}
+                    {sourceText.length} {tr("字符 · 识别为")}{' '}
                     <span className="font-semibold text-accent-text">
-                      {getTranslationLanguageDisplayName(detectedSourceLanguage)}
+                      {tr(getTranslationLanguageDisplayName(detectedSourceLanguage))}
                     </span>
                   </span>
                   <div className="flex shrink-0 items-center gap-0.5">
@@ -1069,13 +1074,13 @@ function ResultWindowContent({
                       onClick={() => updateSourceInputCollapsed(true)}
                       className="h-7 shrink-0 whitespace-nowrap rounded-md px-2 text-hint font-semibold text-muted hover:bg-surface hover:text-ink"
                     >
-                      折叠
+                      {tr("折叠")}
                     </button>
                     <IconActionButton
                       title={
                         areAllTranslationResultsFavorited
-                          ? '已收藏'
-                          : '收藏'
+                          ? tr("已收藏")
+                          : tr("收藏")
                       }
                       aria-pressed={
                         areAllTranslationResultsFavorited
@@ -1098,7 +1103,7 @@ function ResultWindowContent({
                       />
                     </IconActionButton>
                     <IconActionButton
-                      title="复制"
+                      title={tr("复制")}
                       disabled={!sourceText.trim()}
                       className="grid h-7 w-7 place-items-center rounded-md text-muted transition-colors duration-150 hover:bg-raised hover:text-ink disabled:cursor-not-allowed disabled:opacity-45"
                       onClick={() => {
@@ -1108,7 +1113,7 @@ function ResultWindowContent({
                       <CopyIcon className="h-4 w-4" />
                     </IconActionButton>
                     <IconActionButton
-                      title="朗读"
+                      title={tr("朗读")}
                       disabled={!sourceText.trim()}
                       className="grid h-7 w-7 place-items-center rounded-md text-muted transition-colors duration-150 hover:bg-raised hover:text-ink disabled:cursor-not-allowed disabled:opacity-45"
                       onClick={() => {
@@ -1123,7 +1128,7 @@ function ResultWindowContent({
                       <VolumeIcon className="h-4 w-4" />
                     </IconActionButton>
                     <IconActionButton
-                      title="重试"
+                      title={tr("重试")}
                       disabled={!sourceText.trim() || isTranslating}
                       className="grid h-7 w-7 place-items-center rounded-md text-muted transition-colors duration-150 hover:bg-raised hover:text-ink disabled:cursor-not-allowed disabled:opacity-45"
                       onClick={handleTranslate}
@@ -1131,7 +1136,7 @@ function ResultWindowContent({
                       <RetryIcon className="h-4 w-4" />
                     </IconActionButton>
                     <IconActionButton
-                      title="清空"
+                      title={tr("清空")}
                       disabled={!sourceText}
                       className="grid h-7 w-7 place-items-center rounded-md text-muted transition-colors duration-150 hover:bg-raised hover:text-ink disabled:cursor-not-allowed disabled:opacity-45"
                       onClick={() => runtime.updateSourceText('')}
@@ -1167,6 +1172,7 @@ function ResultWindowContent({
                       providerName={getTranslationProviderDisplayName(
                         result.provider_id,
                         translationProviders,
+                        tr,
                       )}
                       providerProtocol={translationProviders.find((provider) => provider.id === result.provider_id)?.protocol}
                       providerEndpoint={translationProviders.find((provider) => provider.id === result.provider_id)?.endpoint}

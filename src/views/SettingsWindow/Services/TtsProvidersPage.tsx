@@ -5,8 +5,10 @@ import { CustomSelect } from '../../../components/common/CustomSelect';
 import { useSettingsConfigStore } from '../../../stores/settingsConfigStore';
 import { SettingRow, SettingsGroup } from '../SettingsControls';
 import { useSettingsRuntime } from '../runtimeContext';
+import { useLocalizedText } from '../../useLocalizedText';
 
 export function TtsProvidersPage() {
+  const tr = useLocalizedText();
   const runtime = useSettingsRuntime();
   const general = useSettingsConfigStore((state) => state.general);
   const updateGeneralSettings = useSettingsConfigStore(
@@ -33,7 +35,7 @@ export function TtsProvidersPage() {
   }, [runtime]);
 
   if (!general) {
-    return <div className="p-12 text-sm text-muted">设置加载中...</div>;
+    return <div className="p-12 text-sm text-muted">{tr("设置加载中...")}</div>;
   }
 
   const voice = general.systemTtsVoice ?? '';
@@ -43,9 +45,9 @@ export function TtsProvidersPage() {
   };
 
   const preview = () => {
-    setTestStatus('正在朗读');
-    void runtime.tts.speak('SnapLingo 系统语音测试', 'zh-CN').then(
-      () => setTestStatus('已开始朗读'),
+    setTestStatus(tr("正在朗读"));
+    void runtime.tts.speak(tr("SnapLingo 系统语音测试"), general.language === 'en' ? 'en-US' : 'zh-CN').then(
+      () => setTestStatus(tr("已开始朗读")),
       (error) =>
         setTestStatus(error instanceof Error ? error.message : String(error)),
     );
@@ -53,13 +55,13 @@ export function TtsProvidersPage() {
 
   return (
     <SettingsGroup>
-      <SettingRow label="语音" description={testStatus ?? undefined}>
+      <SettingRow label={tr("语音")} description={testStatus ?? undefined}>
         <div className="flex items-center gap-1.5">
           <div className="w-[220px]">
             <CustomSelect
               value={voice}
               options={[
-                { value: '', label: '系统默认' },
+                { value: '', label: tr("系统默认") },
                 ...voices.map((item) => ({
                   value: item.id,
                   label: `${item.name} · ${item.locale}`,
@@ -69,11 +71,11 @@ export function TtsProvidersPage() {
             />
           </div>
           <button type="button" className="settings-action" onClick={preview}>
-            <PlayIcon />试听
+            <PlayIcon />{tr("试听")}
           </button>
         </div>
       </SettingRow>
-      <SettingRow label="语速" description="每分钟朗读字数">
+      <SettingRow label={tr("语速")} description={tr("每分钟朗读字数")}>
         <div className="flex w-[260px] items-center gap-3">
           <CustomRange
             value={rate}

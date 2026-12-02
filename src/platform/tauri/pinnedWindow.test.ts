@@ -92,16 +92,18 @@ describe('Tauri pinned window adapter', () => {
     expect(setPosition).toHaveBeenCalledWith({ x: 0, y: 100 });
   });
 
-  it('serializes rapid zoom updates so each resize uses the preceding window size', async () => {
+  it('coalesces rapid zoom updates while preserving the latest window size', async () => {
     let finish!: () => void;
     setSize.mockImplementationOnce(() => new Promise<void>((resolve) => { finish = resolve; }));
     outerSize.mockResolvedValueOnce({ width: 300, height: 200 }).mockResolvedValue({ width: 320, height: 180 });
     outerPosition.mockResolvedValueOnce({ x: 100, y: 200 }).mockResolvedValue({ x: 90, y: 210 });
     const first = pinnedWindow.resize(320, 180);
-    const second = pinnedWindow.resize(640, 360);
     await vi.waitFor(() => expect(setSize).toHaveBeenCalledOnce());
+    const intermediate = pinnedWindow.resize(480, 270);
+    const second = pinnedWindow.resize(640, 360);
     finish();
-    await Promise.all([first, second]);
+    await Promise.all([first, intermediate, second]);
+    expect(setSize.mock.calls).toEqual([[{ width: 320, height: 180 }], [{ width: 640, height: 360 }]]);
     expect(setPosition.mock.calls).toEqual([[{ x: 90, y: 210 }], [{ x: -70, y: 120 }]]);
   });
 

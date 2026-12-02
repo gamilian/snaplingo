@@ -13,14 +13,19 @@ pub fn get_settings_snapshot(
 
 #[tauri::command]
 pub fn update_general_settings(
+    app: tauri::AppHandle,
     input: SettingsPatch,
     state: State<'_, crate::AppState>,
 ) -> Result<SettingsSnapshot, String> {
-    state
+    let snapshot = state
         .settings
         .application
         .update_general(input)
-        .map_err(|error| error.to_string())
+        .map_err(|error| error.to_string())?;
+    if let Err(error) = crate::app_shell::refresh_menu_language(&app, &snapshot.general.language) {
+        log::warn!("Could not refresh tray language: {error}");
+    }
+    Ok(snapshot)
 }
 
 #[tauri::command]
