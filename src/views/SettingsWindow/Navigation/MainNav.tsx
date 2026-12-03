@@ -52,7 +52,11 @@ export function MainNav({ activeTab, onTabChange, library }: MainNavProps) {
   useLayoutEffect(() => {
     const nav = navRef.current;
     const activeItem = nav?.querySelector<HTMLButtonElement>('[aria-current="page"]');
-    if (activeItem) setIndicatorPosition(activeItem.offsetTop);
+    if (nav && activeItem) {
+      setIndicatorPosition(
+        activeItem.getBoundingClientRect().top - nav.getBoundingClientRect().top + nav.scrollTop,
+      );
+    }
   }, [activeTab]);
 
   useEffect(() => {
