@@ -8,6 +8,9 @@ mod coordinator_test;
 pub use coordinator::TranslationCoordinator;
 pub(crate) use coordinator::TranslationProviderChange;
 pub use impls::{
-    BaiduTranslateProvider, DeepLProvider, GoogleTranslateProvider, LLMTranslationProvider,
+    AlibabaTranslateProvider, BaiduTranslateProvider, DeepLProvider, GoogleCloudTranslateProvider,
+    GoogleTranslateProvider, LLMTranslationProvider, LLMTranslationSettings,
+    MicrosoftTranslateProvider, NiuTransProvider, TencentTranslateProvider,
+    VolcengineTranslateProvider, YoudaoTranslateProvider,
 };
 pub use trait_def::TranslationProvider;

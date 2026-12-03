@@ -51,6 +51,11 @@ describe('Tauri providers command adapter', () => {
         reasoningLevel: null,
         promptStrategyId: null,
         promptFallbackStrategyId: null,
+        richTextTranslation: null,
+        maxRequestsPerSecond: null,
+        concurrency: null,
+        maxParagraphsPerBatch: null,
+        temperature: null,
       },
     ]);
     expect(invoke).toHaveBeenCalledWith('list_translation_providers');
@@ -86,6 +91,11 @@ describe('Tauri providers command adapter', () => {
         reasoningLevel: 'minimal',
         promptStrategyId: 'general',
         promptFallbackStrategyId: 'general',
+        richTextTranslation: false,
+        maxRequestsPerSecond: 2,
+        concurrency: 2,
+        maxParagraphsPerBatch: 10,
+        temperature: 0.2,
       }),
     ).resolves.toMatchObject({
       id: 'custom-gpt',
@@ -104,6 +114,11 @@ describe('Tauri providers command adapter', () => {
         reasoning_level: 'minimal',
         prompt_strategy_id: 'general',
         prompt_fallback_strategy_id: 'general',
+        rich_text_translation: false,
+        max_requests_per_second: 2,
+        concurrency: 2,
+        max_paragraphs_per_batch: 10,
+        temperature: 0.2,
       },
     });
   });
@@ -144,6 +159,11 @@ describe('Tauri providers command adapter', () => {
         reasoning_level: undefined,
         prompt_strategy_id: undefined,
         prompt_fallback_strategy_id: undefined,
+        rich_text_translation: undefined,
+        max_requests_per_second: undefined,
+        concurrency: undefined,
+        max_paragraphs_per_batch: undefined,
+        temperature: undefined,
       },
     });
   });

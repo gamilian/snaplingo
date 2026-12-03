@@ -10,12 +10,16 @@ use crate::application::providers::ocr::impls::TesseractProvider;
 #[cfg(any(target_os = "macos", target_os = "windows"))]
 use crate::application::providers::ocr::SystemOcrEngine;
 use crate::application::providers::ocr::{
-    impls::{BaiduOcrProvider, PaddleOcrProvider},
+    impls::{
+        AzureVisionOcrProvider, BaiduOcrProvider, GoogleCloudVisionOcrProvider, PaddleOcrProvider,
+    },
     OcrCoordinator, PaddleOcrEngine,
 };
 use crate::application::providers::translation::{
-    BaiduTranslateProvider, DeepLProvider, GoogleTranslateProvider as GoogleTranslateProviderV2,
-    TranslationCoordinator,
+    AlibabaTranslateProvider, BaiduTranslateProvider, DeepLProvider, GoogleCloudTranslateProvider,
+    GoogleTranslateProvider as GoogleTranslateProviderV2, MicrosoftTranslateProvider,
+    NiuTransProvider, TencentTranslateProvider, TranslationCoordinator,
+    VolcengineTranslateProvider, YoudaoTranslateProvider,
 };
 #[cfg(any(target_os = "macos", target_os = "windows"))]
 use crate::application::providers::Provider;
@@ -109,6 +113,24 @@ pub(crate) fn build_translation_coordinator(
         .map_err(|e| log::warn!("Failed to register Baidu Translate provider: {}", e))
         .ok();
 
+    let youdao_provider = YoudaoTranslateProvider::new(http_client.clone());
+    if let Err(e) = translation_coordinator.register(youdao_provider) {
+        log::warn!("Failed to register Youdao Translate provider: {}", e);
+    }
+
+    let microsoft_provider = MicrosoftTranslateProvider::new(http_client.clone());
+    translation_coordinator.register(microsoft_provider).ok();
+    let niutrans_provider = NiuTransProvider::new(http_client.clone());
+    translation_coordinator.register(niutrans_provider).ok();
+    let google_cloud_provider = GoogleCloudTranslateProvider::new(http_client.clone());
+    translation_coordinator.register(google_cloud_provider).ok();
+    let tencent_provider = TencentTranslateProvider::new(http_client.clone());
+    translation_coordinator.register(tencent_provider).ok();
+    let alibaba_provider = AlibabaTranslateProvider::new(http_client.clone());
+    translation_coordinator.register(alibaba_provider).ok();
+    let volcengine_provider = VolcengineTranslateProvider::new(http_client.clone());
+    translation_coordinator.register(volcengine_provider).ok();
+
     if let Err(e) = translation_coordinator.restore_from_config() {
         log::warn!("Failed to restore active providers from config: {}", e);
     }
@@ -153,6 +175,12 @@ pub(crate) fn build_ocr_coordinator(
     #[cfg(target_os = "windows")]
     register_system_ocr_provider(&ocr_coordinator, Arc::new(WindowsOcrEngine::new()));
 
+    ocr_coordinator
+        .register(GoogleCloudVisionOcrProvider::new(http_client.clone()))
+        .ok();
+    ocr_coordinator
+        .register(AzureVisionOcrProvider::new(http_client.clone()))
+        .ok();
     let baidu_ocr_provider = BaiduOcrProvider::new(http_client);
     ocr_coordinator.register(baidu_ocr_provider).ok();
     ocr_coordinator.restore_from_config().ok();
@@ -254,6 +282,30 @@ mod tests {
 
         assert!(coordinator.get("system-ocr").is_some());
         assert!(coordinator.get("paddle-ocr").is_some());
+        assert!(coordinator.get("baidu-ocr").is_some());
+        assert!(coordinator.get("google-cloud-vision-ocr").is_some());
+        assert!(coordinator.get("azure-vision-ocr").is_some());
+    }
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn build_translation_coordinator_registers_builtin_translation_providers() {
+        let coordinator = build_translation_coordinator(
+            Arc::new(SqliteConfigStore::new_temp()),
+            Arc::new(StubHttpClient),
+            Arc::new(EventBus::new()),
+            Arc::new(crate::application::providers::request_lifecycle::RequestLifecycle::default()),
+        );
+
+        for provider_id in [
+            "google-translate",
+            "deeplx",
+            "baidu-translate",
+            "youdao-translate",
+            "microsoft-translate",
+        ] {
+            assert!(coordinator.get(provider_id).is_some(), "{provider_id}");
+        }
     }
 
     #[test]

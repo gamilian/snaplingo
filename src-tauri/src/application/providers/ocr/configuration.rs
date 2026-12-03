@@ -149,6 +149,30 @@ impl OcrProviderConfiguration {
             self.coordinator
                 .reconfigure_provider("baidu-ocr", &credentials)?;
         }
+        if let Some(credentials) = load_ocr_credentials(
+            self.credential_store.as_ref(),
+            "google-cloud-vision-ocr",
+            &["api_key"],
+        ) {
+            if let Err(error) = self
+                .coordinator
+                .reconfigure_provider("google-cloud-vision-ocr", &credentials)
+            {
+                log::warn!("Failed to hydrate Google Cloud Vision credentials: {error}");
+            }
+        }
+        if let Some(credentials) = load_ocr_credentials(
+            self.credential_store.as_ref(),
+            "azure-vision-ocr",
+            &["endpoint", "api_key"],
+        ) {
+            if let Err(error) = self
+                .coordinator
+                .reconfigure_provider("azure-vision-ocr", &credentials)
+            {
+                log::warn!("Failed to hydrate Azure AI Vision credentials: {error}");
+            }
+        }
         Ok(())
     }
 
@@ -197,6 +221,22 @@ impl OcrProviderConfiguration {
         }
         Ok(())
     }
+}
+
+fn load_ocr_credentials(
+    credential_store: &dyn ProviderCredentialStore,
+    provider_id: &str,
+    fields: &[&str],
+) -> Option<HashMap<String, String>> {
+    credential_store
+        .load_provider_credentials(
+            provider_id,
+            &fields
+                .iter()
+                .map(|field| field.to_string())
+                .collect::<Vec<_>>(),
+        )
+        .ok()
 }
 
 fn load_baidu_ocr_credentials(

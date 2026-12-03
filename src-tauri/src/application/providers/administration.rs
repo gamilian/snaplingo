@@ -332,6 +332,11 @@ fn provider_info_from_custom_view(
         reasoning_level: view.reasoning_level,
         prompt_strategy_id: Some(view.prompt_strategy_id),
         prompt_fallback_strategy_id: Some(view.prompt_fallback_strategy_id),
+        rich_text_translation: Some(view.rich_text_translation),
+        max_requests_per_second: Some(view.max_requests_per_second),
+        concurrency: Some(view.concurrency),
+        max_paragraphs_per_batch: Some(view.max_paragraphs_per_batch),
+        temperature: Some(view.temperature),
     }
 }
 
@@ -391,6 +396,11 @@ mod tests {
             reasoning_level: None,
             prompt_strategy_id: None,
             prompt_fallback_strategy_id: None,
+            rich_text_translation: None,
+            max_requests_per_second: None,
+            concurrency: None,
+            max_paragraphs_per_batch: None,
+            temperature: None,
         }
     }
 

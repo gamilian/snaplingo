@@ -53,6 +53,16 @@ export interface CustomTranslationProviderDialogViewProps {
   strategyDraftPrompt: string;
   strategyError: string | null;
   testStatus: TestStatus | null;
+  richTextTranslation: boolean;
+  maxRequestsPerSecond: number;
+  concurrency: number;
+  maxParagraphsPerBatch: number;
+  temperature: number;
+  onRichTextTranslationChange(value: boolean): void;
+  onMaxRequestsPerSecondChange(value: number): void;
+  onConcurrencyChange(value: number): void;
+  onMaxParagraphsPerBatchChange(value: number): void;
+  onTemperatureChange(value: number): void;
   onAddStrategy(): void | Promise<void>;
   onApiKeyChange(value: string): void;
   onCancel(): void;
@@ -122,6 +132,16 @@ export function CustomTranslationProviderDialogView({
   strategyDraftPrompt,
   strategyError,
   testStatus,
+  richTextTranslation,
+  maxRequestsPerSecond,
+  concurrency,
+  maxParagraphsPerBatch,
+  temperature,
+  onRichTextTranslationChange,
+  onMaxRequestsPerSecondChange,
+  onConcurrencyChange,
+  onMaxParagraphsPerBatchChange,
+  onTemperatureChange,
 }: CustomTranslationProviderDialogViewProps) {
   const tr = useLocalizedText();
   const [strategyEditorOpen, setStrategyEditorOpen] = useState(false);
@@ -302,6 +322,45 @@ export function CustomTranslationProviderDialogView({
               ))}
             </div>
           )}
+        </div>
+
+        <div className="provider-dialog-group">
+          <div className="provider-dialog-group-title">{tr("请求控制")}</div>
+          <div className="flex items-center justify-between gap-3 rounded-lg border border-line bg-sunken px-3 py-2.5 text-xs">
+            <span>
+              <span className="block font-medium text-ink">{tr("富文本翻译")}</span>
+              <span className="mt-0.5 block text-muted">{tr("提示模型保留 HTML / Markdown 标签和结构")}</span>
+            </span>
+            <button
+              type="button"
+              role="switch"
+              aria-label={tr("启用富文本翻译")}
+              aria-checked={richTextTranslation}
+              onClick={() => onRichTextTranslationChange(!richTextTranslation)}
+              className={`relative h-5 w-9 shrink-0 rounded-full transition-colors ${richTextTranslation ? 'bg-accent' : 'bg-line-strong'}`}
+            >
+              <span className={`absolute left-0.5 top-0.5 h-4 w-4 rounded-full bg-white shadow-sm transition-transform ${richTextTranslation ? 'translate-x-4' : ''}`} />
+            </button>
+          </div>
+          <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+            <label className="provider-dialog-field">
+              <span>{tr("每秒最大请求数")}</span>
+              <input type="number" min={1} max={60} step={1} value={maxRequestsPerSecond} onChange={(event) => onMaxRequestsPerSecondChange(Number(event.target.value))} className={inputClassName} />
+            </label>
+            <label className="provider-dialog-field">
+              <span>{tr("并发数")}</span>
+              <input type="number" min={1} max={32} step={1} value={concurrency} onChange={(event) => onConcurrencyChange(Number(event.target.value))} className={inputClassName} />
+            </label>
+            <label className="provider-dialog-field">
+              <span>{tr("每批最大段落数")}</span>
+              <input type="number" min={1} max={100} step={1} value={maxParagraphsPerBatch} onChange={(event) => onMaxParagraphsPerBatchChange(Number(event.target.value))} className={inputClassName} />
+            </label>
+            <label className="provider-dialog-field">
+              <span>Temperature</span>
+              <input type="number" min={0} max={2} step={0.1} value={temperature} onChange={(event) => onTemperatureChange(Number(event.target.value))} className={inputClassName} />
+            </label>
+          </div>
+          <p className="text-[11px] leading-relaxed text-muted">{tr("请求限制按此 Provider 单独生效；段落分批可保持请求尺寸适中。富文本模式会将完整内容作为单批发送以尽量保留结构。")}</p>
         </div>
 
         <div className="provider-dialog-group">

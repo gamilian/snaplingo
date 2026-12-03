@@ -292,6 +292,12 @@ impl OpenAILLMClient {
             body["max_output_tokens"] = json!(max_tokens);
         }
 
+        if let Some(temp) = request.options.temperature {
+            if request.options.reasoning.is_none() && !self.is_reasoning_model() {
+                body["temperature"] = json!(temp);
+            }
+        }
+
         if let Some(level) = request.options.reasoning {
             body["reasoning"] = json!({
                 "effort": Self::reasoning_effort(level),

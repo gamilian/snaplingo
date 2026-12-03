@@ -10,8 +10,8 @@
 
 - **截图与标注**：支持区域、窗口及 macOS 界面元素自动检测，提供跟随鼠标的像素放大镜与取色器（RGB/HEX）；内置矩形、椭圆、箭头（支持曲线控制）、直线、画笔、荧光笔、区域高亮、模糊、聚光灯、文字、马赛克、橡皮擦等标注工具，支持复制、保存、收藏与桌面贴图。
 - **滚动长截图**：实时捕获滚动视口并拼接长图，自动保留固定页眉页脚、支持反向滚动收回及撤销最近片段，完成后一键复制与保存 PNG。
-- **OCR 文字识别**：支持截图 OCR、静默截图 OCR（直接复制到剪贴板）与上传图片 OCR；内置系统原生 OCR（macOS Apple Vision / Windows OCR）、离线 `PaddleOCR small`（PP-OCRv6, MNN CPU），并支持配置百度 OCR 及 Linux / 可选构建的 Tesseract。
-- **多引擎与 AI 翻译**：支持划词翻译、截图翻译与独立翻译浮窗，可同时激活多个翻译引擎并排对比、拖拽排序；内置 Google 翻译、DeepL / DeepLX、百度翻译，并支持 OpenAI、Anthropic (Claude)、Gemini 协议的自定义 AI 翻译、模型探测与 Prompt 策略。
+- **OCR 文字识别**：支持截图 OCR、静默截图 OCR（直接复制到剪贴板）与上传图片 OCR；内置系统原生 OCR（macOS Apple Vision / Windows OCR）、离线 `PaddleOCR small`（PP-OCRv6, MNN CPU），并支持配置百度 OCR、Google Cloud Vision OCR、Azure AI Vision OCR 及 Linux / 可选构建的 Tesseract。
+- **多引擎与 AI 翻译**：支持划词、截图和独立窗口翻译，可同时激活多个引擎对比并拖拽排序；内置 Google、有道、Bing 网页翻译、百度、DeepL / DeepLX、腾讯云 TMT、阿里云机器翻译、火山引擎机器翻译、Google Cloud Translation 与小牛翻译。自定义 OpenAI、Anthropic、Gemini 兼容 Provider 支持学术论文与 GitHub 翻译策略、富文本翻译、请求频率、并发数、段落批量及 temperature 设置。服务列表区分免密接口与需凭证的免费额度/试用；可用性与额度以服务商政策为准。
 - **桌面贴图**：支持选区或剪贴板图片置顶贴图，提供缩放、透明度调节、灰度/反色、边框切换、分组管理、缩略图模式及多种导出操作。
 - **系统语音与统一资料库**：集成原生系统语音合成（macOS 与 Windows）朗读原文与译文；采用菜单栏/托盘常驻形态，通过设置窗口统一管理快捷键、服务、网络代理、应用内更新与跨来源资料库（历史记录与收藏夹）。
 

@@ -19,6 +19,15 @@ pub trait HttpClient: Send + Sync {
         body: String,
     ) -> anyhow::Result<HttpResponse>;
 
+    async fn post_bytes(
+        &self,
+        url: &str,
+        headers: HashMap<String, String>,
+        body: Vec<u8>,
+    ) -> anyhow::Result<HttpResponse> {
+        self.post(url, headers, String::from_utf8(body)?).await
+    }
+
     async fn get(
         &self,
         url: &str,

@@ -26,6 +26,11 @@ interface BackendProviderInfo {
   reasoning_level: string | null;
   prompt_strategy_id: string | null;
   prompt_fallback_strategy_id: string | null;
+  rich_text_translation?: boolean | null;
+  max_requests_per_second?: number | null;
+  concurrency?: number | null;
+  max_paragraphs_per_batch?: number | null;
+  temperature?: number | null;
 }
 
 interface BackendOcrProviderInfo {
@@ -51,6 +56,11 @@ interface BackendCustomProviderRequest {
   reasoning_level?: string;
   prompt_strategy_id?: string;
   prompt_fallback_strategy_id?: string;
+  rich_text_translation?: boolean;
+  max_requests_per_second?: number;
+  concurrency?: number;
+  max_paragraphs_per_batch?: number;
+  temperature?: number;
 }
 
 interface BackendProviderModelsRequest {
@@ -94,6 +104,11 @@ function toProviderInfo(provider: BackendProviderInfo): ProviderInfo {
     reasoningLevel: provider.reasoning_level,
     promptStrategyId: provider.prompt_strategy_id,
     promptFallbackStrategyId: provider.prompt_fallback_strategy_id,
+    richTextTranslation: provider.rich_text_translation ?? null,
+    maxRequestsPerSecond: provider.max_requests_per_second ?? null,
+    concurrency: provider.concurrency ?? null,
+    maxParagraphsPerBatch: provider.max_paragraphs_per_batch ?? null,
+    temperature: provider.temperature ?? null,
   };
 }
 
@@ -127,6 +142,11 @@ function toBackendCustomProviderRequest(
     reasoning_level: request.reasoningLevel,
     prompt_strategy_id: request.promptStrategyId,
     prompt_fallback_strategy_id: request.promptFallbackStrategyId,
+    rich_text_translation: request.richTextTranslation,
+    max_requests_per_second: request.maxRequestsPerSecond,
+    concurrency: request.concurrency,
+    max_paragraphs_per_batch: request.maxParagraphsPerBatch,
+    temperature: request.temperature,
   };
 }
 

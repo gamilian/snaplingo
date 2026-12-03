@@ -91,7 +91,9 @@ impl LLMClient for AnthropicLLMClient {
         }
 
         if let Some(temp) = request.options.temperature {
-            body["temperature"] = json!(temp);
+            if request.options.reasoning.is_none() || !self.supports_thinking() {
+                body["temperature"] = json!(temp);
+            }
         }
 
         // Reasoning

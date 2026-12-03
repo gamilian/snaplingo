@@ -23,6 +23,11 @@ describe('customTranslationProviderFormModel', () => {
       reasoningLevel: '',
       promptStrategyId: SMART_PROMPT_STRATEGY_ID,
       promptFallbackStrategyId: DEFAULT_PROMPT_STRATEGY_ID,
+      richTextTranslation: false,
+      maxRequestsPerSecond: 2,
+      concurrency: 2,
+      maxParagraphsPerBatch: 10,
+      temperature: 0.2,
     });
   });
 
@@ -50,6 +55,11 @@ describe('customTranslationProviderFormModel', () => {
       reasoningLevel: 'low',
       promptStrategyId: 'legal',
       promptFallbackStrategyId: DEFAULT_PROMPT_STRATEGY_ID,
+      richTextTranslation: false,
+      maxRequestsPerSecond: 2,
+      concurrency: 2,
+      maxParagraphsPerBatch: 10,
+      temperature: 0.2,
     });
   });
 
@@ -114,6 +124,11 @@ describe('customTranslationProviderFormModel', () => {
       reasoning_level: undefined,
       prompt_strategy_id: 'smart',
       prompt_fallback_strategy_id: 'general',
+      rich_text_translation: false,
+      max_requests_per_second: 2,
+      concurrency: 2,
+      max_paragraphs_per_batch: 10,
+      temperature: 0.2,
     });
   });
 
@@ -137,6 +152,11 @@ describe('customTranslationProviderFormModel', () => {
       reasoning_level: 'minimal',
       prompt_strategy_id: 'legal',
       prompt_fallback_strategy_id: 'general',
+      rich_text_translation: false,
+      max_requests_per_second: 2,
+      concurrency: 2,
+      max_paragraphs_per_batch: 10,
+      temperature: 0.2,
     });
   });
 

@@ -183,6 +183,11 @@ export interface ProviderInfo {
   reasoningLevel: string | null;
   promptStrategyId: string | null;
   promptFallbackStrategyId: string | null;
+  richTextTranslation?: boolean | null;
+  maxRequestsPerSecond?: number | null;
+  concurrency?: number | null;
+  maxParagraphsPerBatch?: number | null;
+  temperature?: number | null;
 }
 
 export interface OcrProviderInfo {
@@ -210,6 +215,11 @@ export interface AddCustomTranslationProviderRequest {
   reasoningLevel?: string;
   promptStrategyId?: string;
   promptFallbackStrategyId?: string;
+  richTextTranslation?: boolean;
+  maxRequestsPerSecond?: number;
+  concurrency?: number;
+  maxParagraphsPerBatch?: number;
+  temperature?: number;
 }
 
 export interface UpdateCustomTranslationProviderRequest {
@@ -221,6 +231,11 @@ export interface UpdateCustomTranslationProviderRequest {
   reasoningLevel?: string;
   promptStrategyId?: string;
   promptFallbackStrategyId?: string;
+  richTextTranslation?: boolean;
+  maxRequestsPerSecond?: number;
+  concurrency?: number;
+  maxParagraphsPerBatch?: number;
+  temperature?: number;
 }
 
 export interface ProviderModelsRequest {

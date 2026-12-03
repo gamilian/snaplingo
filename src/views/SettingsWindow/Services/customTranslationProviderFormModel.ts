@@ -54,6 +54,11 @@ export interface CustomProviderFormValues {
   reasoningLevel: string;
   promptStrategyId: string;
   promptFallbackStrategyId: string;
+  richTextTranslation: boolean;
+  maxRequestsPerSecond: number;
+  concurrency: number;
+  maxParagraphsPerBatch: number;
+  temperature: number;
 }
 
 export interface CustomProviderFormInput {
@@ -64,6 +69,11 @@ export interface CustomProviderFormInput {
   apiKey: string;
   reasoningLevel: string;
   promptStrategyId: string;
+  richTextTranslation?: boolean;
+  maxRequestsPerSecond?: number;
+  concurrency?: number;
+  maxParagraphsPerBatch?: number;
+  temperature?: number;
 }
 
 export interface SaveEligibilityInput extends CustomProviderFormInput {
@@ -85,7 +95,12 @@ export function getInitialCustomProviderFormValues(
     model: provider?.model || defaults.model,
     reasoningLevel: provider?.reasoningLevel || '',
     promptStrategyId: provider?.promptStrategyId || SMART_PROMPT_STRATEGY_ID,
-    promptFallbackStrategyId: DEFAULT_PROMPT_STRATEGY_ID,
+    promptFallbackStrategyId: provider?.promptFallbackStrategyId || DEFAULT_PROMPT_STRATEGY_ID,
+    richTextTranslation: provider?.richTextTranslation ?? false,
+    maxRequestsPerSecond: provider?.maxRequestsPerSecond ?? 2,
+    concurrency: provider?.concurrency ?? 2,
+    maxParagraphsPerBatch: provider?.maxParagraphsPerBatch ?? 10,
+    temperature: provider?.temperature ?? 0.2,
   };
 }
 
@@ -186,5 +201,10 @@ function buildCommonRequestFields(input: CustomProviderFormInput) {
     reasoning_level: input.reasoningLevel || undefined,
     prompt_strategy_id: input.promptStrategyId,
     prompt_fallback_strategy_id: DEFAULT_PROMPT_STRATEGY_ID,
+    rich_text_translation: input.richTextTranslation ?? false,
+    max_requests_per_second: input.maxRequestsPerSecond ?? 2,
+    concurrency: input.concurrency ?? 2,
+    max_paragraphs_per_batch: input.maxParagraphsPerBatch ?? 10,
+    temperature: input.temperature ?? 0.2,
   };
 }

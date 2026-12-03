@@ -6,7 +6,7 @@ vi.mock('../../useLocalizedText', async () => {
   return { useLocalizedText: () => translatorFor(), currentUiText: translatorFor() };
 });
 
-import { ProviderCard, ProviderPrivacyTag, type ProviderMenuAction } from './ProviderCard';
+import { ProviderCard, ProviderPricingTag, ProviderPrivacyTag, type ProviderMenuAction } from './ProviderCard';
 
 describe('ProviderCard', () => {
   it('collects edit, test and delete into the overflow menu', () => {
@@ -72,6 +72,25 @@ describe('ProviderCard', () => {
     expect(radio.props['aria-checked']).toBe(false);
     radio.props.onClick?.();
     expect(onActivate).toHaveBeenCalledOnce();
+  });
+
+  it('marks free endpoints separately from credential-based free quotas', () => {
+    const pricing = (id: string, type: 'translation' | 'ocr') => ProviderPricingTag({
+      provider: {
+        id,
+        name: id,
+        type,
+        status: 'inactive',
+        isBuiltin: true,
+        requiresApiKey: id.includes('cloud') || id.includes('ocr') || id.includes('baidu'),
+      },
+    });
+
+    expect(textContent(pricing('youdao-translate', 'translation'))).toBe('免费接口');
+    expect(textContent(pricing('microsoft-translate', 'translation'))).toBe('免费接口');
+    expect(textContent(pricing('baidu-translate', 'translation'))).toBe('免费额度');
+    expect(textContent(pricing('azure-vision-ocr', 'ocr'))).toBe('免费额度');
+    expect(pricing('custom-llm', 'translation')).toBeNull();
   });
 
   it('labels whether provider input stays local or is sent to a service', () => {

@@ -45,6 +45,11 @@ export interface Provider {
   reasoningLevel?: string;
   promptStrategyId?: string;
   promptFallbackStrategyId?: string;
+  richTextTranslation?: boolean;
+  maxRequestsPerSecond?: number;
+  concurrency?: number;
+  maxParagraphsPerBatch?: number;
+  temperature?: number;
 }
 
 export interface AddCustomTranslationProviderRequest {
@@ -56,6 +61,11 @@ export interface AddCustomTranslationProviderRequest {
   reasoning_level?: string;
   prompt_strategy_id?: string;
   prompt_fallback_strategy_id?: string;
+  rich_text_translation?: boolean;
+  max_requests_per_second?: number;
+  concurrency?: number;
+  max_paragraphs_per_batch?: number;
+  temperature?: number;
 }
 
 export interface UpdateCustomTranslationProviderRequest {
@@ -67,6 +77,11 @@ export interface UpdateCustomTranslationProviderRequest {
   reasoning_level?: string;
   prompt_strategy_id?: string;
   prompt_fallback_strategy_id?: string;
+  rich_text_translation?: boolean;
+  max_requests_per_second?: number;
+  concurrency?: number;
+  max_paragraphs_per_batch?: number;
+  temperature?: number;
 }
 
 export interface DurableSettingsConfigurationState {
@@ -251,6 +266,11 @@ function toTranslationProvider(info: ProviderInfo): Provider {
     reasoningLevel: info.reasoningLevel ?? undefined,
     promptStrategyId: info.promptStrategyId ?? undefined,
     promptFallbackStrategyId: info.promptFallbackStrategyId ?? undefined,
+    richTextTranslation: info.richTextTranslation ?? undefined,
+    maxRequestsPerSecond: info.maxRequestsPerSecond ?? undefined,
+    concurrency: info.concurrency ?? undefined,
+    maxParagraphsPerBatch: info.maxParagraphsPerBatch ?? undefined,
+    temperature: info.temperature ?? undefined,
   };
 }
 
@@ -363,6 +383,11 @@ function createProviderConfiguration(port: SettingsProvidersPort) {
           reasoningLevel: request.reasoning_level,
           promptStrategyId: request.prompt_strategy_id,
           promptFallbackStrategyId: request.prompt_fallback_strategy_id,
+          richTextTranslation: request.rich_text_translation,
+          maxRequestsPerSecond: request.max_requests_per_second,
+          concurrency: request.concurrency,
+          maxParagraphsPerBatch: request.max_paragraphs_per_batch,
+          temperature: request.temperature,
         }),
       );
     },
@@ -380,6 +405,11 @@ function createProviderConfiguration(port: SettingsProvidersPort) {
           reasoningLevel: request.reasoning_level,
           promptStrategyId: request.prompt_strategy_id,
           promptFallbackStrategyId: request.prompt_fallback_strategy_id,
+          richTextTranslation: request.rich_text_translation,
+          maxRequestsPerSecond: request.max_requests_per_second,
+          concurrency: request.concurrency,
+          maxParagraphsPerBatch: request.max_paragraphs_per_batch,
+          temperature: request.temperature,
         }),
       );
     },

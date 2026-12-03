@@ -47,6 +47,8 @@ export function ProviderConfigDialog({
         schema.forEach((field) => {
           initialCreds[field.name] = '';
         });
+        if (provider.id === 'tencent-translate') initialCreds.region = 'ap-beijing';
+        if (provider.id === 'volcengine-translate') initialCreds.region = 'cn-north-1';
         if (provider.id === 'deeplx') {
           initialCreds.mode = 'deeplx';
         }
@@ -188,6 +190,36 @@ export function ProviderConfigDialog({
               ))
             )}
 
+            {provider.id === 'google-cloud-translate' && (
+              <p className="text-xs text-muted">
+                {tr("在 Google Cloud Console 启用 Cloud Translation 并创建 API Key：")}<a href="https://console.cloud.google.com/marketplace/product/google/translate.googleapis.com" target="_blank" rel="noopener noreferrer" className="text-accent-text hover:underline">Google Cloud Console</a>
+              </p>
+            )}
+
+            {provider.id === 'tencent-translate' && (
+              <p className="text-xs text-muted">
+                {tr("获取 SecretId / SecretKey：")}<a href="https://console.cloud.tencent.com/cam/capi" target="_blank" rel="noopener noreferrer" className="text-accent-text hover:underline">腾讯云 API 密钥</a>
+              </p>
+            )}
+
+            {provider.id === 'alibaba-translate' && (
+              <p className="text-xs text-muted">
+                {tr("获取 AccessKey：")}<a href="https://ram.console.aliyun.com/profile/access-keys" target="_blank" rel="noopener noreferrer" className="text-accent-text hover:underline">阿里云 RAM</a>
+              </p>
+            )}
+
+            {provider.id === 'volcengine-translate' && (
+              <p className="text-xs text-muted">
+                {tr("获取 Access Key：")}<a href="https://console.volcengine.com/iam/keymanage/" target="_blank" rel="noopener noreferrer" className="text-accent-text hover:underline">火山引擎 IAM</a>
+              </p>
+            )}
+
+            {provider.id === 'niutrans' && (
+              <p className="text-xs text-muted">
+                {tr("免费 API 需 API Key，单次请求长度与 QPS 有限制；具体规则以官方文档为准：")}<a href="https://niutrans.com/dev-page" target="_blank" rel="noopener noreferrer" className="text-accent-text hover:underline">小牛翻译 API 文档</a>
+              </p>
+            )}
+
             {provider.id === 'baidu-translate' && (
               <p className="text-xs text-muted">
                 {tr("获取地址：")}<a href="https://fanyi-api.baidu.com/" target="_blank" rel="noopener noreferrer" className="text-accent-text hover:underline">https://fanyi-api.baidu.com/</a>
@@ -197,6 +229,18 @@ export function ProviderConfigDialog({
             {provider.id === 'baidu-ocr' && (
               <p className="text-xs text-muted">
                 {tr("获取地址：")}<a href="https://cloud.baidu.com/product/ocr" target="_blank" rel="noopener noreferrer" className="text-accent-text hover:underline">https://cloud.baidu.com/product/ocr</a>
+              </p>
+            )}
+
+            {provider.id === 'google-cloud-vision-ocr' && (
+              <p className="text-xs text-muted">
+                {tr("Google Cloud Vision API Key：")}<a href="https://console.cloud.google.com/apis/library/vision.googleapis.com" target="_blank" rel="noopener noreferrer" className="text-accent-text hover:underline">Google Cloud Console</a>
+              </p>
+            )}
+
+            {provider.id === 'azure-vision-ocr' && (
+              <p className="text-xs text-muted">
+                {tr("在 Azure AI Vision 资源中获取 Endpoint 和 Key：")}<a href="https://portal.azure.com/" target="_blank" rel="noopener noreferrer" className="text-accent-text hover:underline">Azure Portal</a>
               </p>
             )}
 

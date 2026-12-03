@@ -7,6 +7,11 @@ export interface AddCustomTranslationProviderRequest {
   reasoning_level?: string;
   prompt_strategy_id?: string;
   prompt_fallback_strategy_id?: string;
+  rich_text_translation?: boolean;
+  max_requests_per_second?: number;
+  concurrency?: number;
+  max_paragraphs_per_batch?: number;
+  temperature?: number;
 }
 
 export interface UpdateCustomTranslationProviderRequest {
@@ -18,6 +23,11 @@ export interface UpdateCustomTranslationProviderRequest {
   reasoning_level?: string;
   prompt_strategy_id?: string;
   prompt_fallback_strategy_id?: string;
+  rich_text_translation?: boolean;
+  max_requests_per_second?: number;
+  concurrency?: number;
+  max_paragraphs_per_batch?: number;
+  temperature?: number;
 }
 
 export interface ProviderModelInfo {

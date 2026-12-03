@@ -88,6 +88,7 @@ export function ProviderCard({
         <p className={`truncate${provider.endpoint ? ' is-endpoint' : ''}`}>{subtitle}</p>
       </div>
       <ProviderPrivacyTag isLocal={provider.isLocal} />
+      <ProviderPricingTag provider={provider} />
       <span className="provider-card-control">{control}</span>
       {actions.length > 0
         ? <ProviderActionsMenu providerName={displayName} actions={actions} />
@@ -101,6 +102,36 @@ export function ProviderPrivacyTag({ isLocal }: { isLocal?: boolean }) {
   return isLocal
     ? <span className="provider-tag provider-tag-good" title={tr("在本机处理，不会上传")}><ShieldIcon />{tr("本地")}</span>
     : <span className="provider-tag" title={tr("内容会发送到该服务")}><CloudIcon />{tr("云端")}</span>;
+}
+
+export function ProviderPricingTag({ provider }: { provider: Provider }) {
+  const tr = useLocalizedText();
+  const noKeyFreeIds = ['google-translate', 'youdao-translate', 'microsoft-translate'];
+  const trialIds = ['niutrans'];
+  const quotaFreeIds = [
+    'baidu-translate',
+    'baidu-ocr',
+    'google-cloud-vision-ocr',
+    'azure-vision-ocr',
+    'google-cloud-translate',
+  ];
+  const isNoKeyFree = noKeyFreeIds.includes(provider.id);
+  const isQuotaFree = quotaFreeIds.includes(provider.id);
+  const isTrial = trialIds.includes(provider.id);
+  if (!isNoKeyFree && !isQuotaFree && !isTrial) return null;
+
+  return (
+    <span
+      className="provider-tag provider-tag-good"
+      title={tr(isNoKeyFree
+        ? "无需密钥的公开网页/演示接口，可能限流或调整"
+        : isTrial
+          ? "需要注册账号和 API Key；免费试用额度及资格以服务商当前政策为准"
+          : "需注册账号和密钥；免费额度及规则以服务商当前政策为准")}
+    >
+      {tr(isNoKeyFree ? "免费接口" : isTrial ? "注册试用" : "免费额度")}
+    </span>
+  );
 }
 
 function ProviderActionsMenu({ providerName, actions }: { providerName: string; actions: ProviderMenuAction[] }) {
@@ -175,6 +206,22 @@ function providerSubtitle(provider: Provider) {
     }
     case 'google-translate':
       return 'https://translate.googleapis.com';
+    case 'youdao-translate':
+      return currentUiText("有道公开演示接口");
+    case 'microsoft-translate':
+      return 'https://www.bing.com/translator';
+    case 'google-cloud-vision-ocr':
+      return 'https://vision.googleapis.com';
+    case 'google-cloud-translate':
+      return 'https://translation.googleapis.com';
+    case 'tencent-translate':
+      return currentUiText("腾讯云机器翻译 TMT");
+    case 'alibaba-translate':
+      return currentUiText("阿里云机器翻译");
+    case 'volcengine-translate':
+      return currentUiText("火山引擎机器翻译");
+    case 'niutrans':
+      return currentUiText("小牛翻译 · API Key 接入");
     case 'deeplx':
       return currentUiText("DeepLX / 标准 DeepL");
     case 'baidu-translate':

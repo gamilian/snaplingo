@@ -128,6 +128,11 @@ export function CustomTranslationProviderDialog({
   const [promptStrategyId, setPromptStrategyId] = useState(
     initialValues.promptStrategyId,
   );
+  const [richTextTranslation, setRichTextTranslation] = useState(initialValues.richTextTranslation);
+  const [maxRequestsPerSecond, setMaxRequestsPerSecond] = useState(initialValues.maxRequestsPerSecond);
+  const [concurrency, setConcurrency] = useState(initialValues.concurrency);
+  const [maxParagraphsPerBatch, setMaxParagraphsPerBatch] = useState(initialValues.maxParagraphsPerBatch);
+  const [temperature, setTemperature] = useState(initialValues.temperature);
   const [isSaving, setIsSaving] = useState(false);
   const [saveError, setSaveError] = useState<string | null>(null);
   const [models, setModels] = useState<ProviderModelInfo[]>([]);
@@ -179,6 +184,11 @@ export function CustomTranslationProviderDialog({
     setApiKey('');
     setReasoningLevel(values.reasoningLevel);
     setPromptStrategyId(values.promptStrategyId);
+    setRichTextTranslation(values.richTextTranslation);
+    setMaxRequestsPerSecond(values.maxRequestsPerSecond);
+    setConcurrency(values.concurrency);
+    setMaxParagraphsPerBatch(values.maxParagraphsPerBatch);
+    setTemperature(values.temperature);
     setSaveError(null);
     resetProviderIntrospectionState();
     void loadPromptStrategies(values.promptStrategyId);
@@ -204,6 +214,11 @@ export function CustomTranslationProviderDialog({
     setApiKey('');
     setReasoningLevel('');
     setPromptStrategyId(SMART_PROMPT_STRATEGY_ID);
+    setRichTextTranslation(false);
+    setMaxRequestsPerSecond(2);
+    setConcurrency(2);
+    setMaxParagraphsPerBatch(10);
+    setTemperature(0.2);
     clearStrategyDraft();
     setSaveError(null);
     resetProviderIntrospectionState();
@@ -221,6 +236,11 @@ export function CustomTranslationProviderDialog({
       apiKey,
       reasoningLevel,
       promptStrategyId,
+      richTextTranslation,
+      maxRequestsPerSecond,
+      concurrency,
+      maxParagraphsPerBatch,
+      temperature,
     };
     const request = isEditing
       ? buildUpdateCustomProviderRequest(input)
@@ -395,6 +415,16 @@ export function CustomTranslationProviderDialog({
       protocolOptions={PROTOCOL_OPTIONS}
       reasoningLevel={reasoningLevel}
       reasoningOptions={REASONING_OPTIONS}
+      richTextTranslation={richTextTranslation}
+      maxRequestsPerSecond={maxRequestsPerSecond}
+      concurrency={concurrency}
+      maxParagraphsPerBatch={maxParagraphsPerBatch}
+      temperature={temperature}
+      onRichTextTranslationChange={setRichTextTranslation}
+      onMaxRequestsPerSecondChange={setMaxRequestsPerSecond}
+      onConcurrencyChange={setConcurrency}
+      onMaxParagraphsPerBatchChange={setMaxParagraphsPerBatch}
+      onTemperatureChange={setTemperature}
       saveError={saveError}
       selectedPromptStrategy={selectedPromptStrategy}
       smartPromptStrategyId={SMART_PROMPT_STRATEGY_ID}

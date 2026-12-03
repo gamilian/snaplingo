@@ -5,7 +5,8 @@ use serde::{Deserialize, Serialize};
 
 use crate::application::providers::common::CredentialField;
 use crate::application::providers::translation::{
-    LLMTranslationProvider, TranslationCoordinator, TranslationProviderChange,
+    LLMTranslationProvider, LLMTranslationSettings, TranslationCoordinator,
+    TranslationProviderChange,
 };
 use crate::application::providers::{
     CredentialMutation, LLMProtocol, LlmClientConfig, LlmRuntime, ProviderConfigStore,
@@ -27,6 +28,16 @@ pub struct CustomTranslationProviderDef {
     pub prompt_strategy_id: String,
     #[serde(default = "default_prompt_fallback_strategy_id")]
     pub prompt_fallback_strategy_id: String,
+    #[serde(default)]
+    pub rich_text_translation: bool,
+    #[serde(default = "default_translation_requests_per_second")]
+    pub max_requests_per_second: u32,
+    #[serde(default = "default_translation_concurrency")]
+    pub concurrency: u32,
+    #[serde(default = "default_translation_paragraph_batch")]
+    pub max_paragraphs_per_batch: u32,
+    #[serde(default = "default_translation_temperature")]
+    pub temperature: f32,
 }
 
 pub struct AddCustomTranslationProviderInput {
@@ -38,6 +49,11 @@ pub struct AddCustomTranslationProviderInput {
     pub reasoning_level: Option<String>,
     pub prompt_strategy_id: Option<String>,
     pub prompt_fallback_strategy_id: Option<String>,
+    pub rich_text_translation: Option<bool>,
+    pub max_requests_per_second: Option<u32>,
+    pub concurrency: Option<u32>,
+    pub max_paragraphs_per_batch: Option<u32>,
+    pub temperature: Option<f32>,
 }
 
 pub struct UpdateCustomTranslationProviderInput {
@@ -49,6 +65,11 @@ pub struct UpdateCustomTranslationProviderInput {
     pub reasoning_level: Option<String>,
     pub prompt_strategy_id: Option<String>,
     pub prompt_fallback_strategy_id: Option<String>,
+    pub rich_text_translation: Option<bool>,
+    pub max_requests_per_second: Option<u32>,
+    pub concurrency: Option<u32>,
+    pub max_paragraphs_per_batch: Option<u32>,
+    pub temperature: Option<f32>,
 }
 
 /// Information about a translation provider for display purposes.
@@ -67,6 +88,11 @@ pub struct ProviderInfo {
     pub reasoning_level: Option<String>,
     pub prompt_strategy_id: Option<String>,
     pub prompt_fallback_strategy_id: Option<String>,
+    pub rich_text_translation: Option<bool>,
+    pub max_requests_per_second: Option<u32>,
+    pub concurrency: Option<u32>,
+    pub max_paragraphs_per_batch: Option<u32>,
+    pub temperature: Option<f32>,
 }
 
 /// A credential value to save.
@@ -85,6 +111,11 @@ pub struct CustomTranslationProviderView {
     pub reasoning_level: Option<String>,
     pub prompt_strategy_id: String,
     pub prompt_fallback_strategy_id: String,
+    pub rich_text_translation: bool,
+    pub max_requests_per_second: u32,
+    pub concurrency: u32,
+    pub max_paragraphs_per_batch: u32,
+    pub temperature: f32,
 }
 
 fn build_custom_translation_provider_def(
@@ -104,6 +135,11 @@ fn build_custom_translation_provider_def(
         input.reasoning_level.as_deref(),
         input.prompt_strategy_id.as_deref(),
         input.prompt_fallback_strategy_id.as_deref(),
+        input.rich_text_translation,
+        input.max_requests_per_second,
+        input.concurrency,
+        input.max_paragraphs_per_batch,
+        input.temperature,
     )
 }
 
@@ -120,6 +156,11 @@ pub fn build_updated_custom_translation_provider_def(
         input.reasoning_level.as_deref(),
         input.prompt_strategy_id.as_deref(),
         input.prompt_fallback_strategy_id.as_deref(),
+        input.rich_text_translation,
+        input.max_requests_per_second,
+        input.concurrency,
+        input.max_paragraphs_per_batch,
+        input.temperature,
     )
 }
 
@@ -132,6 +173,11 @@ fn build_custom_translation_provider_def_from_parts(
     reasoning_level: Option<&str>,
     prompt_strategy_id: Option<&str>,
     prompt_fallback_strategy_id: Option<&str>,
+    rich_text_translation: Option<bool>,
+    max_requests_per_second: Option<u32>,
+    concurrency: Option<u32>,
+    max_paragraphs_per_batch: Option<u32>,
+    temperature: Option<f32>,
 ) -> crate::Result<CustomTranslationProviderDef> {
     if name.trim().is_empty() {
         return Err(AppError::Other("Name cannot be empty".into()));
@@ -141,6 +187,33 @@ fn build_custom_translation_provider_def_from_parts(
     }
     if model.trim().is_empty() {
         return Err(AppError::Other("Model cannot be empty".into()));
+    }
+
+    let max_requests_per_second =
+        max_requests_per_second.unwrap_or_else(default_translation_requests_per_second);
+    let concurrency = concurrency.unwrap_or_else(default_translation_concurrency);
+    let max_paragraphs_per_batch =
+        max_paragraphs_per_batch.unwrap_or_else(default_translation_paragraph_batch);
+    let temperature = temperature.unwrap_or_else(default_translation_temperature);
+    if !(1..=60).contains(&max_requests_per_second) {
+        return Err(AppError::Other(
+            "Maximum requests per second must be between 1 and 60".into(),
+        ));
+    }
+    if !(1..=32).contains(&concurrency) {
+        return Err(AppError::Other(
+            "Concurrency must be between 1 and 32".into(),
+        ));
+    }
+    if !(1..=100).contains(&max_paragraphs_per_batch) {
+        return Err(AppError::Other(
+            "Maximum paragraphs per batch must be between 1 and 100".into(),
+        ));
+    }
+    if !temperature.is_finite() || !(0.0..=2.0).contains(&temperature) {
+        return Err(AppError::Other(
+            "Temperature must be between 0 and 2".into(),
+        ));
     }
 
     Ok(CustomTranslationProviderDef {
@@ -155,7 +228,25 @@ fn build_custom_translation_provider_def_from_parts(
             prompt_fallback_strategy_id,
             DEFAULT_PROMPT_STRATEGY_ID,
         )?,
+        rich_text_translation: rich_text_translation.unwrap_or(false),
+        max_requests_per_second,
+        concurrency,
+        max_paragraphs_per_batch,
+        temperature,
     })
+}
+
+fn default_translation_requests_per_second() -> u32 {
+    2
+}
+fn default_translation_concurrency() -> u32 {
+    2
+}
+fn default_translation_paragraph_batch() -> u32 {
+    10
+}
+fn default_translation_temperature() -> f32 {
+    0.2
 }
 
 fn parse_prompt_strategy_id(value: Option<&str>, default: &str) -> crate::Result<String> {
@@ -214,6 +305,11 @@ pub fn custom_translation_provider_view(
             .map(|level| format!("{:?}", level).to_lowercase()),
         prompt_strategy_id: def.prompt_strategy_id.clone(),
         prompt_fallback_strategy_id: def.prompt_fallback_strategy_id.clone(),
+        rich_text_translation: def.rich_text_translation,
+        max_requests_per_second: def.max_requests_per_second,
+        concurrency: def.concurrency,
+        max_paragraphs_per_batch: def.max_paragraphs_per_batch,
+        temperature: def.temperature,
     }
 }
 
@@ -241,6 +337,13 @@ pub fn create_llm_translation_provider(
         },
         config_store,
     )
+    .with_execution_settings(LLMTranslationSettings {
+        rich_text_translation: def.rich_text_translation,
+        max_requests_per_second: def.max_requests_per_second,
+        concurrency: def.concurrency,
+        max_paragraphs_per_batch: def.max_paragraphs_per_batch,
+        temperature: def.temperature,
+    })
 }
 
 fn default_prompt_strategy_id() -> String {
@@ -392,6 +495,11 @@ mod tests {
             reasoning_level: None,
             prompt_strategy_id: SMART_PROMPT_STRATEGY_ID.to_string(),
             prompt_fallback_strategy_id: DEFAULT_PROMPT_STRATEGY_ID.to_string(),
+            rich_text_translation: false,
+            max_requests_per_second: 2,
+            concurrency: 2,
+            max_paragraphs_per_batch: 10,
+            temperature: 0.2,
         }
     }
 
@@ -420,6 +528,11 @@ mod tests {
             reasoning_level: Some("high".to_string()),
             prompt_strategy_id: None,
             prompt_fallback_strategy_id: None,
+            rich_text_translation: None,
+            max_requests_per_second: None,
+            concurrency: None,
+            max_paragraphs_per_batch: None,
+            temperature: None,
         }
     }
 
@@ -521,6 +634,11 @@ mod tests {
             reasoning_level: Some("minimal".to_string()),
             prompt_strategy_id: Some("technical".to_string()),
             prompt_fallback_strategy_id: Some(DEFAULT_PROMPT_STRATEGY_ID.to_string()),
+            rich_text_translation: None,
+            max_requests_per_second: None,
+            concurrency: None,
+            max_paragraphs_per_batch: None,
+            temperature: None,
         };
 
         let def = build_updated_custom_translation_provider_def("custom-gpt".to_string(), &input)
@@ -701,6 +819,39 @@ impl ProviderConfiguration {
             }
         }
 
+        for (provider_id, fields) in [
+            ("niutrans", vec!["api_key"]),
+            ("google-cloud-translate", vec!["api_key"]),
+            (
+                "tencent-translate",
+                vec!["secret_id", "secret_key", "region"],
+            ),
+            (
+                "alibaba-translate",
+                vec!["access_key_id", "access_key_secret"],
+            ),
+            (
+                "volcengine-translate",
+                vec!["access_key_id", "secret_access_key", "region"],
+            ),
+        ] {
+            let fields = fields
+                .iter()
+                .map(|field| field.to_string())
+                .collect::<Vec<_>>();
+            if let Ok(credentials) = self
+                .credential_store
+                .load_provider_credentials(provider_id, &fields)
+            {
+                if let Err(error) = self
+                    .translation_coordinator
+                    .reconfigure_provider(provider_id, &credentials)
+                {
+                    log::warn!("Failed to hydrate {provider_id} credentials: {error}");
+                }
+            }
+        }
+
         self.register_custom_translation_providers();
 
         if let Err(e) = self.translation_coordinator.restore_from_config() {
@@ -807,6 +958,14 @@ impl ProviderConfiguration {
             .iter()
             .position(|definition| definition.id == provider_id)
             .ok_or_else(|| AppError::Other(format!("Provider not found: {provider_id}")))?;
+        let input = UpdateCustomTranslationProviderInput {
+            rich_text_translation: Some(definitions[index].rich_text_translation),
+            max_requests_per_second: Some(definitions[index].max_requests_per_second),
+            concurrency: Some(definitions[index].concurrency),
+            max_paragraphs_per_batch: Some(definitions[index].max_paragraphs_per_batch),
+            temperature: Some(definitions[index].temperature),
+            ..input
+        };
         let definition =
             build_updated_custom_translation_provider_def(provider_id.clone(), &input)?;
         let api_key = match input
@@ -843,7 +1002,20 @@ impl ProviderConfiguration {
 
     pub fn remove(&self, provider_id: String) -> crate::Result<()> {
         let _guard = self.lock_provider_state()?;
-        if ["google-translate", "deeplx", "baidu-translate"].contains(&provider_id.as_str()) {
+        if [
+            "google-translate",
+            "deeplx",
+            "baidu-translate",
+            "youdao-translate",
+            "microsoft-translate",
+            "niutrans",
+            "google-cloud-translate",
+            "tencent-translate",
+            "alibaba-translate",
+            "volcengine-translate",
+        ]
+        .contains(&provider_id.as_str())
+        {
             return Err(AppError::Other("Cannot remove builtin provider".into()));
         }
         let mut definitions = self
@@ -895,7 +1067,16 @@ impl ProviderConfiguration {
                 let id = provider.id().to_string();
                 let is_builtin = matches!(
                     id.as_str(),
-                    "google-translate" | "deeplx" | "baidu-translate"
+                    "google-translate"
+                        | "deeplx"
+                        | "baidu-translate"
+                        | "youdao-translate"
+                        | "microsoft-translate"
+                        | "niutrans"
+                        | "google-cloud-translate"
+                        | "tencent-translate"
+                        | "alibaba-translate"
+                        | "volcengine-translate"
                 );
 
                 // Find matching custom def
@@ -919,6 +1100,11 @@ impl ProviderConfiguration {
                     prompt_strategy_id: custom_def.map(|def| def.prompt_strategy_id.clone()),
                     prompt_fallback_strategy_id: custom_def
                         .map(|def| def.prompt_fallback_strategy_id.clone()),
+                    rich_text_translation: custom_def.map(|def| def.rich_text_translation),
+                    max_requests_per_second: custom_def.map(|def| def.max_requests_per_second),
+                    concurrency: custom_def.map(|def| def.concurrency),
+                    max_paragraphs_per_batch: custom_def.map(|def| def.max_paragraphs_per_batch),
+                    temperature: custom_def.map(|def| def.temperature),
                 }
             })
             .collect()
@@ -1210,6 +1396,11 @@ mod provider_configuration_tests {
                 reasoning_level: None,
                 prompt_strategy_id: None,
                 prompt_fallback_strategy_id: None,
+                rich_text_translation: None,
+                max_requests_per_second: None,
+                concurrency: None,
+                max_paragraphs_per_batch: None,
+                temperature: None,
             })
             .unwrap();
         let active_before = config.translation_coordinator.active_ids();
@@ -1252,6 +1443,11 @@ mod provider_configuration_tests {
                 reasoning_level: None,
                 prompt_strategy_id: None,
                 prompt_fallback_strategy_id: None,
+                rich_text_translation: None,
+                max_requests_per_second: None,
+                concurrency: None,
+                max_paragraphs_per_batch: None,
+                temperature: None,
             })
             .unwrap();
 
@@ -1436,6 +1632,11 @@ mod provider_configuration_tests {
             reasoning_level: None,
             prompt_strategy_id: "default".to_string(),
             prompt_fallback_strategy_id: "default".to_string(),
+            rich_text_translation: false,
+            max_requests_per_second: 2,
+            concurrency: 2,
+            max_paragraphs_per_batch: 10,
+            temperature: 0.2,
         };
 
         let _ = config
@@ -1479,6 +1680,11 @@ mod provider_configuration_tests {
             reasoning_level: None,
             prompt_strategy_id: "default".to_string(),
             prompt_fallback_strategy_id: "default".to_string(),
+            rich_text_translation: false,
+            max_requests_per_second: 2,
+            concurrency: 2,
+            max_paragraphs_per_batch: 10,
+            temperature: 0.2,
         };
 
         let _ = config
@@ -1511,6 +1717,11 @@ mod provider_configuration_tests {
                 reasoning_level: None,
                 prompt_strategy_id: None,
                 prompt_fallback_strategy_id: None,
+                rich_text_translation: None,
+                max_requests_per_second: None,
+                concurrency: None,
+                max_paragraphs_per_batch: None,
+                temperature: None,
             })
             .unwrap();
         let previous_provider = configuration.translation_coordinator.get(&view.id).unwrap();
@@ -1597,6 +1808,55 @@ mod provider_configuration_tests {
     }
 
     #[test]
+    fn update_preserves_execution_settings_when_legacy_request_omits_them() {
+        let configuration = test_provider_configuration();
+        let provider = configuration
+            .add(AddCustomTranslationProviderInput {
+                name: "Configured AI".into(),
+                protocol: "openai".into(),
+                endpoint: "https://example.com".into(),
+                model: "model".into(),
+                api_key: "key".into(),
+                reasoning_level: None,
+                prompt_strategy_id: None,
+                prompt_fallback_strategy_id: None,
+                rich_text_translation: Some(true),
+                max_requests_per_second: Some(7),
+                concurrency: Some(4),
+                max_paragraphs_per_batch: Some(3),
+                temperature: Some(0.7),
+            })
+            .unwrap();
+
+        let updated = configuration
+            .update(
+                provider.id,
+                UpdateCustomTranslationProviderInput {
+                    name: "Renamed AI".into(),
+                    protocol: "openai".into(),
+                    endpoint: "https://example.com".into(),
+                    model: "new-model".into(),
+                    api_key: None,
+                    reasoning_level: None,
+                    prompt_strategy_id: None,
+                    prompt_fallback_strategy_id: None,
+                    rich_text_translation: None,
+                    max_requests_per_second: None,
+                    concurrency: None,
+                    max_paragraphs_per_batch: None,
+                    temperature: None,
+                },
+            )
+            .unwrap();
+
+        assert!(updated.rich_text_translation);
+        assert_eq!(updated.max_requests_per_second, 7);
+        assert_eq!(updated.concurrency, 4);
+        assert_eq!(updated.max_paragraphs_per_batch, 3);
+        assert_eq!(updated.temperature, 0.7);
+    }
+
+    #[test]
     fn failed_add_and_update_do_not_publish_partial_provider_state() {
         let (configuration, database) = test_provider_configuration_with_database();
         database.with_connection(|connection| {
@@ -1612,6 +1872,11 @@ mod provider_configuration_tests {
             reasoning_level: None,
             prompt_strategy_id: None,
             prompt_fallback_strategy_id: None,
+            rich_text_translation: None,
+            max_requests_per_second: None,
+            concurrency: None,
+            max_paragraphs_per_batch: None,
+            temperature: None,
         };
         assert!(configuration.add(input("blocked")).is_err());
         assert!(configuration
@@ -1636,6 +1901,11 @@ mod provider_configuration_tests {
                     reasoning_level: None,
                     prompt_strategy_id: None,
                     prompt_fallback_strategy_id: None,
+                    rich_text_translation: None,
+                    max_requests_per_second: None,
+                    concurrency: None,
+                    max_paragraphs_per_batch: None,
+                    temperature: None,
                 }
             )
             .is_err());
@@ -1686,6 +1956,11 @@ mod provider_configuration_tests {
                     reasoning_level: None,
                     prompt_strategy_id: None,
                     prompt_fallback_strategy_id: None,
+                    rich_text_translation: None,
+                    max_requests_per_second: None,
+                    concurrency: None,
+                    max_paragraphs_per_batch: None,
+                    temperature: None,
                 };
                 config_clone.add(input)
             }));
@@ -1740,6 +2015,11 @@ mod provider_configuration_tests {
             reasoning_level: None,
             prompt_strategy_id: None,
             prompt_fallback_strategy_id: None,
+            rich_text_translation: None,
+            max_requests_per_second: None,
+            concurrency: None,
+            max_paragraphs_per_batch: None,
+            temperature: None,
         };
         let view = config.add(add_input).unwrap();
         let provider_id = view.id.clone();

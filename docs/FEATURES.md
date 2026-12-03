@@ -186,7 +186,7 @@ OCR 识别结果复用统一的 **Result Window** 呈现（与翻译模式共享
 - **System OCR**（默认激活）：macOS 使用 Apple Vision（macOS 13+ 支持自动语言检测，macOS 12 使用指定语言），Windows 使用系统原生 Windows OCR（需安装对应系统语言识别功能包）。
 - **PaddleOCR**（随包内置，完全离线）：使用 `PP-OCRv6 small` MNN CPU 模型与字典，通过短生命周期工作进程运行（识别完成后立即退出释放内存，不在桌面主进程常驻模型），全平台可用。
 - **Tesseract**（本地）：Linux 默认注册；macOS 官方发行版不依赖 Tesseract，仅在使用 `--features tesseract-ocr` 自定义编译时注册（详见 [Tesseract 安装指南](TESSERACT_SETUP.md)）。
-- **百度 OCR**（云端）：需配置 API Key 与 Secret Key。
+- **百度 OCR、Google Cloud Vision、Azure AI Vision**（云端）：需各自账号与 API 凭证；服务商可能提供免费额度，额度、地区和计费规则以官方当前政策为准。发送到云端 OCR 的图片会离开本机。
 
 ### 4.4 OCR 设置
 
@@ -228,12 +228,16 @@ OCR 识别结果复用统一的 **Result Window** 呈现（与翻译模式共享
 位置：**设置窗口 → 🔌 服务 → 翻译服务**
 
 **已支持的翻译 Provider（支持多选并发、拖拽或键盘排序）**：
-- **Google 翻译**（内置，默认激活，无需 API Key）
-- **DeepL / DeepLX**（内置适配器，支持按需配置密钥/端点）
-- **百度翻译**（需配置 App ID 与 Secret Key）
+- **Google、有道、Bing 网页翻译**（内置免密接口）：可直接启用；使用公开网页/演示接口，可能受限流、服务条款或接口变更影响，不保证 SLA。此处的 Bing 是网页翻译适配，不是微软 Azure Translator API。
+- **DeepL / DeepLX**（内置适配器，支持配置 DeepL API Key 或 DeepLX 地址）。
+- **百度翻译**（需配置 App ID 与 Secret Key；官方免费额度/规则以当前账号与产品政策为准）。
+- **腾讯云 TMT、阿里云机器翻译、火山引擎机器翻译、Google Cloud Translation**（需相应服务账号及凭证；计费、免费额度、区域和接口配额以官方政策为准）。
+- **小牛翻译 NiuTrans**（需注册账号和 API Key；官网说明提供注册试用，资格与额度以服务商当前政策为准）。
+- 设置卡片区分显示“免费接口”“注册试用”与“免费额度”；免费额度/试用需要账号或凭证，不代表永久免费或无条件可用。
 - **自定义 AI 翻译服务**（点击“+ 添加 Provider”创建）：
-  - 兼容协议：**OpenAI 兼容格式**、**Claude 兼容格式（Anthropic API）**、**Gemini 兼容格式（Google AI Studio）**
-  - 支持配置 Provider 名称、API 格式、端点 URL、API Key、自定义请求头、自动拉取/检测可用模型列表、选择模型、配置翻译 Prompt 策略及连通性测试
+  - 兼容协议：**OpenAI 兼容格式**、**Claude 兼容格式（Anthropic API）**、**Gemini 兼容格式（Google AI Studio）**。
+  - 支持配置 Provider 名称、API 格式、端点 URL、API Key、模型列表/连通性测试及 Prompt 策略；内置通用、技术、学术论文、GitHub、口语和中英夹杂策略。
+  - 可按 Provider 配置是否启用富文本翻译、每秒请求上限、并发请求数、每批段落数及 temperature。富文本模式提示模型保留 HTML / Markdown 结构；第三方模型的具体行为仍取决于模型本身。
 
 ### 5.4 翻译设置
 

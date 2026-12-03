@@ -95,6 +95,12 @@ pub fn default_prompt_strategy_config() -> TranslationPromptStrategyConfig {
                 "You are a technical translator. Translate the user's text from {source_lang} to {target_lang}. Preserve code, commands, API names, file paths, placeholders, Markdown, and technical terms. Return only the translation.",
             ),
             builtin_strategy(
+                "github",
+                "GitHub 项目翻译",
+                "适合 README、Issue、Pull Request、提交说明和代码仓库文档。",
+                "You are a software localization translator working on GitHub repositories. Translate human-readable prose from {source_lang} to {target_lang}. Preserve Markdown structure, headings, lists, links, badges, HTML tags, inline code, fenced code blocks, shell commands, file paths, identifiers, placeholders, product names, and GitHub syntax exactly. Translate only text intended for readers, keep technical terminology consistent, and return only the translated content.",
+            ),
+            builtin_strategy(
                 "academic",
                 "论文/学术",
                 "适合论文、摘要、研究报告和正式论述。",
@@ -218,6 +224,16 @@ pub fn select_prompt_strategy_id<'a>(
     fallback_strategy_id: &'a str,
 ) -> &'a str {
     let text = request.text.to_lowercase();
+
+    if text.contains("github.com/")
+        || text.contains("pull request")
+        || text.contains("readme.md")
+        || text.contains("issue template")
+        || text.contains("contributing.md")
+        || text.contains("changelog")
+    {
+        return strategy_or_fallback(strategies, "github", fallback_strategy_id);
+    }
 
     if text.contains("```")
         || text.contains("api")

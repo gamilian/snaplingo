@@ -155,6 +155,37 @@ impl HttpClient for ReqwestHttpClient {
         })
     }
 
+    async fn post_bytes(
+        &self,
+        url: &str,
+        headers: HashMap<String, String>,
+        body: Vec<u8>,
+    ) -> anyhow::Result<HttpResponse> {
+        let response = self
+            .send_with_retries(|client| {
+                let mut request = client.post(url).body(body.clone());
+                for (key, value) in &headers {
+                    request = request.header(key, value);
+                }
+                request
+            })
+            .await?;
+        let status = response.status().as_u16();
+        let mut response_headers = HashMap::new();
+        for (key, value) in response.headers() {
+            if let Ok(value_str) = value.to_str() {
+                response_headers.insert(key.to_string(), value_str.to_string());
+            }
+        }
+        let body = response.text().await?;
+
+        Ok(HttpResponse {
+            status,
+            body,
+            headers: response_headers,
+        })
+    }
+
     async fn get(
         &self,
         url: &str,

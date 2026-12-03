@@ -109,6 +109,11 @@ pub struct AddCustomTranslationProviderRequest {
     pub reasoning_level: Option<String>, // "minimal" | "low" | "medium" | "high" | "xhigh"
     pub prompt_strategy_id: Option<String>,
     pub prompt_fallback_strategy_id: Option<String>,
+    pub rich_text_translation: Option<bool>,
+    pub max_requests_per_second: Option<u32>,
+    pub concurrency: Option<u32>,
+    pub max_paragraphs_per_batch: Option<u32>,
+    pub temperature: Option<f32>,
 }
 
 #[derive(Serialize, Deserialize)]
@@ -121,6 +126,11 @@ pub struct UpdateCustomTranslationProviderRequest {
     pub reasoning_level: Option<String>, // "minimal" | "low" | "medium" | "high" | "xhigh"
     pub prompt_strategy_id: Option<String>,
     pub prompt_fallback_strategy_id: Option<String>,
+    pub rich_text_translation: Option<bool>,
+    pub max_requests_per_second: Option<u32>,
+    pub concurrency: Option<u32>,
+    pub max_paragraphs_per_batch: Option<u32>,
+    pub temperature: Option<f32>,
 }
 
 #[derive(Serialize, Deserialize)]
@@ -155,6 +165,11 @@ pub async fn add_custom_translation_provider(
         reasoning_level: request.reasoning_level,
         prompt_strategy_id: request.prompt_strategy_id,
         prompt_fallback_strategy_id: request.prompt_fallback_strategy_id,
+        rich_text_translation: request.rich_text_translation,
+        max_requests_per_second: request.max_requests_per_second,
+        concurrency: request.concurrency,
+        max_paragraphs_per_batch: request.max_paragraphs_per_batch,
+        temperature: request.temperature,
     };
 
     state
@@ -179,6 +194,11 @@ pub async fn update_custom_translation_provider(
         reasoning_level: request.reasoning_level,
         prompt_strategy_id: request.prompt_strategy_id,
         prompt_fallback_strategy_id: request.prompt_fallback_strategy_id,
+        rich_text_translation: request.rich_text_translation,
+        max_requests_per_second: request.max_requests_per_second,
+        concurrency: request.concurrency,
+        max_paragraphs_per_batch: request.max_paragraphs_per_batch,
+        temperature: request.temperature,
     };
 
     state
