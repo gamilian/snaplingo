@@ -86,7 +86,7 @@ describe('ProviderCard', () => {
       },
     });
 
-    expect(textContent(pricing('youdao-translate', 'translation'))).toBe('免费接口');
+    expect(textContent(pricing('youdao-translate', 'translation'))).toBe('');
     expect(textContent(pricing('microsoft-translate', 'translation'))).toBe('免费接口');
     expect(textContent(pricing('baidu-translate', 'translation'))).toBe('免费额度');
     expect(textContent(pricing('azure-vision-ocr', 'ocr'))).toBe('免费额度');
@@ -113,18 +113,29 @@ describe('ProviderCard', () => {
     expect(textContent(ProviderPrivacyTag({}))).toContain('云端');
   });
 
-  it('shows small CPU status before and after provider status is loaded', () => {
+  it('shows that the built-in Youdao demo endpoint now requires login', () => {
+    const provider = {
+      id: 'youdao-translate', name: '有道翻译', type: 'translation' as const,
+      status: 'active' as const, isBuiltin: true, requiresApiKey: false,
+    };
+
+    const card = ProviderCard({ provider });
+    expect(textContent(card)).toContain('当前接口要求登录');
+    expect(textContent(card)).not.toContain('免费接口');
+  });
+
+  it('shows the provider function without model execution details', () => {
     const provider = {
       id: 'paddle-ocr', name: 'PaddleOCR', type: 'ocr' as const,
       status: 'active' as const, isBuiltin: true, requiresApiKey: false,
       acceleration: { gpuEnabled: false, device: 'cpu' as const, fallbackReason: 'small · CPU · 识别后释放模型' },
     };
     const text = textContent(ProviderCard({ provider }));
-    expect(text).toContain('small · CPU · 识别后释放模型');
-    expect(text).not.toContain('medium');
-    expect(textContent(ProviderCard({ provider: {
-      ...provider, acceleration: undefined,
-    } }))).toContain('small · CPU · 识别后释放模型');
+    expect(text).toContain('离线文字识别');
+    expect(text).not.toContain('small');
+    expect(text).not.toContain('CPU');
+    expect(text).not.toContain('识别后释放模型');
+    expect(textContent(ProviderCard({ provider: { ...provider, acceleration: undefined } }))).toContain('离线文字识别');
   });
 });
 

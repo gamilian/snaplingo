@@ -11,7 +11,7 @@ A cross-platform desktop productivity application combining **screenshot capture
 - **Screenshot & Annotation**: Region, window, and macOS UI element detection with a cursor-following pixel magnifier and RGB/HEX color picker; supports rectangle, ellipse, arrow (with curvature control), line, pen, highlighter, region highlight, blur, spotlight, text, mosaic, and eraser tools, plus copy, save, favorite, and pin actions.
 - **Scrolling Capture**: Real-time viewport stitching with fixed header/footer deduplication, reverse-scroll retraction, segment undo, and transparent live preview; exports and copies PNG upon completion.
 - **Multi-Engine OCR**: Supports screenshot OCR, silent screenshot OCR (copies text directly to clipboard), and image file OCR via System OCR (macOS Apple Vision / Windows OCR), bundled offline `PaddleOCR small` (`PP-OCRv6`, MNN CPU), Baidu OCR, Google Cloud Vision OCR, Azure AI Vision OCR, and Tesseract (Linux default / macOS optional feature).
-- **Multi-Provider & AI Translation**: Supports selection, screenshot, and standalone-window translation, with concurrent provider comparison and drag-and-drop ordering. Built-ins include Google Translate, Youdao, Bing web translation, Baidu, DeepL / DeepLX, Tencent Cloud TMT, Alibaba Cloud MT, Volcengine MT, Google Cloud Translation, and NiuTrans. Custom OpenAI-, Anthropic-, and Gemini-compatible providers support academic and GitHub prompt strategies, rich-text translation, request rate, concurrency, batch size, and temperature controls. The service list distinguishes no-key endpoints from credentialed free tiers or trials; availability and quotas follow vendor policy.
+- **Multi-Provider & AI Translation**: Supports selection, screenshot, and standalone-window translation, with concurrent provider comparison and drag-and-drop ordering. Built-ins include Google Translate, Youdao, Bing web translation, Baidu, DeepL / DeepLX, Tencent Cloud TMT, Alibaba Cloud MT, Volcengine MT, Google Cloud Translation, and NiuTrans. Custom OpenAI-, Anthropic-, and Gemini-compatible providers support academic and GitHub prompt strategies, rich-text translation, request rate, concurrency, batch size, and temperature controls. The service list distinguishes public web endpoints from credentialed free tiers or trials; availability and quotas follow vendor policy. Youdao's current demo endpoint requires login and may not accept anonymous requests.
 - **Pinned Images**: Pin capture selections or clipboard images as always-on-top floating windows with zoom, opacity control, grayscale/invert toggles, border toggle, grouping, thumbnail mode, and export actions.
 - **System Speech & Unified Library**: Native system Text-to-Speech (macOS and Windows) for source and translated text; menu-bar/tray resident app shell with a unified Settings Window managing hotkeys, providers, network proxy, in-app updates, and a cross-source Library for history and favorites.
 
@@ -25,9 +25,9 @@ Installers are built natively on GitHub Actions and published on [GitHub Release
 
 | Platform | Default Artifact | Installation |
 | --- | --- | --- |
-| macOS 12+ · Apple Silicon | `snaplingo-v0.0.2-macos-aarch64.dmg` | Quit any running instance and drag `SnapLingo.app` into **Applications** |
-| macOS 12+ · Intel | `snaplingo-v0.0.2-macos-x86_64.dmg` | Quit any running instance and drag `SnapLingo.app` into **Applications** |
-| Windows 10 / 11 · x64 | `snaplingo-v0.0.2-windows-x86_64-setup.exe` | Run the installer (`.msi` and `-portable.zip` are also provided) |
+| macOS 12+ · Apple Silicon | `snaplingo-v0.0.3-macos-aarch64.dmg` | Quit any running instance and drag `SnapLingo.app` into **Applications** |
+| macOS 12+ · Intel | `snaplingo-v0.0.3-macos-x86_64.dmg` | Quit any running instance and drag `SnapLingo.app` into **Applications** |
+| Windows 10 / 11 · x64 | `snaplingo-v0.0.3-windows-x86_64-setup.exe` | Run the installer (`.msi` and `-portable.zip` are also provided) |
 
 ### Platform Notes & Permissions
 

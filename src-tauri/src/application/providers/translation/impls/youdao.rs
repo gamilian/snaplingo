@@ -8,9 +8,6 @@ use serde::Deserialize;
 use std::collections::HashMap;
 use std::sync::Arc;
 
-/// Youdao's public demo translation endpoint. It does not require credentials and
-/// is intended for lightweight use; availability and rate limits are controlled
-/// by the service.
 pub struct YoudaoTranslateProvider {
     http_client: Arc<dyn HttpClient>,
 }
@@ -42,8 +39,12 @@ impl Provider for YoudaoTranslateProvider {
 #[derive(Deserialize)]
 struct YoudaoResponse {
     translation: Option<Vec<String>>,
+    #[serde(alias = "errorCode")]
     error_code: Option<String>,
+    #[serde(alias = "errorMessage")]
     error_msg: Option<String>,
+    code: Option<serde_json::Value>,
+    msg: Option<String>,
 }
 
 #[async_trait]
@@ -74,12 +75,28 @@ impl TranslationProvider for YoudaoTranslateProvider {
         }
 
         let result: YoudaoResponse = serde_json::from_str(&response.body)?;
-        if let Some(code) = result.error_code {
+        let response_code = result
+            .code
+            .filter(|code| code.as_i64() != Some(0) && code.as_str() != Some("0"));
+        let error_code = result.error_code.filter(|code| code != "0").or_else(|| {
+            response_code.map(|code| {
+                code.as_str()
+                    .map(str::to_string)
+                    .unwrap_or_else(|| code.to_string())
+            })
+        });
+        if let Some(code) = error_code {
+            let message = result
+                .error_msg
+                .or(result.msg)
+                .unwrap_or_else(|| "Unknown error".to_string());
+            if code == "401" {
+                return Err(AppError::Unauthorized(format!(
+                    "Youdao Translate API requires login: {message} (code {code})"
+                )));
+            }
             return Err(AppError::Other(format!(
-                "Youdao Translate API error {code}: {}",
-                result
-                    .error_msg
-                    .unwrap_or_else(|| "Unknown error".to_string())
+                "Youdao Translate API error {code}: {message}"
             )));
         }
         let translated_text = result
@@ -142,7 +159,7 @@ mod tests {
     async fn translates_using_the_public_demo_api() {
         let provider = YoudaoTranslateProvider::new(Arc::new(MockHttpClient(HttpResponse {
             status: 200,
-            body: r#"{"translation":["你好"]}"#.to_string(),
+            body: r#"{"code":0,"errorCode":"0","translation":["你好"]}"#.to_string(),
             headers: HashMap::new(),
         })));
         let result = provider
@@ -156,6 +173,30 @@ mod tests {
 
         assert_eq!(provider.id(), "youdao-translate");
         assert_eq!(result.translated_text, "你好");
+    }
+
+    #[tokio::test]
+    async fn reports_login_required_response_instead_of_empty_translation() {
+        let provider = YoudaoTranslateProvider::new(Arc::new(MockHttpClient(HttpResponse {
+            status: 200,
+            body: r#"{"code":401,"msg":"not login"}"#.to_string(),
+            headers: HashMap::new(),
+        })));
+
+        let error = provider
+            .translate(&TranslationRequest {
+                text: "hello world".to_string(),
+                source_lang: "en".to_string(),
+                target_lang: "zh-CN".to_string(),
+            })
+            .await
+            .unwrap_err()
+            .to_string();
+
+        assert!(error.contains("Unauthorized"), "{error}");
+        assert!(error.contains("requires login"), "{error}");
+        assert!(error.contains("not login"), "{error}");
+        assert!(!error.contains("Empty translation result"), "{error}");
     }
 
     #[test]
