@@ -33,6 +33,11 @@ pub struct GeneralSettings {
 
 impl Default for GeneralSettings {
     fn default() -> Self {
+        #[cfg(target_os = "macos")]
+        let system_tts_voice = "Tingting".to_string();
+        #[cfg(not(target_os = "macos"))]
+        let system_tts_voice = String::new();
+
         Self {
             language: "zh-CN".to_string(),
             theme: "system".to_string(),
@@ -46,7 +51,7 @@ impl Default for GeneralSettings {
             log_retention_days: 7,
             performance_monitoring: false,
             experimental_gpu_acceleration: false,
-            system_tts_voice: String::new(),
+            system_tts_voice,
             system_tts_rate: 180,
             settings_window_x: None,
             settings_window_y: None,

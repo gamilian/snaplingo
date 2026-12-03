@@ -51,6 +51,25 @@ describe('settings main navigation', () => {
     expect(onTabChange).toHaveBeenCalledWith('translation');
   });
 
+  it('moves one persistent active indicator between navigation items', async () => {
+    const container = document.createElement('div');
+    const root = createRoot(container);
+    mountedRoots.push(root);
+
+    await act(async () => {
+      root.render(<MainNav activeTab="screenshot" onTabChange={vi.fn()} />);
+    });
+    const indicator = container.querySelector('.settings-nav-active-indicator');
+    expect(indicator?.getAttribute('data-active-tab')).toBe('screenshot');
+
+    await act(async () => {
+      root.render(<MainNav activeTab="ocr" onTabChange={vi.fn()} />);
+    });
+
+    expect(container.querySelector('.settings-nav-active-indicator')).toBe(indicator);
+    expect(indicator?.getAttribute('data-active-tab')).toBe('ocr');
+  });
+
   it('lists settings and the library without a capacity panel', async () => {
     const container = document.createElement('div');
     const root = createRoot(container);

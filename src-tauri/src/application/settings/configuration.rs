@@ -417,6 +417,16 @@ mod settings_configuration_tests {
     }
 
     #[test]
+    fn default_tts_voice_is_tingting_on_macos() {
+        let expected = if cfg!(target_os = "macos") {
+            "Tingting"
+        } else {
+            ""
+        };
+        assert_eq!(GeneralSettings::default().system_tts_voice, expected);
+    }
+
+    #[test]
     fn loads_default_snapshot_when_no_settings_are_stored() {
         let store = Arc::new(SqliteConfigStore::new_in_memory());
         let home_dir = tempdir().unwrap();

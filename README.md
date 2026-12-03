@@ -25,9 +25,9 @@ Installers are built natively on GitHub Actions and published on [GitHub Release
 
 | Platform | Default Artifact | Installation |
 | --- | --- | --- |
-| macOS 12+ · Apple Silicon | `snaplingo-v0.0.1-macos-aarch64.dmg` | Quit any running instance and drag `SnapLingo.app` into **Applications** |
-| macOS 12+ · Intel | `snaplingo-v0.0.1-macos-x86_64.dmg` | Quit any running instance and drag `SnapLingo.app` into **Applications** |
-| Windows 10 / 11 · x64 | `snaplingo-v0.0.1-windows-x86_64-setup.exe` | Run the installer (`.msi` and `-portable.zip` are also provided) |
+| macOS 12+ · Apple Silicon | `snaplingo-v0.0.2-macos-aarch64.dmg` | Quit any running instance and drag `SnapLingo.app` into **Applications** |
+| macOS 12+ · Intel | `snaplingo-v0.0.2-macos-x86_64.dmg` | Quit any running instance and drag `SnapLingo.app` into **Applications** |
+| Windows 10 / 11 · x64 | `snaplingo-v0.0.2-windows-x86_64-setup.exe` | Run the installer (`.msi` and `-portable.zip` are also provided) |
 
 ### Platform Notes & Permissions
 

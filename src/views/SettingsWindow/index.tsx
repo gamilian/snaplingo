@@ -70,7 +70,7 @@ function SettingsWindowContent() {
       />
 
       <div className="settings-content flex-1 min-h-0 min-w-0 overflow-hidden flex">
-        <div key={activeMainTab} className="settings-page-transition flex flex-1 min-w-0 min-h-0">
+        <div className="settings-page-panel flex flex-1 min-w-0 min-h-0">
           {activeSection.render()}
         </div>
       </div>

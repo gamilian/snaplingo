@@ -1,5 +1,5 @@
 import { CheckIcon } from '../../../components/common/InterfaceIcons';
-import { useEffect, useState, type ReactNode } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { useSettingsConfigStore } from '../../../stores/settingsConfigStore';
 import { useHistoryStore } from '../../../stores/historyStore';
 import {
@@ -34,6 +34,8 @@ export function MainNav({ activeTab, onTabChange, library }: MainNavProps) {
   const language = useSettingsConfigStore((state) => state.general?.language);
   const t = (key: Parameters<typeof uiText>[1]) => uiText(language, key);
   const [historyUsed, setHistoryUsed] = useState<number | null>(null);
+  const navRef = useRef<HTMLElement | null>(null);
+  const [indicatorPosition, setIndicatorPosition] = useState<number | null>(null);
   const historyRevision = useHistoryStore((state) => state.revision);
   const settingsItems: NavItem[] = [
     { key: 'overview', label: tr("概览与快捷键"), icon: <OverviewIcon /> },
@@ -46,6 +48,12 @@ export function MainNav({ activeTab, onTabChange, library }: MainNavProps) {
   const libraryItems: NavItem[] = [
     { key: 'history', label: tr("资料库"), icon: <LibraryIcon />, count: historyUsed },
   ];
+
+  useLayoutEffect(() => {
+    const nav = navRef.current;
+    const activeItem = nav?.querySelector<HTMLButtonElement>('[aria-current="page"]');
+    if (activeItem) setIndicatorPosition(activeItem.offsetTop);
+  }, [activeTab]);
 
   useEffect(() => {
     if (!library) return;
@@ -72,7 +80,16 @@ export function MainNav({ activeTab, onTabChange, library }: MainNavProps) {
         <span className="settings-brand-name truncate text-ink">SnapLingo</span>
       </div>
 
-      <nav aria-label={tr("主导航")} className="settings-main-links min-h-0 flex-1 overflow-y-auto">
+      <nav ref={navRef} aria-label={tr("主导航")} className="settings-main-links min-h-0 flex-1 overflow-y-auto">
+        {indicatorPosition !== null && (
+          <span
+            aria-hidden="true"
+            className="settings-nav-active-indicator"
+            data-active-tab={activeTab}
+            data-ready="true"
+            style={{ transform: `translateY(${indicatorPosition}px)` }}
+          />
+        )}
         <NavGroup items={settingsItems} activeTab={activeTab} onTabChange={onTabChange} />
         <div className="settings-nav-divider" aria-hidden="true" />
         <NavGroup items={libraryItems} activeTab={activeTab} onTabChange={onTabChange} />

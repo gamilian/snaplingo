@@ -25,9 +25,9 @@
 
 | 平台 | 默认产物 | 安装方式 |
 | --- | --- | --- |
-| macOS 12+ · Apple Silicon | `snaplingo-v0.0.1-macos-aarch64.dmg` | 退出旧进程后，将 `SnapLingo.app` 拖入“应用程序”启动 |
-| macOS 12+ · Intel | `snaplingo-v0.0.1-macos-x86_64.dmg` | 退出旧进程后，将 `SnapLingo.app` 拖入“应用程序”启动 |
-| Windows 10 / 11 · x64 | `snaplingo-v0.0.1-windows-x86_64-setup.exe` | 运行安装器（另提供 `.msi` 安装器与 `-portable.zip` 便携包） |
+| macOS 12+ · Apple Silicon | `snaplingo-v0.0.2-macos-aarch64.dmg` | 退出旧进程后，将 `SnapLingo.app` 拖入“应用程序”启动 |
+| macOS 12+ · Intel | `snaplingo-v0.0.2-macos-x86_64.dmg` | 退出旧进程后，将 `SnapLingo.app` 拖入“应用程序”启动 |
+| Windows 10 / 11 · x64 | `snaplingo-v0.0.2-windows-x86_64-setup.exe` | 运行安装器（另提供 `.msi` 安装器与 `-portable.zip` 便携包） |
 
 ### 平台说明与系统权限
 

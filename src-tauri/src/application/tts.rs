@@ -147,6 +147,12 @@ mod tests {
         let settings = Arc::new(SettingsConfiguration::new(Arc::new(
             SqliteConfigStore::new_in_memory(),
         )));
+        settings
+            .update_general(GeneralSettings {
+                system_tts_voice: String::new(),
+                ..GeneralSettings::default()
+            })
+            .unwrap();
         let host = Arc::new(Host::default());
         let runtime = TtsRuntime::new(host.clone(), settings);
 
