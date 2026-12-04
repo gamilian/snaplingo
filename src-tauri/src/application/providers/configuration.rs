@@ -820,6 +820,7 @@ impl ProviderConfiguration {
         }
 
         for (provider_id, fields) in [
+            ("youdao-translate", vec!["app_key", "app_secret"]),
             ("niutrans", vec!["api_key"]),
             ("google-cloud-translate", vec!["api_key"]),
             (

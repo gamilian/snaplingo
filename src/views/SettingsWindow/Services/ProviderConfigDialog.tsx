@@ -220,6 +220,12 @@ export function ProviderConfigDialog({
               </p>
             )}
 
+            {provider.id === 'youdao-translate' && (
+              <p className="text-xs text-muted">
+                {tr("在有道智云创建文本翻译应用获取 App Key 与 App Secret：")}<a href="https://ai.youdao.com/console/" target="_blank" rel="noopener noreferrer" className="text-accent-text hover:underline">{tr("有道智云控制台")}</a>
+              </p>
+            )}
+
             {provider.id === 'baidu-translate' && (
               <p className="text-xs text-muted">
                 {tr("获取地址：")}<a href="https://fanyi-api.baidu.com/" target="_blank" rel="noopener noreferrer" className="text-accent-text hover:underline">https://fanyi-api.baidu.com/</a>

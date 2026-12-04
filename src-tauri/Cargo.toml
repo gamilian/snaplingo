@@ -1,6 +1,6 @@
 [package]
 name = "snaplingo"
-version = "0.0.3"
+version = "0.0.4"
 description = "A cross-platform screenshot, OCR, and translation tool"
 authors = ["SnapLingo Contributors"]
 license = "MIT"

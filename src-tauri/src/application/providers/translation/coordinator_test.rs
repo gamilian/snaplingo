@@ -478,6 +478,54 @@ mod tests {
         assert_eq!(active_ids, vec!["google".to_string(), "deeplx".to_string()]);
     }
 
+    #[test]
+    fn test_restore_from_config_skips_unconfigured_providers() {
+        struct UnconfiguredProvider;
+        impl Provider for UnconfiguredProvider {
+            fn id(&self) -> &str {
+                "youdao-translate"
+            }
+            fn name(&self) -> &str {
+                "有道翻译"
+            }
+            fn is_configured(&self) -> bool {
+                false
+            }
+            fn requires_api_key(&self) -> bool {
+                true
+            }
+        }
+        #[async_trait]
+        impl TranslationProvider for UnconfiguredProvider {
+            async fn translate(&self, _request: &TranslationRequest) -> Result<TranslationResult> {
+                unreachable!()
+            }
+        }
+
+        let config = Arc::new(SqliteConfigStore::new_temp());
+        config
+            .save(
+                "active_translation_providers",
+                &vec!["google".to_string(), "youdao-translate".to_string()],
+            )
+            .unwrap();
+
+        let coordinator = TranslationCoordinator::new(config);
+        coordinator
+            .register(MockTranslationProvider::new("google", "Google"))
+            .unwrap();
+        coordinator.register(UnconfiguredProvider).unwrap();
+
+        coordinator.restore_from_config().unwrap();
+
+        let active_ids: Vec<_> = coordinator
+            .get_active()
+            .iter()
+            .map(|provider| provider.id().to_string())
+            .collect();
+        assert_eq!(active_ids, vec!["google".to_string()]);
+    }
+
     // ---- Translation execution tests ----
 
     #[tokio::test]

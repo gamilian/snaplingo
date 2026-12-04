@@ -86,7 +86,7 @@ describe('ProviderCard', () => {
       },
     });
 
-    expect(textContent(pricing('youdao-translate', 'translation'))).toBe('');
+    expect(textContent(pricing('youdao-translate', 'translation'))).toBe('注册试用');
     expect(textContent(pricing('microsoft-translate', 'translation'))).toBe('免费接口');
     expect(textContent(pricing('baidu-translate', 'translation'))).toBe('免费额度');
     expect(textContent(pricing('azure-vision-ocr', 'ocr'))).toBe('免费额度');
@@ -113,15 +113,16 @@ describe('ProviderCard', () => {
     expect(textContent(ProviderPrivacyTag({}))).toContain('云端');
   });
 
-  it('shows that the built-in Youdao demo endpoint now requires login', () => {
+  it('shows Youdao Zhiyun API details and configuration action when unconfigured', () => {
     const provider = {
       id: 'youdao-translate', name: '有道翻译', type: 'translation' as const,
-      status: 'active' as const, isBuiltin: true, requiresApiKey: false,
+      status: 'unconfigured' as const, isBuiltin: true, requiresApiKey: true,
     };
 
-    const card = ProviderCard({ provider });
-    expect(textContent(card)).toContain('当前接口要求登录');
-    expect(textContent(card)).not.toContain('免费接口');
+    const card = ProviderCard({ provider, onConfigure: () => {} });
+    expect(textContent(card)).toContain('有道智云文本翻译 API');
+    expect(textContent(card)).toContain('去配置');
+    expect(textContent(ProviderPricingTag({ provider }))).toBe('注册试用');
   });
 
   it('shows the provider function without model execution details', () => {

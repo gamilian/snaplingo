@@ -1,7 +1,7 @@
 {
   "lockfiles": {
-    "Cargo.lock": "3f559dbe9a8379aa00a6e858d78516a14aeec972effd8c0e0adedd288ff393bd",
-    "package-lock.json": "63aedbbe5e5e146336f2ed47e2f50816dad328f8a347c4b9d51615f9a53368fe",
+    "Cargo.lock": "b1efbeec65c45ae3b3d48adb8cd8d91a9b37230d8441c022b96813e2e3b13cd3",
+    "package-lock.json": "262016be116c3f330089cd01108555783a380fc34f8fbfbc5e8db2f6a084d16b",
     "script/ocr-assets.json": "da0b3d1c8205e88b471e7c7bb6f6eb15c64135ec7bae7da2671e08b36bd1fea9"
   },
   "components": [

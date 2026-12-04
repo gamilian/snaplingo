@@ -356,7 +356,10 @@ impl TranslationCoordinator {
         active.clear();
         for id in active_ids {
             let id = normalize_legacy_translation_provider_id(&id);
-            if providers.contains_key(id) {
+            if providers
+                .get(id)
+                .is_some_and(|provider| provider.is_configured())
+            {
                 active.push(id.to_string());
             }
         }

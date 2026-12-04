@@ -107,7 +107,7 @@ export function ProviderPrivacyTag({ isLocal }: { isLocal?: boolean }) {
 export function ProviderPricingTag({ provider }: { provider: Provider }) {
   const tr = useLocalizedText();
   const noKeyFreeIds = ['google-translate', 'microsoft-translate'];
-  const trialIds = ['niutrans'];
+  const trialIds = ['niutrans', 'youdao-translate'];
   const quotaFreeIds = [
     'baidu-translate',
     'baidu-ocr',
@@ -206,7 +206,7 @@ function providerSubtitle(provider: Provider) {
     case 'google-translate':
       return 'https://translate.googleapis.com';
     case 'youdao-translate':
-      return currentUiText("当前接口要求登录");
+      return currentUiText("有道智云文本翻译 API");
     case 'microsoft-translate':
       return 'https://www.bing.com/translator';
     case 'google-cloud-vision-ocr':

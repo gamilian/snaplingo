@@ -128,6 +128,45 @@ describe('ProviderConfigDialog', () => {
     });
     expect(onClose).toHaveBeenCalled();
   });
+
+  it('saves Youdao Zhiyun App Key and App Secret credentials', async () => {
+    const onClose = vi.fn();
+    const onSave = vi.fn();
+    const props: Parameters<typeof ProviderConfigDialog>[0] = {
+      isOpen: true,
+      onClose,
+      onSave,
+      provider: {
+        id: 'youdao-translate',
+        name: '有道翻译',
+        type: 'translation',
+        status: 'unconfigured',
+        isBuiltin: true,
+        requiresApiKey: true,
+      },
+      loadCredentialSchema: vi.fn().mockResolvedValue([
+        { name: 'app_key', label: 'App Key', secret: false },
+        { name: 'app_secret', label: 'App Secret', secret: true },
+      ]),
+    };
+
+    let view = renderDialog(props);
+    await settleCredentialLoading();
+    view = renderDialog(props);
+
+    expect(textContent(view)).toContain('有道智云控制台');
+    changeInput(findInputByPlaceholder(view, '请输入 App Key'), 'youdao-app-key');
+    view = renderDialog(props);
+    changeInput(findInputByPlaceholder(view, '请输入 App Secret'), 'youdao-app-secret');
+    view = renderDialog(props);
+    clickButton(findButtonByText(view, '保存配置'));
+
+    expect(onSave).toHaveBeenCalledWith({
+      app_key: 'youdao-app-key',
+      app_secret: 'youdao-app-secret',
+    });
+    expect(onClose).toHaveBeenCalled();
+  });
 });
 
 function createDeepLXDialogProps({
