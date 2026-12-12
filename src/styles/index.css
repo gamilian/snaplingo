@@ -1,0 +1,210 @@
+@import './themes.css';
+@import './redesign.css';
+
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+/* ── Design tokens ──────────────────────────────────────────────────────────
+   One palette per theme, expressed as space-separated RGB channels so Tailwind
+   can apply opacity modifiers (`bg-surface/95`). Components never reference a
+   literal colour; they use the semantic names mapped in tailwind.config.js.
+   Dark mode is therefore a variable swap, not a per-class override. */
+
+:root {
+  --canvas: 248 249 252;
+  --surface: 255 255 255;
+  --sidebar: 241 244 248;
+  --sunken: 245 247 250;
+  --raised: 237 241 247;
+  --line: 229 233 240;
+  --line-strong: 212 220 231;
+  --ink: 41 53 71;
+  --muted: 109 120 137;
+  --faint: 138 148 163;
+  --accent: 57 117 220;
+  --accent-hover: 41 100 200;
+  --accent-text: 57 117 220;
+  --accent-soft: 234 241 253;
+  --accent-on: 255 255 255;
+  --good: 60 135 107;
+  --good-soft: 234 245 239;
+  --warn: 160 117 50;
+  --warn-soft: 251 242 227;
+  --danger: 200 98 97;
+  --accent-line: 196 214 244;
+  --danger-soft: 248 236 236;
+  --shadow-color: 34 48 60;
+  color-scheme: light;
+}
+
+:root[data-theme='dark'] {
+  --canvas: 32 39 49;
+  --surface: 41 50 62;
+  --sidebar: 29 37 47;
+  --sunken: 48 59 73;
+  --raised: 58 70 85;
+  --line: 59 70 83;
+  --line-strong: 77 91 107;
+  --ink: 227 233 241;
+  --muted: 160 174 192;
+  --faint: 134 147 165;
+  --accent: 129 171 239;
+  --accent-hover: 153 191 250;
+  --accent-text: 129 171 239;
+  --accent-soft: 48 63 85;
+  --accent-on: 27 44 69;
+  --good: 138 189 164;
+  --good-soft: 44 64 56;
+  --warn: 217 178 129;
+  --warn-soft: 73 63 50;
+  --danger: 225 145 141;
+  --accent-line: 67 86 115;
+  --danger-soft: 63 61 71;
+  --shadow-color: 0 0 0;
+  color-scheme: dark;
+}
+
+:root[data-experimental-gpu='true'] canvas {
+  transform: translateZ(0);
+  backface-visibility: hidden;
+}
+
+* {
+  box-sizing: border-box;
+  margin: 0;
+  padding: 0;
+}
+
+body {
+  font-family: -apple-system, BlinkMacSystemFont, "Inter", "SF Pro", "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+  background: rgb(var(--canvas));
+  color: rgb(var(--ink));
+}
+
+:root[data-scrolling-preview='true'],
+:root[data-scrolling-preview='true'] body,
+:root[data-pinned-image='true'],
+:root[data-pinned-image='true'] body {
+  background: transparent;
+}
+
+:root[data-platform='windows'] body {
+  font-family: "Segoe UI Variable Text", "Segoe UI", "Microsoft YaHei UI", "Microsoft YaHei", Arial, sans-serif;
+  -webkit-font-smoothing: auto;
+}
+
+/* YaHei UI has no semibold face; 600 falls back to a heavy bold in WebView2. */
+:root[data-platform='windows'] .settings-shell .font-semibold,
+:root[data-platform='windows'] .result-panel .font-semibold {
+  font-weight: 500;
+}
+
+:root[data-platform='windows'][data-interface-theme='native'] .settings-page-header h1 {
+  font-weight: 500;
+}
+
+[data-capture-desktop],
+[data-capture-selection-overlay] {
+  opacity: 0;
+  transition: none;
+}
+[data-capture-desktop][data-visible='true'],
+[data-capture-selection-overlay][data-visible='true'] {
+  opacity: 1;
+  transition: opacity 100ms cubic-bezier(0.2, 0, 0, 1);
+}
+@media (prefers-reduced-motion: reduce) {
+  [data-capture-desktop][data-visible='true'],
+  [data-capture-selection-overlay][data-visible='true'] { transition: none; }
+}
+
+.capture-editor-toolbar { animation: capture-toolbar-enter 110ms ease-out; }
+.capture-output-progress { height: 2px; }
+.capture-output-progress > span {
+  display: block;
+  width: 35%;
+  height: 100%;
+  background: white;
+  animation: capture-processing 900ms linear infinite;
+}
+@keyframes capture-toolbar-enter { from { opacity: 0; } to { opacity: 1; } }
+@keyframes capture-processing { from { transform: translateX(-100%); } to { transform: translateX(300%); } }
+
+@media (max-width: 800px) {
+  .settings-hotkey-row { flex-wrap: wrap; gap: 8px; }
+}
+
+:root[data-result-window='true'],
+:root[data-result-window='true'] body {
+  background: transparent;
+}
+
+/* 自定义滚动条 */
+::-webkit-scrollbar {
+  width: 8px;
+  height: 8px;
+}
+
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+::-webkit-scrollbar-thumb {
+  background: rgb(var(--line-strong));
+  border-radius: 4px;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: rgb(var(--faint));
+}
+
+.result-window-scrollbar {
+  scrollbar-width: none;
+  -ms-overflow-style: none;
+}
+
+.result-window-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+
+/* 动画 */
+@keyframes slideIn {
+  from {
+    opacity: 0;
+    transform: scale(0.95) translateY(-10px);
+  }
+  to {
+    opacity: 1;
+    transform: scale(1) translateY(0);
+  }
+}
+
+@keyframes expandIn {
+  from {
+    opacity: 0;
+    max-height: 0;
+  }
+  to {
+    opacity: 1;
+    max-height: 500px;
+  }
+}
+
+@keyframes fadeIn {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+
+@keyframes slideDown {
+  from {
+    opacity: 0;
+    transform: translateY(-8px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
