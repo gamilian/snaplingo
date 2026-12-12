@@ -1,0 +1,56 @@
+{
+  "name": "snaplingo",
+  "private": true,
+  "version": "0.0.1",
+  "type": "module",
+  "engines": {
+    "node": ">=22.12.0"
+  },
+  "scripts": {
+    "ocr:prepare": "node script/prepare-ocr.mjs",
+    "dev": "vite",
+    "build": "node script/third-party-notices.mjs --check && tsc && vite build",
+    "licenses:generate": "node script/third-party-notices.mjs",
+    "test": "vitest run",
+    "check": "npm run check:types && npm run check:unused",
+    "check:types": "tsc --noEmit",
+    "check:unused": "knip",
+    "verify": "npm run check && npm test && npm run build",
+    "preview": "vite preview",
+    "tauri": "tauri",
+    "tauri:dev": "tauri dev",
+    "tauri:build": "node script/release-verification.mjs build",
+    "tauri:build:beta": "node script/release-verification.mjs build --clean",
+    "release:verify": "node script/release-verification.mjs verify"
+  },
+  "dependencies": {
+    "@tauri-apps/api": "^2.0.0",
+    "@tauri-apps/plugin-dialog": "^2.7.1",
+    "libphonenumber-js": "^1.13.8",
+    "linkify-it": "^5.0.2",
+    "react": "^18.3.1",
+    "react-dom": "^18.3.1",
+    "zustand": "^5.0.14"
+  },
+  "devDependencies": {
+    "@tauri-apps/cli": "^2.0.0",
+    "@types/linkify-it": "^5.0.0",
+    "@types/react": "^18.3.3",
+    "@types/react-dom": "^18.3.0",
+    "@vitejs/plugin-react": "^5.2.0",
+    "autoprefixer": "^10.4.19",
+    "esbuild": "^0.28.2",
+    "happy-dom": "^21.0.4",
+    "knip": "^6.49.0",
+    "postcss": "^8.4.38",
+    "tailwindcss": "^3.4.4",
+    "typescript": "^5.5.3",
+    "vite": "^7.3.8",
+    "vitest": "^4.1.9"
+  },
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/gamilian/snaplingo.git"
+  }
+}

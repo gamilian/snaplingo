@@ -1,0 +1,36 @@
+# Dependencies
+node_modules/
+
+# Build outputs
+dist/
+release-assets/
+*.log
+
+# Tauri
+src-tauri/target/
+target/
+src-tauri/resources/ocr/*
+!src-tauri/resources/ocr/.gitkeep
+src-tauri/resources/windows-crt/*
+!src-tauri/resources/windows-crt/.gitkeep
+
+# IDE
+.vscode/
+.idea/
+*.swp
+*.swo
+
+# OS
+.DS_Store
+Thumbs.db
+
+# Environment
+.env
+.env.local
+
+# User data
+.snaplingo/
+.superpowers/
+.claude/
+.worktrees/
+designs/

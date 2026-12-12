@@ -1,0 +1,13 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="44" height="44" viewBox="0 0 44 44" fill="none">
+  <g stroke="#000" stroke-width="3" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M6 14V6h8M30 6h8v8M6 30v8h8M38 30v8h-8"/>
+    <path d="M22 12v5M14 18h17M27 18c-2 7-6 11-13 14M17 20c3 6 7 10 14 12"/>
+  </g>
+  <defs>
+    <mask id="badge">
+      <rect x="28" y="26" width="12" height="13" rx="3" fill="#fff"/>
+      <path d="m31 35 3-6 3 6m-5-2h4" stroke="#000" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>
+    </mask>
+  </defs>
+  <rect x="28" y="26" width="12" height="13" rx="3" fill="#000" mask="url(#badge)"/>
+</svg>
