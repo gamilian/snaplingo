@@ -1,0 +1,163 @@
+import { PlusIcon as PlusGlyph } from '../../../components/common/InterfaceIcons';
+import { useState, useEffect } from 'react';
+import { useProviderStore } from '../../../stores/providerStore';
+import { ProviderCard } from './ProviderCard';
+import { ProviderConfigDialog } from './ProviderConfigDialog';
+import { CustomTranslationProviderDialog } from './CustomTranslationProviderDialog';
+import { ProviderDragHandle, useProviderSort } from './providerSorting';
+import { useLocalizedText } from '../../useLocalizedText';
+
+export function TranslationProvidersPage({ addRequest = 0, showAddAction = true }: { addRequest?: number; showAddAction?: boolean } = {}) {
+  const tr = useLocalizedText();
+  const providers = useProviderStore((state) => state.translationProviders);
+  const loadProviders = useProviderStore((state) => state.loadTranslationProviders);
+  const activateProvider = useProviderStore((state) => state.activateTranslationProvider);
+  const deactivateProvider = useProviderStore((state) => state.deactivateTranslationProvider);
+  const updateProviderConfig = useProviderStore((state) => state.updateProviderConfig);
+  const addCustomProvider = useProviderStore((state) => state.addCustomTranslationProvider);
+  const updateCustomProvider = useProviderStore((state) => state.updateCustomTranslationProvider);
+  const removeProvider = useProviderStore((state) => state.removeTranslationProvider);
+  const testCustomProvider = useProviderStore((state) => state.testCustomTranslationProvider);
+  const reorderProviders = useProviderStore((state) => state.reorderTranslationProviders);
+
+  const [configuringProvider, setConfiguringProvider] = useState<string | null>(null);
+  const [addingCustomProvider, setAddingCustomProvider] = useState(false);
+  useEffect(() => {
+    if (addRequest > 0) { setConfiguringProvider(null); setAddingCustomProvider(true); }
+  }, [addRequest]);
+  const sort = useProviderSort({
+    ids: providers.map((provider) => provider.id),
+    onReorder: (ids) => reorderProviders(ids),
+  });
+
+  // 加载 providers
+  useEffect(() => {
+    loadProviders();
+  }, [loadProviders]);
+
+  const handleActivate = (id: string) => {
+    activateProvider(id);
+  };
+
+  const handleDeactivate = (id: string) => {
+    deactivateProvider(id);
+  };
+
+  const handleConfigure = (id: string) => {
+    setConfiguringProvider(id);
+  };
+
+  const handleSaveConfig = async (config: any) => {
+    if (configuringProvider) {
+      await updateProviderConfig(configuringProvider, configuringProvider, config);
+      // 配置完成后自动激活
+      await activateProvider(configuringProvider);
+    }
+    setConfiguringProvider(null);
+  };
+
+  const handleTest = async (id: string) => {
+    try {
+      await testCustomProvider(id);
+      alert(tr("检测成功"));
+    } catch (error) {
+      alert(tr("检测失败: {0}", error));
+    }
+  };
+
+  const handleRemove = async (id: string) => {
+    if (confirm(tr("确定要删除这个自定义翻译服务吗？"))) {
+      try {
+        await removeProvider(id);
+      } catch (error) {
+        alert(tr("删除失败: {0}", error));
+      }
+    }
+  };
+
+  const handleAddCustom = () => {
+    setAddingCustomProvider(true);
+  };
+
+  const handleSaveCustomProvider = async (request: any) => {
+    await addCustomProvider(request);
+  };
+
+  const handleUpdateCustomProvider = async (providerId: string, request: any) => {
+    await updateCustomProvider(providerId, request);
+    await activateProvider(providerId);
+    setConfiguringProvider(null);
+  };
+
+  const currentProvider = providers.find((p) => p.id === configuringProvider);
+  const isConfiguringCustomProvider = Boolean(
+    currentProvider && !currentProvider.isBuiltin,
+  );
+
+  return (
+    <div className="max-w-5xl">
+      <div ref={sort.listRef} className="provider-sort-list" aria-label={tr("翻译服务排序")}>
+        {sort.orderedIds.map((id) => {
+          const provider = providers.find((provider) => provider.id === id)!;
+
+          return (
+            <div
+              key={provider.id}
+              data-translation-provider-id={provider.id}
+              className="provider-sort-row"
+              {...sort.rowProps(provider.id)}
+            >
+              <ProviderCard
+                provider={provider}
+                onActivate={() => handleActivate(provider.id)}
+                onDeactivate={() => handleDeactivate(provider.id)}
+                onConfigure={() => handleConfigure(provider.id)}
+                onTest={!provider.isBuiltin ? () => handleTest(provider.id) : undefined}
+                onRemove={() => handleRemove(provider.id)}
+                leadingSlot={<ProviderDragHandle {...sort.handleProps(provider.id)} />}
+              />
+            </div>
+          );
+        })}
+      </div>
+      <span className="sr-only" role="status">{sort.announcement}</span>
+
+      {showAddAction && <button
+        type="button"
+        title={tr("添加 Provider")}
+        aria-label={tr("添加 Provider")}
+        onClick={handleAddCustom}
+        className="mt-3 inline-flex h-9 items-center gap-2 rounded-lg border border-line bg-surface px-3.5 text-xs font-semibold text-muted transition-colors hover:border-accent-line hover:text-accent-text focus:outline-none focus:ring-2 focus:ring-accent-line"
+      >
+        <PlusIcon />
+        <span>{tr("添加 Provider")}</span>
+      </button>}
+
+      {currentProvider && !isConfiguringCustomProvider && (
+        <ProviderConfigDialog
+          isOpen
+          onClose={() => setConfiguringProvider(null)}
+          onSave={handleSaveConfig}
+          provider={currentProvider}
+        />
+      )}
+
+      {(addingCustomProvider || isConfiguringCustomProvider) && (
+        <CustomTranslationProviderDialog
+          isOpen
+          onClose={() => {
+            setAddingCustomProvider(false);
+            setConfiguringProvider(null);
+          }}
+          onSave={handleSaveCustomProvider}
+          onUpdate={handleUpdateCustomProvider}
+          initialProvider={isConfiguringCustomProvider ? currentProvider : null}
+        />
+      )}
+    </div>
+  );
+}
+
+function PlusIcon() {
+  return <PlusGlyph className="h-4 w-4" />;
+}
