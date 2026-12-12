@@ -1,0 +1,65 @@
+name: Bug Report
+description: Report a crash, incorrect capture/OCR/translation behavior, or UI issue
+title: "[Bug]: "
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: Thank you for taking the time to report an issue. Please search existing issues first to avoid duplicates.
+  - type: input
+    id: version
+    attributes:
+      label: SnapLingo Version
+      description: Found in Settings → About or the installer filename.
+      placeholder: e.g. v0.0.1
+    validations:
+      required: true
+  - type: dropdown
+    id: os
+    attributes:
+      label: Operating System
+      options:
+        - macOS (Apple Silicon)
+        - macOS (Intel)
+        - Windows 11 (x64)
+        - Windows 10 (x64)
+        - Linux (self-built)
+    validations:
+      required: true
+  - type: dropdown
+    id: area
+    attributes:
+      label: Area
+      options:
+        - Screenshot & Annotation
+        - Scrolling Capture
+        - OCR
+        - Translation / AI Provider
+        - Pinned Images
+        - Shortcuts / Permissions
+        - Settings / Library / Updates
+        - Installation / Packaging
+    validations:
+      required: true
+  - type: textarea
+    id: description
+    attributes:
+      label: What happened?
+      description: Describe the issue clearly, including expected vs. actual behavior.
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      description: How can we reproduce this issue?
+      placeholder: |
+        1. Press F1 to start capture...
+        2. ...
+    validations:
+      required: true
+  - type: textarea
+    id: context
+    attributes:
+      label: Additional context / Logs
+      description: Attach screenshots, display setup (multi-monitor / scaling), or relevant logs from Settings → General → Logs (redact any API keys).
