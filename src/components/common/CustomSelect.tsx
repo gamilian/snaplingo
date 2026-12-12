@@ -1,0 +1,130 @@
+import { ChevronDownIcon } from './InterfaceIcons';
+import { useState, useRef, useEffect } from 'react';
+import { useLocalizedText } from '../../views/useLocalizedText';
+
+interface SelectOption {
+  value: string;
+  label: string;
+}
+
+interface CustomSelectProps {
+  options: SelectOption[];
+  value: string;
+  onChange: (value: string) => void;
+  selectedLabel?: string;
+  placeholder?: string;
+  className?: string;
+  align?: 'left' | 'center';
+  buttonClassName?: string;
+  menuClassName?: string;
+}
+
+export function CustomSelect({
+  options,
+  value,
+  onChange,
+  selectedLabel,
+  placeholder,
+  className = '',
+  align = 'left',
+  buttonClassName = '',
+  menuClassName = '',
+}: CustomSelectProps) {
+  const tr = useLocalizedText();
+  const [isOpen, setIsOpen] = useState(false);
+  const containerRef = useRef<HTMLDivElement>(null);
+
+  const selectedOption = options.find(opt => opt.value === value);
+  const isCentered = align === 'center';
+
+  // 点击外部关闭
+  useEffect(() => {
+    const handleClickOutside = (event: MouseEvent) => {
+      if (containerRef.current && !containerRef.current.contains(event.target as Node)) {
+        setIsOpen(false);
+      }
+    };
+
+    if (isOpen) {
+      document.addEventListener('mousedown', handleClickOutside);
+      return () => document.removeEventListener('mousedown', handleClickOutside);
+    }
+  }, [isOpen]);
+
+  // ESC键关闭
+  useEffect(() => {
+    const handleEscape = (event: KeyboardEvent) => {
+      if (event.key === 'Escape' && isOpen) {
+        setIsOpen(false);
+      }
+    };
+
+    if (isOpen) {
+      document.addEventListener('keydown', handleEscape);
+      return () => document.removeEventListener('keydown', handleEscape);
+    }
+  }, [isOpen]);
+
+  return (
+    <div ref={containerRef} className={`relative ${className}`}>
+      {/* 选择框 */}
+      <button
+        type="button"
+        onClick={() => setIsOpen(!isOpen)}
+        className={`
+          custom-select-trigger w-full py-2.5 bg-surface border rounded-lg text-sm
+          flex items-center
+          ${isCentered ? 'relative justify-center px-12 text-center' : 'justify-between px-4 text-left'}
+          transition-all duration-200
+          ${isOpen
+            ? 'border-accent ring-2 ring-accent-line shadow-sm'
+            : 'border-line hover:border-line-strong hover:shadow-sm'
+          }
+          focus:outline-none
+          ${buttonClassName}
+        `}
+      >
+        <span className={`text-ink ${isCentered ? 'min-w-0 flex-1 text-center' : ''}`}>
+          {selectedLabel || selectedOption?.label || placeholder || tr("请选择")}
+        </span>
+        <ChevronDownIcon className={`w-5 h-5 text-faint transition-transform duration-200 ${
+            isCentered ? 'absolute right-4 top-1/2 -translate-y-1/2' : ''
+          } ${
+            isOpen ? 'rotate-180' : ''
+          }`} />
+      </button>
+
+      {/* 下拉选项 */}
+      {isOpen && (
+        <div
+          className={`custom-select-menu absolute z-50 w-full mt-2 bg-surface border border-line rounded-lg shadow-lg overflow-hidden animate-[slideDown_0.15s_ease-out] ${menuClassName}`}
+          style={{
+            maxHeight: '240px',
+            overflowY: 'auto'
+          }}
+        >
+          {options.map((option) => (
+            <button
+              key={option.value}
+              type="button"
+              onClick={() => {
+                onChange(option.value);
+                setIsOpen(false);
+              }}
+              className={`
+                w-full px-4 py-2.5 text-left text-sm
+                transition-all duration-150
+                ${option.value === value
+                  ? 'bg-accent-soft text-accent-text font-medium'
+                  : 'text-ink hover:bg-sunken'
+                }
+              `}
+            >
+              {option.label}
+            </button>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}
